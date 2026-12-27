@@ -1,0 +1,65 @@
+name: Праки · проверка календаря A
+on:
+  push:
+    branches: ['qa/practice-calendar-review-*']
+    paths: ['.github/workflows/practice-calendar-review.yml']
+permissions: { contents: read }
+concurrency:
+  group: ecs-practice-calendar-visual
+  cancel-in-progress: false
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch QA tooling
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {path: harness, persist-credentials: false}
+      - name: Fetch exact game candidate
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {ref: 'a23725265490b520806ed6060fd31819d366b66e', path: game, persist-credentials: false}
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with: {version: 4.8.0, use-dotnet: false, include-templates: false}
+      - name: Verify source and import project
+        env: {LIBGL_ALWAYS_SOFTWARE: '1'}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ecs-practice-qa-home" shots
+          export HOME="$RUNNER_TEMP/ecs-practice-qa-home"
+          git -C game rev-parse HEAD | tee shots/source.txt
+          grep -x a23725265490b520806ed6060fd31819d366b66e shots/source.txt
+          godot --version | tee shots/godot.txt
+          grep -F '4.8.stable' shots/godot.txt
+          command -v xvfb-run
+          timeout 160 godot --headless --editor --path game --import >shots/import.log 2>&1
+          ! grep -E 'SCRIPT ERROR|Parse Error|Compile Error' shots/import.log
+      - name: Navigate from a real game slot with X11 mouse
+        env: {LIBGL_ALWAYS_SOFTWARE: '1'}
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/ecs-practice-qa-home" QA_GAME="$PWD/game"
+          failure=0
+          for size in 1920x1080 1280x720 900x900 2560x1440; do
+            xvfb-run -a -s '-screen 0 2560x1440x24 -nolisten tcp' \
+              python3 harness/tools/practice-review/os_pointer.py "$size" "$PWD/shots/$size" "$PWD/harness/tools/practice-review/calendar_review.gd" || failure=1
+          done
+          exit "$failure"
+      - name: Native gameplay regressions
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/ecs-practice-qa-home"
+          timeout 115 godot --headless --path game --script res://tests/practice_room_test.gd 2>&1 | tee shots/unit.log
+          grep -F 'PASS live view, practice desk' shots/unit.log
+          ! grep -E 'SCRIPT ERROR|Assertion failed' shots/unit.log
+      - name: Save short proof and native captures
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: practice-calendar-a-review
+          retention-days: 5
+          path: |
+            shots/godot.txt
+            shots/source.txt
+            shots/unit.log
+            shots/*/route.log
+            shots/*/*.png

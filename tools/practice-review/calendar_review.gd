@@ -161,6 +161,11 @@ func _run()->void:
 	var desk:Control=control("PracticeRoom")
 	verify(control("PracticeWeekCalendar")!=null and control("PracticeWeekPlot")==null,"пустая неделя без фиктивных карт")
 	fully_visible_label("ScrimBrandWordmark","PRACTICE ROOM")
+	var booking_rules:=control("ScrimBookingRules") as Label
+	if verify(is_instance_valid(booking_rules) and booking_rules.is_visible_in_tree(),"правила присутствуют"):
+		var rule_font:=booking_rules.get_theme_font("font")
+		var rule_size:=booking_rules.get_theme_font_size("font_size")
+		verify(booking_rules.text.contains("90 минут") and booking_rules.size.x>150.0 and booking_rules.size.y+1.5>=rule_font.get_height(rule_size)*booking_rules.get_line_count(),"правила имеют место для всех строк")
 	await snap("empty")
 	if not await click_control(control("ScrimDate%d"%(day+2))):quit(1);return
 	verify(desk.get("day")==day+2,"выбран день через верхнюю ячейку")
@@ -224,6 +229,14 @@ func _run()->void:
 	fully_visible_label("ScrimReportMap","NUKE")
 	fully_visible_label("ScrimReportScore","16 : 11")
 	fully_visible_label("ScrimResultScore","16 : 11")
+	for ri in 2:
+		var row_btn:=control("ScrimResult%d"%ri)
+		var row_rect:=row_btn.get_global_rect().grow(1)
+		var row_labels:=row_btn.find_children("*","Label",true,false)
+		verify(row_labels.size()>=3,"обе подписи и счёт в кнопке архива")
+		for lnode in row_labels:
+			var l:=lnode as Label
+			verify(l.size.y>0 and row_rect.encloses(l.get_global_rect()),"строка внутри кнопки архива: "+l.text)
 	await snap("history")
 	if not await click_control(control("ScrimResult1")):quit(1);return
 	verify(desk.get("selected")==1,"выбран прежний отчёт без времени и второй таблицы")

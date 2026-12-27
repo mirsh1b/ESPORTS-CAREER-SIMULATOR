@@ -17,7 +17,7 @@ jobs:
         with: {path: harness, persist-credentials: false}
       - name: Fetch exact game candidate
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with: {ref: 'a23725265490b520806ed6060fd31819d366b66e', path: game, persist-credentials: false}
+        with: {ref: '0950707f9d89a6aa936e06e84ae6ae5eb31848cb', path: game, persist-credentials: false}
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
         with: {version: 4.8.0, use-dotnet: false, include-templates: false}
       - name: Verify source and import project
@@ -27,7 +27,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ecs-practice-qa-home" shots
           export HOME="$RUNNER_TEMP/ecs-practice-qa-home"
           git -C game rev-parse HEAD | tee shots/source.txt
-          grep -x a23725265490b520806ed6060fd31819d366b66e shots/source.txt
+          grep -x 0950707f9d89a6aa936e06e84ae6ae5eb31848cb shots/source.txt
           godot --version | tee shots/godot.txt
           grep -F '4.8.stable' shots/godot.txt
           command -v xvfb-run

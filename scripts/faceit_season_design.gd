@@ -3,15 +3,15 @@ extends RefCounted
 const BODY := preload("res://assets/career_home/inter/Inter_400Regular.ttf")
 const BOLD := preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const DISPLAY := preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
-const NUMERAL := preload("res://assets/ui/title_arena/fonts/barlow/BarlowCondensed_700Bold_Italic.ttf")
+const Insignia := preload("res://scripts/faceit_season/insignia.gd")
 const BG := Color("#101114")
-const PANEL := Color("#17191f")
+const PANEL := Color("#15181e")
 const RAISED := Color("#21252d")
-const EDGE := Color("#30343d")
+const EDGE := Color("#2a2f38")
 const INK := Color("#f3f4f6")
 const MUTED := Color("#a2aab9")
 const ORANGE := Color("#ff7135")
-const GREEN := Color("#4bd6a1")
+const GREEN := Color("#50d8a7")
 const RED := Color("#fa777e")
 const GOLD := Color("#ffd27c")
 const BLUE := Color("#6db8ff")
@@ -38,6 +38,26 @@ class Mark extends Control:
 				draw_line(Vector2(12,14),Vector2(12,20),ink,2.4,true)
 				draw_line(Vector2(7,21),Vector2(17,21),ink,2.4,true)
 				draw_line(Vector2(8,4),Vector2(9,10),Color.WHITE,1.4,true)
+			"СНАЙПЕР":
+				draw_arc(Vector2(12,12),8,0,TAU,32,ink,2,true)
+				for axis in [Vector2.UP,Vector2.DOWN,Vector2.RIGHT,Vector2.LEFT]:
+					draw_line(Vector2(12,12)+axis*4,Vector2(12,12)+axis*12,ink,2,true)
+			"ЭНТРИ":
+				draw_colored_polygon(PackedVector2Array([Vector2(13,1),Vector2(4,14),Vector2(11,14),
+					Vector2(8,23),Vector2(21,9),Vector2(13,9),Vector2(17,1)]),ink)
+			"САППОРТ":
+				draw_polyline(PackedVector2Array([Vector2(12,2),Vector2(21,5),Vector2(19,15),
+					Vector2(12,22),Vector2(5,15),Vector2(3,5),Vector2(12,2)]),ink,2,true)
+				draw_line(Vector2(12,7),Vector2(12,15),ink,2,true)
+				draw_line(Vector2(8,11),Vector2(16,11),ink,2,true)
+			"КАПИТАН":
+				for y in [4,11]:
+					draw_polyline(PackedVector2Array([Vector2(3,y+6),Vector2(12,y),Vector2(21,y+6)]),ink,3,true)
+			"РИФЛЕР":
+				for x in [5,12,19]:
+					draw_colored_polygon(PackedVector2Array([Vector2(x-2,19),Vector2(x-2,7),
+						Vector2(x,2),Vector2(x+2,7),Vector2(x+2,19)]),ink)
+					draw_line(Vector2(x-2,21),Vector2(x+2,21),ink,1.5,true)
 			"clock":
 				draw_arc(Vector2(12,12),9,0,TAU,36,ink,1.8,true)
 				draw_polyline(PackedVector2Array([Vector2(12,6),Vector2(12,12),Vector2(16,14)]),ink,1.8,true)
@@ -52,6 +72,12 @@ class Mark extends Control:
 			"target":
 				for r in [4,9]: draw_arc(Vector2(12,12),r,0,TAU,32,ink,1.8,true)
 				draw_line(Vector2(12,12),Vector2(22,2),ink,2,true)
+
+static func figures(base: Font) -> FontVariation:
+	var numbers := FontVariation.new()
+	numbers.base_font = base
+	numbers.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("tnum"): 1}
+	return numbers
 
 static func skin(bg: Color, edge: Color = EDGE, radius: int = 7, pad: int = 10, inset: int = 0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -127,23 +153,23 @@ static func action(button: Button, active: bool = false, pad: int = 10) -> void:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_font_override("font", BOLD)
 	button.add_theme_font_size_override("font_size", 14)
-	button.add_theme_stylebox_override("normal", skin(Color("#2c231e") if active else RAISED, Color("#744021") if active else EDGE, 5, pad))
+	button.add_theme_stylebox_override("normal", skin(ORANGE if active else RAISED, Color.TRANSPARENT, 6, pad))
 	button.add_theme_stylebox_override("hover", skin(Color("#38281f") if active else Color("#292c31"), ORANGE, 5, pad))
 	button.add_theme_stylebox_override("pressed", skin(Color("#4b3127"), ORANGE, 5, pad))
 	button.add_theme_stylebox_override("hover_pressed", skin(Color("#4b3127"), ORANGE, 5, pad))
-	button.add_theme_stylebox_override("disabled", skin(BG, EDGE, 5, pad))
+	button.add_theme_stylebox_override("disabled", skin(Color("#1b1e24"), Color.TRANSPARENT, 6, pad))
 	button.add_theme_stylebox_override("focus", skin(Color.TRANSPARENT, INK, 5, pad))
-	button.add_theme_color_override("font_color", Color("#ff995f") if active else INK)
+	button.add_theme_color_override("font_color", BG if active else INK)
 	button.add_theme_color_override("font_focus_color", Color("#ff995f") if active else INK)
 	button.add_theme_color_override("font_hover_color", Color("#ff995f") if active else INK)
 	button.add_theme_color_override("font_pressed_color", INK)
 	button.add_theme_color_override("font_hover_pressed_color", INK)
-	button.add_theme_color_override("font_disabled_color", Color("#62666e"))
+	button.add_theme_color_override("font_disabled_color", Color("#79808e"))
 
 static func option(button: OptionButton) -> void:
 	action(button)
 	button.fit_to_longest_item = true
-	button.add_theme_stylebox_override("normal", skin(BG, EDGE, 5, 10))
+	button.add_theme_stylebox_override("normal", skin(RAISED, Color.TRANSPARENT, 6, 10))
 	var popup := button.get_popup()
 	popup.add_theme_font_override("font", BODY)
 	popup.add_theme_font_size_override("font_size", 14)
@@ -194,13 +220,14 @@ static func tabs(bar: HFlowContainer) -> void:
 class HeroArt extends ColorRect:
 	const LIGHT = preload("res://scripts/faceit_season/podium.gdshader")
 
-	func _init(accent: Color, light_x: float, intensity: float) -> void:
+	func _init(accent: Color, light_x: float, intensity: float, banner: bool = false) -> void:
 		color = accent
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var lighting := ShaderMaterial.new()
 		lighting.shader = LIGHT
 		lighting.set_shader_parameter("light_x", light_x)
 		lighting.set_shader_parameter("intensity", intensity)
+		lighting.set_shader_parameter("banner", banner)
 		material = lighting
 		resized.connect(func(): lighting.set_shader_parameter("extent", size))
 

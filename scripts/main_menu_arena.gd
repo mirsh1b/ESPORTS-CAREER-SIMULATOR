@@ -747,7 +747,16 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 			await tree.process_frame
 	await tree.process_frame
 	if _menu_closing: return
+	# Keep the opaque overlay above the career through its first layout
+	# and draw. Input stays with the menu until the controls are ready.
+	var mode:=candidate.process_mode
+	candidate.process_mode=Node.PROCESS_MODE_DISABLED
+	if get_parent()==tree.root: tree.root.move_child(candidate,get_index())
 	candidate.show()
+	await tree.process_frame
+	await tree.process_frame
+	if _menu_closing or not is_instance_valid(candidate): return
+	candidate.process_mode=mode
 	tree.current_scene = candidate
 	if OS.get_environment("ECS_APARTMENTS")=="1" or "--apartments" in OS.get_cmdline_user_args():
 		var room_script := load("res://apartment_preview/career_room.gd") as Script

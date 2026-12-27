@@ -7,6 +7,8 @@ const ModerationModule = preload("res://scripts/faceit_ui/moderation.gd")
 const Rivals = preload("res://scripts/faceit_ui/rivals.gd")
 const RolesModule = preload("res://scripts/faceit_ui/roles.gd")
 
+const Dossier=preload("res://scripts/faceit_profile_dossier.gd")
+
 static func profile(ui) -> void:
 	# The old career-person dossier is no longer a navigable screen.
 	if not ui.faceit_workspace:
@@ -41,13 +43,13 @@ static func profile(ui) -> void:
 	if ui.faceit_workspace and str(ui.profile_tab)=="SOCIAL":
 		ui.profile_tab="FACEIT"
 		ui.set_meta("ProfileFACEITView",3 if ui.room_open else (5 if id!="you" else 4))
-	# The dedicated chemistry page has its own identity and data header.
-	# Avoid duplicate social controls and keep the compact layout at 720p.
-	if ui.profile_tab=="CHEMISTRY":
-		ProfileLayout.tab_bar(ui,verification)
-		ui.top_title.text = ProfileLayout.localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") + " · " + str(p["name"])
-		ChemistryUI.build(ui,ui.page_container,p)
-		return
+	# The passport is shared by every permitted route. The pages themselves
+	# still own data access and keep their original interaction/focus paths.
+	var dossier:=Dossier.mount(ui,p)
+	var work: VBoxContainer=dossier.work
+	var rail: VBoxContainer=dossier.rail
+	var heading: Label=dossier.title
+	heading.text=Dossier.title_for(str(ui.profile_tab)) if ui.profile_tab!="FACEIT" else "Обзор результатов"
 	var recent := World.stats(p)
 	# Reuse this render's account views, not a persistent/cross-career cache.
 	var show_compare: bool = ui.faceit_workspace and str(ui.profile_tab)=="FACEIT" and not p.has("retired_day")
@@ -60,8 +62,8 @@ static func profile(ui) -> void:
 	var unified_faceit: bool = ui.faceit_workspace and str(ui.profile_tab)=="FACEIT"
 	var compact_history: bool = id!="you" and not bool(p.get("is_alias",false)) and (ui.profile_tab=="CAREER" or (p.has("retired_day") and ui.profile_tab!="SOCIAL" and not unified_faceit))
 	if ui.faceit_workspace:
-		var club_tag := ProfileLayout.club_tag(ui.career,p)
-		Portal.profile_banner(ui,p,rank,club_tag,ProfileLayout.club_name(club_tag) if not club_tag.is_empty() else "",verification)
+		var club_tag := ProfileLayout.club_tag(ui.career,p) if person_visible else ""
+		Portal.profile_banner(ui,p,rank,club_tag,ProfileLayout.club_name(club_tag) if not club_tag.is_empty() else "",verification,rail)
 
 	else:
 		if Accounts.signed_in(ui.career):
@@ -83,7 +85,7 @@ static func profile(ui) -> void:
 		var injury_label: Label = ui._label(medical,14,RED,true)
 		injury_label.name = "ProfileInjuryStatus"
 		injury_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ui.page_container.add_child(injury_label)
+		rail.add_child(injury_label)
 	var compact_row := HFlowContainer.new()
 	compact_row.name = "ChronicleSocialHeader" if compact_history else "ProfileSocialHeader"
 	compact_row.add_theme_constant_override("h_separation",8)
@@ -129,10 +131,13 @@ static func profile(ui) -> void:
 				ProfileLiveMatch.fit_caption(control)
 			elif social_slot!=null: ProfileHUD.button(ui,control)
 	ui.top_title.text = ProfileLayout.localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") + " · " + str(p["name"])
-	if ui.profile_tab=="MODES":
-		ModeStatsUI.build(ui,ui.page_container,p)
+	if ui.profile_tab=="CHEMISTRY":
+		ChemistryUI.build(ui,work,p)
 		return
-	var profile_content: Control = ui.page_container
+	if ui.profile_tab=="MODES":
+		ModeStatsUI.build(ui,work,p)
+		return
+	var profile_content: Control = work
 	var overview: Control=profile_content
 	var about: Control=profile_content
 	var analysis: Control=profile_content
@@ -147,7 +152,7 @@ static func profile(ui) -> void:
 			var career_columns:=HFlowContainer.new()
 			career_columns.add_theme_constant_override("h_separation",10)
 			career_columns.add_theme_constant_override("v_separation",8)
-			ui.page_container.add_child(career_columns)
+			work.add_child(career_columns)
 			var chronicle:=VBoxContainer.new()
 			chronicle.custom_minimum_size.x=560
 			chronicle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -160,8 +165,8 @@ static func profile(ui) -> void:
 			career_columns.add_child(contract)
 			ProfileLayout.career(ui,contract,p)
 			ChronicleUI.highlights(ui,contract,report)
-		else: ChronicleUI.build(ui,ui.page_container,p)
-		profile_content=ChronicleUI.details(ui,ui.page_container)
+		else: ChronicleUI.build(ui,work,p)
+		profile_content=ChronicleUI.details(ui,work)
 		# Keep details reachable on a short screen; the full content still unfolds below.
 		if str(ui.profile_tab)=="CAREER":
 			var toggle:=ui.page_container.find_child("ChronicleDetailsToggle",true,false) as Button
@@ -216,7 +221,9 @@ static func profile(ui) -> void:
 			relations=views[relation_index]
 			relations.name="ProfileRelationships"
 		if not ui.faceit_workspace: ProfileLayout.style_subtabs(views[0].get_parent() as TabContainer)
-		if ui.faceit_workspace: ProfileHUD.tabs(ui,views[0].get_parent() as TabContainer)
+		if ui.faceit_workspace:
+			ProfileHUD.tabs(ui,views[0].get_parent() as TabContainer)
+			Dossier.bind_tabs(views[0].get_parent() as TabContainer,heading)
 		if scout_index>=0: _scouted_attributes(ui,views[scout_index],p,development,id,verification,person_visible)
 		overview=views[0]
 		about=views[1]
@@ -251,12 +258,12 @@ static func profile(ui) -> void:
 	var left := VBoxContainer.new()
 	left.custom_minimum_size.x = 300
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.size_flags_stretch_ratio = 0.9
+	left.size_flags_stretch_ratio = 1.12
 	columns.add_child(left)
 	var right := VBoxContainer.new()
 	right.custom_minimum_size.x = 360
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.size_flags_stretch_ratio = 1.2
+	right.size_flags_stretch_ratio = 1.0
 	if not compact_history and not ui.faceit_workspace and str(ui.profile_tab) in ["ATTRIBUTES","FACEIT","SOCIAL"]:
 		(metrics if str(ui.profile_tab)!="SOCIAL" else analysis).add_child(right)
 	else:
@@ -265,15 +272,15 @@ static func profile(ui) -> void:
 	# exact history index. Resolve each linked card and party once per render.
 	var recorded_entries: Dictionary={}
 	if hud_overview:
-		var trend_chart:=ProfileHUD.performance(ui,left,p,recorded_entries)
+		var trend_chart:=ProfileHUD.performance(ui,left,p,recorded_entries,overview,dossier.form)
 		Portal._history_list(ui,right,p,true,trend_chart,recorded_entries)
-		ProfileHUD.account_status(ui,right,p)
+		ProfileHUD.account_status(ui,rail,p)
 	elif ui.faceit_workspace:
 		Portal.profile_metrics(ui,left,p,recent,rank)
 	else:
 		ProfileLayout.hero(ui,left,p,recent,development,rank,recorded_maps)
 	if id=="you":
-		var role_panel: VBoxContainer = ui._card(right if hud_overview else left,"ИГРОВАЯ РОЛЬ" if ui.ui_language=="ru" else "PLAYING ROLE","",0)
+		var role_panel: VBoxContainer = ui._card(rail if hud_overview else left,"ИГРОВАЯ РОЛЬ" if ui.ui_language=="ru" else "PLAYING ROLE","",0)
 		var role_row := HBoxContainer.new()
 		role_panel.add_child(role_row)
 		var role_name: Label=ui._label(Roles.Choice.title(str(ui.career["preferred_role"]),ui.ui_language=="ru")+" · "+str(ui.career["preferred_role"]),16,WHITE,true)

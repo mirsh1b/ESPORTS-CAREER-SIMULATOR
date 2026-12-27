@@ -4,10 +4,21 @@ const AccountsModule = preload("res://scripts/faceit_portal/accounts.gd")
 const Lobby = preload("res://scripts/faceit_portal/lobby.gd")
 
 static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=false, trend_chart=null, resolved: Dictionary={}) -> void:
-	var card := panel(ui,parent,"ПОСЛЕДНИЕ МАТЧИ")
+	var card := panel(ui,parent,"" if hud else "ПОСЛЕДНИЕ МАТЧИ")
 	if hud:
 		card.name="ProfileHudMatches"
 		ProfileHUD.shell(ui,card)
+		var top:=HBoxContainer.new()
+		card.add_child(top)
+		ProfileHUD.label(ui,top,"Последние матчи",19,ProfileHUD.WHITE,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var archive:=orange_button(ui,"Все матчи",func():
+			var tabs:=ui.page_container.find_child("ProfileFACEITViewTabs",true,false) as TabContainer
+			if tabs!=null and ui.active_page=="PROFILE" and ui.profile_id==str(profile["id"]) and tabs.get_tab_count()>2:
+				tabs.current_tab=2,false)
+		archive.name="ProfileDossierAllMatches"
+		archive.flat=true
+		archive.disabled=ui.match_busy or ui.activity_busy
+		top.add_child(archive)
 		var heading:=HBoxContainer.new()
 		heading.add_theme_constant_override("separation",8)
 		card.add_child(heading)
@@ -134,7 +145,7 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 					hit.add_theme_stylebox_override("normal",selected_style if index==chart_index else match_style)
 				trend_chart.match_highlighted.connect(select_row)
 				select_row.call(trend_chart.highlighted_index())
-	if str(profile["id"])=="you" and (not ui.faceit_workspace or ui.faceit_tab!="MATCHES"):
+	if not hud and str(profile["id"])=="you" and (not ui.faceit_workspace or ui.faceit_tab!="MATCHES"):
 		var route:=Callable(ui,"_set_faceit_tab").bind("MATCHES") if ui.faceit_workspace else Callable(ui,"_show_page").bind("STATS")
 		var more := orange_button(ui,"ВСЕ МАТЧИ",route,false)
 		more.disabled = ui.match_busy or ui.activity_busy
@@ -430,8 +441,8 @@ static func accounts(ui) -> void:
 static func avatars(ui) -> void:
 	AccountsModule.avatars(ui)
 
-static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String = "", club_name: String = "", verification: Variant=null) -> void:
-	Lobby.profile_banner(ui, profile, rank, club_tag, club_name, verification)
+static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String = "", club_name: String = "", verification: Variant=null,passport: Control=null) -> void:
+	Lobby.profile_banner(ui, profile, rank, club_tag, club_name, verification,passport)
 
 static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = null, with_sidebar: bool = false) -> VBoxContainer:
 	return Lobby.room_overview(ui, lobby, live, parent, with_sidebar)

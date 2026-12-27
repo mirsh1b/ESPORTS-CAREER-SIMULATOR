@@ -1,54 +1,86 @@
 extends "res://scripts/faceit_portal/kit.gd"
 
-static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String = "", club_name: String = "", verification: Variant=null) -> void:
-	var link_ui = load("res://scripts/link_sections.gd")
+const Dossier=preload("res://scripts/faceit_profile_dossier.gd")
+
+static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String = "", club_name: String = "", verification: Variant=null,passport: Control=null) -> void:
+	var link_ui=load("res://scripts/link_sections.gd")
 	var linked: bool=link_ui.faceit_connection(ui.career,profile,verification)
-	var person_visible: bool=str(profile["id"])=="you" or linked
-	# A private alias grant can unlock the shortcut, never the identity fields above.
+	var person_visible: bool=str(profile["id"])=="you" or (linked and not profile.get("is_alias",false))
 	if not person_visible:
 		club_tag=""
 		club_name=""
-	var card := panel(ui,ui.page_container)
-	card.name = "FaceitProfileBanner"
-	ProfileHUD.shell(ui,card,Color("#a34c25"),Color("#14171c"),12)
-	var backdrop := ProfileHUD.new()
-	backdrop.crest=Art.logo(club_tag) if not club_tag.is_empty() else LevelBadge.texture(int(profile["elo"]))
-	var surface := card.get_parent().get_parent() as PanelContainer
-	surface.clip_contents=true
-	surface.add_child(backdrop)
-	surface.move_child(backdrop,0)
-	var compact: bool = UISizes.workspace_size(ui).y<900.0
-	var margin := card.get_parent() as MarginContainer
-	margin.add_theme_constant_override("margin_top",7 if compact else 10)
-	margin.add_theme_constant_override("margin_bottom",7 if compact else 10)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation",14)
-	card.add_child(row)
-	var portrait_size := 84.0 if compact else 100.0
-	var portrait := Art.view(Art.account_avatar(ui.career,str(profile["id"])),Vector2(portrait_size,portrait_size))
+	var rail:=passport if passport!=null else ui.page_container as Control
+	var frame:=PanelContainer.new()
+	frame.add_theme_stylebox_override("panel",Dossier.skin(Dossier.PANEL,Dossier.EDGE,0,0,7))
+	frame.clip_contents=true
+	rail.add_child(frame)
+	var cover:=TextureRect.new()
+	cover.name="DossierIdentityCover"
+	cover.texture=Art.map_art("MIRAGE")
+	cover.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	cover.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	cover.modulate=Color(.49,.47,.44)
+	cover.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	frame.add_child(cover)
+	var shade:=TextureRect.new()
+	var gradient:=Gradient.new()
+	gradient.colors=PackedColorArray([Color("#14131370"),Color("#161616da"),Color("#171819fb")])
+	gradient.offsets=PackedFloat32Array([0.0,0.64,1.0])
+	var texture:=GradientTexture2D.new()
+	texture.gradient=gradient
+	texture.fill_from=Vector2(0,0)
+	texture.fill_to=Vector2(.23,1)
+	shade.texture=texture
+	shade.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	frame.add_child(shade)
+	var inset:=MarginContainer.new()
+	for edge in ["left","right","top","bottom"]: inset.add_theme_constant_override("margin_"+edge,16)
+	frame.add_child(inset)
+	var card:=Dossier.v(inset,9)
+	card.name="FaceitProfileBanner"
+	var caption:=Dossier.line(card,"ПРОФИЛЬ ИГРОКА",12,Dossier.MUTED,true)
+	caption.tooltip_text="Паспорт аккаунта FACEIT"
+	var identity:=Dossier.h(card,9)
+	var portrait:=Art.view(Art.account_avatar(ui.career,str(profile["id"])),Vector2(92,92))
 	if Special.is_identity(str(profile["id"])): portrait.name="EvilArthasAvatar"
-	ProfileFinish.portrait(row,portrait)
-	var text := VBoxContainer.new()
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(text)
-	text.add_theme_constant_override("separation",3)
-	line(ui,text,"FACEIT  /  ПРОФИЛЬ ИГРОКА",11,ProfileHUD.ORANGE,true)
-	ProfileName.add(ui,text,profile,str(profile["name"]),26 if compact else 30,WHITE,280.0)
-	var identity_meta := HFlowContainer.new()
-	identity_meta.add_theme_constant_override("h_separation",8)
-	text.add_child(identity_meta)
-	var rank_line := line(ui,identity_meta,"LVL %d · EU %s" % [LevelBadge.level(int(profile["elo"])),"#%d" % rank if rank>0 else "—"],14,ORANGE,true)
-	rank_line.autowrap_mode=TextServer.AUTOWRAP_OFF
-	rank_line.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	if person_visible: AgeUI.chip(identity_meta,profile,int(ui.career.get("day",1)),ui.ui_language,Color("#ffb37b"),13)
+	ProfileFinish.portrait(identity,portrait,Color("#867565"))
+	var age_wrap:=Dossier.v(identity,6)
+	age_wrap.size_flags_vertical=Control.SIZE_SHRINK_END
+	if person_visible:
+		AgeUI.chip(age_wrap,profile,int(ui.career.get("day",1)),ui.ui_language,Color("#c5c6bf"),13)
+		ProfileName.add(ui,card,profile,str(profile["name"]),33,WHITE,190.0,"ProfileNickname",false)
+	else:
+		var private_name:=Dossier.line(card,str(profile["name"]),32,Dossier.TEXT,true)
+		private_name.name="ProfileNickname"
+		private_name.tooltip_text=private_name.text
+	var rating_location:="EU #%d"%rank if rank>0 else "Место не определено"
+	Dossier.line(card,rating_location+"  ·  "+("Ваш профиль" if profile["id"]=="you" else "Профиль игрока"),14,Dossier.MUTED)
 	if person_visible and Special.is_identity(str(profile["id"])):
-		var signature := line(ui,identity_meta,"♛ "+Special.profile_status(profile,int(ui.career.get("day",1)),ui.ui_language),12,Color("#e6bc7c"),true)
+		var signature:=Dossier.line(card,"♛ "+Special.profile_status(profile,int(ui.career.get("day",1)),ui.ui_language),12,Color("#e6bc7c"),true)
 		signature.name="EvilArthasStatus"
-		signature.tooltip_text="Шуточный статус игрового персонажа, не цитата реального человека."
-	var buttons := HFlowContainer.new()
+	Dossier.rule(rail)
+	var elo_box:=Dossier.v(rail,4)
+	var rank_head:=Dossier.h(elo_box)
+	Dossier.line(rank_head,"РЕЙТИНГ FACEIT",12,Dossier.MUTED,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	rank_head.add_child(LevelBadge.make(int(profile["elo"]),true,24))
+	var rating_row:=Dossier.h(elo_box,5)
+	var elo_value:=Dossier.line(rating_row,str(int(profile["elo"])),42,Dossier.TEXT,true)
+	elo_value.name="ProfileHudElo"
+	Dossier.line(rating_row,"ELO",12,Dossier.MUTED,true).size_flags_vertical=Control.SIZE_SHRINK_END
+	var gain:=Rules.season_gain(ui.career,profile)
+	var season:=Dossier.line(rating_row,"Сезон %+d"%gain,13,ProfileHUD.GREEN if gain>0 else ProfileHUD.RED if gain<0 else Dossier.MUTED,true)
+	season.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	season.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	ProfileFinish.rank_meter(elo_box,int(profile["elo"]),ui.ui_language=="ru")
+	Dossier.rule(rail)
+	var social:=Dossier.v(rail,4)
+	social.name="ProfileHudSocialSlot"
+	var buttons:=HFlowContainer.new()
 	buttons.name="ProfileHudPrimaryActions"
 	buttons.add_theme_constant_override("h_separation",6)
-	text.add_child(buttons)
+	buttons.add_theme_constant_override("v_separation",6)
+	rail.add_child(buttons)
 	if str(profile["id"])=="you" and Accounts.signed_in(ui.career):
 		var edit := orange_button(ui,"СМЕНИТЬ АВАТАРКУ",Callable(ui,"_set_faceit_tab").bind("AVATARS"),false)
 		edit.disabled = ui.match_busy or ui.activity_busy or ui.room_open
@@ -103,31 +135,7 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 	link.add_theme_stylebox_override("disabled",ui._make_style(Color("#142131"),Color("#374455"),6))
 	link.add_theme_color_override("font_color",accent)
 	link.add_theme_color_override("font_disabled_color",Color("#aab7ca"))
-	var elo_box := VBoxContainer.new()
-	elo_box.add_theme_constant_override("separation",2)
-	elo_box.custom_minimum_size.x=124 if compact else 160
-	elo_box.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	row.add_child(elo_box)
-	var elo_caption := ProfileHUD.label(ui,elo_box,"FACEIT ELO",11,ProfileHUD.MUTED,true)
-	elo_caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	var elo_value := ProfileHUD.label(ui,elo_box,str(int(profile["elo"])),32 if compact else 40,ProfileHUD.ORANGE,true)
-	elo_value.name="ProfileHudElo"
-	elo_value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	var gain := Rules.season_gain(ui.career,profile)
-	var season := ProfileHUD.label(ui,elo_box,"Сезон %+d"%gain,12,ProfileHUD.GREEN if gain>0 else ProfileHUD.RED if gain<0 else ProfileHUD.MUTED,true)
-	season.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	ProfileFinish.rank_meter(elo_box,int(profile["elo"]),ui.ui_language=="ru")
-	var social := VBoxContainer.new()
-	social.name="ProfileHudSocialSlot"
-	social.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	# The three own-profile shortcuts share the action row when space permits.
-	# Visiting someone else adds messaging and presence, so keep their full row.
-	if str(profile["id"])=="you":
-		social.custom_minimum_size.x=440
-		social.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		buttons.add_child(social)
-	else:
-		card.add_child(social)
+	Dossier.rule(rail)
 
 static func _room_extras(ui,box: Control,p: Dictionary) -> void:
 	var id := str(p.get("id",""))

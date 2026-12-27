@@ -7,7 +7,7 @@ const Finish = preload("res://scripts/faceit_profile_finish.gd")
 const MatchDate = preload("res://scripts/match_datetime.gd")
 const INK := Color("#f1f1f1")
 const MUTED := Color("#b3b3b3")
-const CYAN := Color("#8bc9ec")
+const CYAN := Color("#ed9a65")
 const GREEN := Color("#78dc9c")
 const RED := Color("#f18b91")
 var samples: Array = []
@@ -306,7 +306,7 @@ static func map_cards(parent: Control,profile: Dictionary,ru: bool) -> void:
 		var entries: Array=item["entries"]
 		var card:=PanelContainer.new()
 		card.name="ProfileMapCard_"+map_name
-		card.custom_minimum_size.x=182
+		card.custom_minimum_size.x=220
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var wr:=float(stats["winrate"])
 		var rating:=float(stats["rating"])
@@ -320,19 +320,30 @@ static func map_cards(parent: Control,profile: Dictionary,ru: bool) -> void:
 		var body:=VBoxContainer.new()
 		body.add_theme_constant_override("separation",7)
 		card.add_child(body)
-		var row:=HBoxContainer.new()
-		row.add_theme_constant_override("separation",7)
-		body.add_child(row)
-		var picture:=Art.view(Art.map_art(map_name),Vector2(62,43))
+		var cover:=PanelContainer.new()
+		cover.custom_minimum_size.y=67
+		cover.clip_contents=true
+		cover.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+		body.add_child(cover)
+		var picture:=Art.view(Art.map_art(map_name),Vector2(1,1))
 		picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		row.add_child(picture)
-		var info:=VBoxContainer.new()
-		info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		info.add_theme_constant_override("separation",2)
-		row.add_child(info)
-		var name_label:=Finish.small_label(info,map_name,INK,14)
+		picture.modulate=Color(.58,.57,.53)
+		cover.add_child(picture)
+		var overlay:=MarginContainer.new()
+		overlay.add_theme_constant_override("margin_left",12)
+		overlay.add_theme_constant_override("margin_right",12)
+		cover.add_child(overlay)
+		var meta:=HBoxContainer.new()
+		meta.alignment=BoxContainer.ALIGNMENT_CENTER
+		overlay.add_child(meta)
+		var name_label:=Finish.small_label(meta,map_name.capitalize(),INK,18)
+		name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		name_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		Finish.small_label(info,("Матчей: %d" if ru else "Matches: %d")%int(stats["count"]))
+		name_label.clip_text=true
+		var count:=int(stats["count"])
+		var meta_label:=Finish.small_label(meta,("Малая выборка · " if count<3 else "")+str(count)+" матч.",INK,12)
+		meta_label.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		meta_label.add_theme_stylebox_override("normal",preload("res://scripts/faceit_profile_dossier.gd").skin(Color("#161716e8"),Color.TRANSPARENT,6,3))
 		var metrics:=HBoxContainer.new()
 		metrics.add_theme_constant_override("separation",6)
 		body.add_child(metrics)

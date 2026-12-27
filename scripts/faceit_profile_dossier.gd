@@ -121,7 +121,7 @@ static func mount(ui,p: Dictionary) -> Dictionary:
 		rail_style.border_width_right=0 if narrow else 1
 		rail_style.border_width_bottom=1 if narrow else 0
 		title.add_theme_font_size_override("font_size",27 if narrow else (32 if small else 40))
-		form.visible=not narrow
+		form.visible=not narrow and bool(form.get_meta("overview",true))
 	reflow.call()
 	body.resized.connect(reflow)
 	return {"rail":stack,"work":work,"title":title,"form":form}
@@ -133,6 +133,10 @@ static func bind_tabs(t: TabContainer,title: Label) -> void:
 	var changed:=func(index: int):
 		if index<0 or index>=t.get_tab_count(): return
 		title.text=title_for(t.get_tab_title(index))
+		var slot:=title.get_parent().get_node_or_null("FaceitDossierFormSlot") as Control
+		if slot!=null:
+			slot.set_meta("overview",index==0)
+			slot.visible=index==0 and title.get_theme_font_size("font_size")>27
 	t.tab_changed.connect(changed)
 	changed.call(t.current_tab)
 
@@ -179,5 +183,46 @@ static func mast(ui,bar: HFlowContainer,back: Button) -> void:
 		c.add_theme_font_size_override("font_size",15)
 		c.add_theme_color_override("font_color",TEXT if selected else MUTED)
 		c.custom_minimum_size.x=0
+	var menu:=Button.new()
+	menu.name="FaceitDossierSiteMenu"
+	menu.text="Меню FACEIT"
+	menu.tooltip_text="Показать или скрыть основное меню и поиск FACEIT"
+	menu.toggle_mode=true
+	menu.button_pressed=bool(ui.get_meta("faceit_dossier_site_tools",false))
+	menu.add_theme_font_override("font",REGULAR)
+	menu.add_theme_font_size_override("font_size",14)
+	menu.add_theme_stylebox_override("normal",skin(PANEL,EDGE,10,6))
+	menu.toggled.connect(func(on: bool):
+		if not ui.faceit_workspace or ui.active_page!="PROFILE": return
+		ui.set_meta("faceit_dossier_site_tools",on)
+		ui.shell_sidebar.visible=on and not ui.faceit_login_required and preload("res://scripts/faceit_accounts.gd").signed_in(ui.career)
+		ui.shell_topbar.visible=on)
+	layout.add_child(menu)
+	layout.move_child(menu,back.get_index())
 	var align_brand:=func(): wordmark.visible=frame.size.x>=680
 	frame.resized.connect(align_brand)
+
+# Preserve card identity/focus while columns wrap below their minimum width.
+static func spread(parent: Control,name: String) -> Array:
+	var row:=HFlowContainer.new()
+	row.name=name
+	row.add_theme_constant_override("h_separation",12)
+	row.add_theme_constant_override("v_separation",12)
+	row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(row)
+	var a:=v(row,10)
+	var b:=v(row,10)
+	a.custom_minimum_size.x=310
+	b.custom_minimum_size.x=310
+	return [a,b]
+
+static func safety(ui,rail: Control,id: String) -> void:
+	var ban:=preload("res://scripts/faceit_moderation.gd").ban_details(ui.career,id)
+	rule(rail)
+	var summary:=h(rail,8)
+	var dot:=line(summary,"!" if not ban.is_empty() else "✓",19,Color("#ef8685") if not ban.is_empty() else Color("#86c99f"),true)
+	dot.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var info:=v(summary,2)
+	line(info,"Безопасность аккаунта",13,TEXT,true)
+	var status:=line(info,"Матчмейкинг заблокирован" if not ban.is_empty() else "Нет активных ограничений",13,Color("#ef8685") if not ban.is_empty() else MUTED)
+	status.tooltip_text=status.text

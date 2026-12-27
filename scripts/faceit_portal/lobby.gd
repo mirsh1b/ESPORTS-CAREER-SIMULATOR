@@ -82,7 +82,7 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 	buttons.add_theme_constant_override("v_separation",6)
 	rail.add_child(buttons)
 	if str(profile["id"])=="you" and Accounts.signed_in(ui.career):
-		var edit := orange_button(ui,"СМЕНИТЬ АВАТАРКУ",Callable(ui,"_set_faceit_tab").bind("AVATARS"),false)
+		var edit := orange_button(ui,"Аватар",Callable(ui,"_set_faceit_tab").bind("AVATARS"),false)
 		edit.disabled = ui.match_busy or ui.activity_busy or ui.room_open
 		buttons.add_child(edit)
 	elif str(profile["id"])!="you" and Accounts.signed_in(ui.career):

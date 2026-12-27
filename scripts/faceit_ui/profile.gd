@@ -118,10 +118,14 @@ static func profile(ui) -> void:
 		follow.disabled = ui.match_busy or ui.activity_busy
 		follower_row.add_child(follow)
 	ProfileLayout.tab_bar(ui,verification)
-	var inventory_button: Button = ui._button("ИНВЕНТАРЬ" if ui.ui_language=="ru" else "INVENTORY",func(): SkinUI.open_profile(ui,p),false)
+	var inventory_button: Button = ui._button("Инвентарь",func(): SkinUI.open_profile(ui,p),false)
 	inventory_button.name = "ProfileInventory"
 	inventory_button.disabled = ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running
-	follower_row.add_child(inventory_button)
+	var primary_actions:=rail.find_child("ProfileHudPrimaryActions",true,false) as Control
+	if primary_actions!=null:
+		primary_actions.add_child(inventory_button)
+		ProfileHUD.button(ui,inventory_button)
+	else: follower_row.add_child(inventory_button)
 	for control in social_header.get_children():
 		control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if control is Button:
@@ -130,6 +134,20 @@ static func profile(ui) -> void:
 				ProfileHUD.button(ui,control,true)
 				ProfileLiveMatch.fit_caption(control)
 			elif social_slot!=null: ProfileHUD.button(ui,control)
+	if person_visible:
+		var role_key:=str(ui.career.get("preferred_role","")) if id=="you" else str(p.get("preferred_role",""))
+		if not role_key.is_empty():
+			var role_panel:=Dossier.v(rail,5)
+			Dossier.line(role_panel,"ИГРОВАЯ РОЛЬ",12,Dossier.MUTED,true)
+			Dossier.line(role_panel,Roles.Choice.title(role_key,true)+"  ·  "+role_key,16,Dossier.TEXT,true)
+			if id=="you":
+				var role_change: Button=ui._button("Сменить роль",Callable(ui,"_open_role_choice").bind(false),false)
+				role_change.name="CharacterChangeRole"
+				role_change.disabled=ui.match_busy or ui.activity_busy or ui.planner_running
+				role_change.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+				ProfileHUD.button(ui,role_change)
+				role_panel.add_child(role_change)
+	Dossier.safety(ui,rail,id)
 	ui.top_title.text = ProfileLayout.localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") + " · " + str(p["name"])
 	if ui.profile_tab=="CHEMISTRY":
 		ChemistryUI.build(ui,work,p)
@@ -140,6 +158,10 @@ static func profile(ui) -> void:
 	var profile_content: Control = work
 	var overview: Control=profile_content
 	var about: Control=profile_content
+	var about_tail: Control=profile_content
+	var about_secondary: Control=profile_content
+	var account_second: Control=profile_content
+	var training_second: Control=profile_content
 	var analysis: Control=profile_content
 	var extra: Control=profile_content
 	var training: Control=profile_content
@@ -228,13 +250,31 @@ static func profile(ui) -> void:
 		overview=views[0]
 		about=views[1]
 		about.name="ProfileAboutList"
+		about_tail=about
+		about_secondary=about
+		if unified_faceit:
+			var about_deck:=Dossier.spread(about,"ProfileAboutCards")
+			about=about_deck[0]
+			about_secondary=about_deck[1]
+			if not person_visible:
+				var notice: VBoxContainer=ui._card(about,"Личность закрыта","",0)
+				var note:=Dossier.line(notice,"Владелец не раскрыл личный профиль.",15,Dossier.MUTED)
+				note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		# The dedicated FACEIT match tab has its own responsive pager. Do not
 		# constrain that pager inside a second 280px list.
 		var no_pro_maps: bool=not ui.faceit_workspace and str(ui.profile_tab)=="ATTRIBUTES" and recorded_maps.is_empty()
 		analysis=views[2] if unified_faceit or no_pro_maps else RuntimeUI.bounded_list(views[2],280,"ProfileAnalysisList")
-		extra=RuntimeUI.bounded_list(views[3],280,"ProfileDetailList")
+		if unified_faceit:
+			var account_deck:=Dossier.spread(views[3],"ProfileDetailList")
+			extra=account_deck[0]
+			account_second=account_deck[1]
+		else:
+			extra=RuntimeUI.bounded_list(views[3],280,"ProfileDetailList")
+			account_second=extra
 		if training_index>=0:
-			training=RuntimeUI.bounded_list(views[training_index],320,"ProfileTrainingList")
+			var practice_deck:=Dossier.spread(views[training_index],"ProfileTrainingList")
+			training=practice_deck[0]
+			training_second=practice_deck[1]
 		elif str(ui.profile_tab)=="ATTRIBUTES" and id=="you":
 			training=RuntimeUI.bounded_list(views[4],280,"ProfileTrainingList")
 		else:
@@ -274,26 +314,11 @@ static func profile(ui) -> void:
 	if hud_overview:
 		var trend_chart:=ProfileHUD.performance(ui,left,p,recorded_entries,overview,dossier.form)
 		Portal._history_list(ui,right,p,true,trend_chart,recorded_entries)
-		ProfileHUD.account_status(ui,rail,p)
+		ProfileHUD.account_status(ui,extra,p)
 	elif ui.faceit_workspace:
 		Portal.profile_metrics(ui,left,p,recent,rank)
 	else:
 		ProfileLayout.hero(ui,left,p,recent,development,rank,recorded_maps)
-	if id=="you":
-		var role_panel: VBoxContainer = ui._card(rail if hud_overview else left,"ИГРОВАЯ РОЛЬ" if ui.ui_language=="ru" else "PLAYING ROLE","",0)
-		var role_row := HBoxContainer.new()
-		role_panel.add_child(role_row)
-		var role_name: Label=ui._label(Roles.Choice.title(str(ui.career["preferred_role"]),ui.ui_language=="ru")+" · "+str(ui.career["preferred_role"]),16,WHITE,true)
-		role_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		role_name.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		role_row.add_child(role_name)
-		var role_change: Button = ui._button("Сменить роль" if ui.ui_language=="ru" else "Change role",Callable(ui,"_open_role_choice").bind(false),false)
-		role_change.name = "CharacterChangeRole"
-		role_change.disabled = ui.match_busy or ui.activity_busy or ui.planner_running
-		role_change.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-		role_change.clip_text=false
-		role_change.custom_minimum_size.y=30
-		role_row.add_child(role_change)
 	if not ui.faceit_workspace and str(ui.profile_tab)=="CAREER":
 		ProfileLayout.CharacterLinks.pro_card(ui,left,p,ProfileLayout.club_tag(ui.career,p),recorded_maps)
 	# Above secondary reputation and activity panels; in FACEIT this is the
@@ -301,7 +326,7 @@ static func profile(ui) -> void:
 	if person_visible:
 		ProfileLayout.biography(ui,(right if ui.faceit_workspace else left) if compact_history else about,p)
 		var respect := Respect.breakdown(ui.career,p,-1,true)
-		var respect_card: VBoxContainer = ui._card(left if compact_history else about,"УВАЖЕНИЕ" if ui.ui_language=="ru" else "RESPECT","",0)
+		var respect_card: VBoxContainer = ui._card(left if compact_history else about_secondary,"УВАЖЕНИЕ" if ui.ui_language=="ru" else "RESPECT","",0)
 		respect_card.add_child(ui._label("%.0f / 100 · %s" % [float(respect["score"]),Respect.tier(float(respect["score"]),ui.ui_language)],19,WHITE,true))
 		var respect_detail: Label = ui._label(("FACEIT %.0f · Проф. сцена %.0f · Трофеи %.0f · Награды %.0f" if ui.ui_language=="ru" else "FACEIT %.0f · Pro scene %.0f · Trophies %.0f · Awards %.0f") % [respect["faceit"],respect["professional"],respect["trophies"],respect["annual"]],12,MUTED,false)
 		respect_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -312,7 +337,7 @@ static func profile(ui) -> void:
 			respect_card.add_child(ui._label(("Наследие %.0f" if ui.ui_language=="ru" else "Legacy %.0f") % float(respect["legacy"]),13,WHITE,true))
 	var followers: Dictionary = Rules.Followers.graph(ui.career).get(follower_id,{})
 	if not followers.is_empty():
-		var fan_card: VBoxContainer = ui._card(left if compact_history else about,"Последние подписчики" if ui.ui_language=="ru" else "Recent followers","",0)
+		var fan_card: VBoxContainer = ui._card(left if compact_history else about_secondary,"Последние подписчики" if ui.ui_language=="ru" else "Recent followers","",0)
 		var fan_ids := followers.keys()
 		fan_ids.sort_custom(func(a,b): return int(followers[a])>int(followers[b]))
 		for raw in fan_ids.slice(0,8):
@@ -400,17 +425,17 @@ static func profile(ui) -> void:
 			_profile_matches(ui,analysis,p,unified_faceit,recorded_entries)
 			if unified_faceit:
 				# Keep comparison in About; the match archive has its own destination.
-				ProfileLayout.compare(ui,about,p,page_ladder,rank,row_context)
+				ProfileLayout.compare(ui,about_tail,p,page_ladder,rank,row_context)
 				if relations!=null: _faceit_relationships(ui,relations,p,id,row_context)
 				_faceit_account_reports(ui,extra,id)
-			var season: VBoxContainer = ui._card(extra,"СЕЗОН FACEIT","",0)
+			var season: VBoxContainer = ui._card(account_second if unified_faceit else extra,"СЕЗОН FACEIT","",0)
 			FaceitSeasonUI.profile(ui,season,id)
 			# The controlled player's profile keeps role-specific practice and
 			# the familiar rest action; other players remain read-only.
 			if training_index>=0:
 				RolesModule.role_card(ui,training,p,true,true)
-				Friendships.condition_card(ui,training,p,true)
-				ScoutHUD.own_elo_history(ui,training,p,verification)
+				Friendships.condition_card(ui,training_second,p,true)
+				ScoutHUD.own_elo_history(ui,training_second,p,verification)
 		"CAREER":
 			if not compact_history: ProfileLayout.career(ui,right,p)
 			if not bool(p.get("is_alias",false)):

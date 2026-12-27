@@ -148,6 +148,12 @@ func _hover(index: int) -> void:
 	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if index>=0 and open_match.is_valid() else Control.CURSOR_ARROW
 	_notify_highlight()
 
+func select_match(index: int) -> void:
+	if index<0 or index>=samples.size() or not samples[index] is Dictionary: return
+	keyboard_index=index
+	_notify_highlight()
+	queue_redraw()
+
 func _activate(index: int) -> void:
 	if not open_match.is_valid() or index<0 or index>=samples.size() or not samples[index] is Dictionary: return
 	keyboard_index=index
@@ -163,7 +169,8 @@ func _gui_input(event: InputEvent) -> void:
 			keyboard_index=index
 			grab_focus()
 			accept_event()
-			_activate(index)
+			select_match(index)
+			if event.double_click: _activate(index)
 	elif event is InputEventKey and event.pressed and open_match.is_valid() and has_focus():
 		if event.keycode in [KEY_LEFT,KEY_RIGHT]:
 			var direction:=1 if event.keycode==KEY_RIGHT else -1
@@ -171,6 +178,8 @@ func _gui_input(event: InputEvent) -> void:
 			while index>=0 and index<samples.size() and not samples[index] is Dictionary:
 				index+=direction
 			if index>=0 and index<samples.size(): keyboard_index=index
+			hovered=-1
+			external_hover=-1
 			_notify_highlight()
 			accept_event()
 		elif event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] and not event.echo and keyboard_index>=0:
@@ -351,23 +360,8 @@ static func map_cards(parent: Control,profile: Dictionary,ru: bool) -> void:
 		_map_stat(metrics,"K/D","%.2f"%float(stats["kd"]) if bool(stats.get("kd_available",false)) else "—")
 		_map_stat(metrics,"RTG","%.2f"%rating if rating>=0.0 else "—",GREEN if rating>=1.0 else RED if rating>=0.0 else MUTED)
 		Finish.percent_meter(body,wr,tint)
-		var recent:=HBoxContainer.new()
-		recent.add_theme_constant_override("separation",3)
-		body.add_child(recent)
-		Finish.small_label(recent,"ФОРМА" if ru else "FORM",MUTED,10)
+		var form:=PackedStringArray()
 		for entry in entries.slice(maxi(0,entries.size()-5)):
 			var result: Variant=entry.get("won")
-			var known: bool=result is bool
-			var marker:=PanelContainer.new()
-			marker.custom_minimum_size=Vector2(17,17)
-			var marker_tint:=GREEN if known and bool(result) else RED if known else MUTED
-			var marker_skin:=Finish.style(Color("#292929").lerp(marker_tint,0.10),Color("#3e3e3e").lerp(marker_tint,0.35),3)
-			marker_skin.set_content_margin_all(1)
-			marker.add_theme_stylebox_override("panel",marker_skin)
-			recent.add_child(marker)
-			var result_label:=Finish.small_label(marker,("W" if bool(result) else "L") if known else "—",marker_tint,10)
-			result_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			result_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-			marker.tooltip_text=("Победа" if bool(result) else "Поражение") if ru and known else ("Win" if bool(result) else "Loss") if known else ("Нет результата" if ru else "Result unavailable")
-		if int(stats["count"])<3:
-			Finish.small_label(body,"Малая выборка" if ru else "Small sample",MUTED,10)
+			form.append(("W" if bool(result) else "L") if result is bool else "—")
+		card.tooltip_text="Последние результаты: "+", ".join(form)

@@ -110,8 +110,7 @@ static func metric(ui,parent: Control,title: String,value: String,tint: Color=WH
 	number.name="ProfileHudMetricValue"
 	Finish.percent_meter(tile,percentage,tint if tint!=WHITE else CYAN)
 
-static func first_match(ui,parent: Control,compact: bool) -> void:
-	const Art=preload("res://scripts/visual_assets.gd")
+static func first_match(ui,parent: Control,_compact: bool) -> void:
 	var body:=panel(ui,parent)
 	body.name="FaceitFirstMatch"
 	shell(ui,body,Color("#54382c"),Color("#1b1b1c"),16)
@@ -130,17 +129,6 @@ static func first_match(ui,parent: Control,compact: bool) -> void:
 	play.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	play.disabled=ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running
 	intro.add_child(play)
-	var maps:=HFlowContainer.new()
-	maps.add_theme_constant_override("h_separation",10)
-	body.add_child(maps)
-	for key in Art.MAPS:
-		var tile:=VBoxContainer.new()
-		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		maps.add_child(tile)
-		var art:=Art.view(Art.map_art(key),Vector2(156,188 if compact else 270))
-		art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		tile.add_child(art)
-		label(ui,tile,key,14,WHITE,true)
 
 static func summary(ui,parent: Control,stats: Dictionary) -> void:
 	var dossier=preload("res://scripts/faceit_profile_dossier.gd")
@@ -252,10 +240,10 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 		tile.add_theme_color_override("font_color",tint)
 		tile.add_theme_color_override("font_hover_color",WHITE)
 		tile.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		tile.tooltip_text=words(ui,"Open match","Открыть матч")+"\n"+MatchDate.description(entries[i],ui.ui_language=="ru")
+		tile.tooltip_text="Выбрать матч"+"\n"+MatchDate.description(entries[i],ui.ui_language=="ru")
 		tile.mouse_entered.connect(chart.preview_match.bind(i))
 		tile.mouse_exited.connect(chart.preview_match.bind(-1))
-		tile.pressed.connect(open_entry.bind(i))
+		tile.pressed.connect(chart.select_match.bind(i))
 		form.add_child(tile)
 		var regular:=tile.get_theme_stylebox("normal") as StyleBoxFlat
 		var highlighted:=regular.duplicate() as StyleBoxFlat
@@ -319,6 +307,7 @@ static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: C
 		var index:=int(preview.get_meta("match_index",-1))
 		if index>=0: open_entry.call(index)
 	var action: Button=ui._button("›",activate,false)
+	action.name="ProfileDossierOpenSelected"
 	action.custom_minimum_size=Vector2(32,44)
 	action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	action.add_theme_font_size_override("font_size",22)
@@ -355,7 +344,7 @@ static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: C
 	label(ui,legend,"● "+words(ui,"Win","Победа"),11,GREEN)
 	label(ui,legend,"● "+words(ui,"Loss","Поражение"),11,RED)
 	label(ui,legend,"○ "+words(ui,"No rating","Нет рейтинга"),11,MUTED)
-	label(ui,legend,words(ui,"Click point to open","Нажмите на точку"),11,MUTED)
+	label(ui,legend,"Точка: выбрать  ·  Enter: открыть",11,MUTED)
 
 # Restriction card is a real responsive Godot layout, not a screenshot.
 static func account_status(ui,parent: Control,p: Dictionary) -> void:

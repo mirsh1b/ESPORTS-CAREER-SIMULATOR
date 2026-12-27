@@ -131,6 +131,11 @@ func _ready() -> void:
 			return
 	elif plan_probe:
 		await Planner._wait(career,_advance_planner_clock,duration)
+	elif "--occupied" in OS.get_cmdline_user_args():
+		# Six actions share the evening workload with the idle probe. Use
+		# the real occupied clock so exclusions, polls and yields still run.
+		for i in range(0,duration,30):
+			await _advance_clock(mini(30,duration-i),true,[],true)
 	else:
 		clock_running=true
 		while _live_page_stamp()<start+duration or clock_step_active:

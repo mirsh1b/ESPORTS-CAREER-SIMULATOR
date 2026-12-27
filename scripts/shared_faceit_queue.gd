@@ -505,7 +505,11 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 				answer=1.0 if code>0 else 0.0
 				# Nonzero slots have verified string keys. Positive club and
 				# mix answers still need the fixture overlay in _online.
-				if (code<0 or inputs.fixtures==null or (person.career_life.get("club","")=="" and person.career_life.get("mix","")=="")) and inputs.bans is Dictionary and inputs.bans.is_empty() and not person.is_read_only() and not person.condition.is_read_only():
+				# The physical ID has already been checked. An unrelated ban
+				# needs no owner lookup. Keep aliases on the general path.
+				var clear_ban: bool=inputs.bans is Dictionary and (inputs.bans.is_empty() or
+					(id.begins_with("npc_") and not id.begins_with("npc_alt_") and not inputs.bans.has(id)))
+				if clear_ban and (code<0 or inputs.fixtures==null or (person.career_life.get("club","")=="" and person.career_life.get("mix","")=="")) and not person.is_read_only() and not person.condition.is_read_only():
 					inputs.resolved+=1
 					if code<0:
 						if journal: removals[id]=0
@@ -670,7 +674,8 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			continue
 		# Paid workers must keep their separate work decision and observations.
 		# Publish preceding volunteers first to preserve insertion order.
-		if batch!=null and later and (tracked or (not inputs.no_worker_jobs and (inputs.worker_ids==null or inputs.worker_ids.has(id)) and DarknetWork.wants_work(c,id,day,minute))):
+		var may_work: bool=not inputs.no_worker_jobs and (inputs.worker_ids==null or inputs.worker_ids.has(id))
+		if batch!=null and later and (tracked or (may_work and DarknetWork.wants_work(c,id,day,minute))):
 			_flush_batch(batch,c,s,seen,window,inputs,checked)
 		elif batch!=null:
 			var before:=batch.packet.size()
@@ -694,7 +699,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			commitment_clear=booked.is_empty()
 		if profile_enabled:
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
-		if not Activity._wants_ranked_in_window(person,window,id,null,rolls) and (inputs.no_worker_jobs or not DarknetWork.wants_work(c,id,day,minute)):
+		if not Activity._wants_ranked_in_window(person,window,id,null,rolls) and (not may_work or not DarknetWork.wants_work(c,id,day,minute)):
 			if tracked: observations[id]="NO_INTENT"
 			continue
 		if profile_enabled:

@@ -6,7 +6,46 @@ const Index=preload("res://scripts/dm_scope_index.gd")
 func _initialize() -> void:
 	call_deferred("_run")
 
+func _check_tie_order() -> void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=223015
+	var prefix_us:=0
+	var sort_us:=0
+	var resolved:=0
+	for size in [2,15,16,17,31,32,33,159,257,8001]:
+		for mode in 5:
+			var rows: Dictionary={}
+			for i in size:
+				var k:=rng.randi_range(0,8) if mode!=0 else 0
+				var d:=rng.randi_range(0,4) if mode!=0 else 4
+				var protected: bool=i%7==1 or (mode==4 and i<size-2)
+				rows[str(i)]={"id":"you" if protected else str(i),"k":float(k),"d":float(d)}
+			var book:={"record_scopes":rows}
+			Index.weakest(book)
+			# Replacing and recycling storage must preserve insertion order.
+			rows["0"]={"id":"npc_0","k":0,"d":4}
+			Index.changed(book,"0")
+			rows.erase("1")
+			Index.changed(book,"1")
+			rows["new"]={"id":"npc_new","k":0,"d":4}
+			Index.changed(book,"new")
+			assert(Index.weakest(book).is_empty())
+			var t:=Time.get_ticks_usec()
+			var chosen: String=Index._lookup(book)._first_partition() if Engine.get_version_info().get("hash","")==Index.SORT_ENGINE_HASH else ""
+			if chosen.is_empty():
+				chosen=Index.sorted_weakest(book)
+			else:
+				resolved+=1
+			prefix_us+=Time.get_ticks_usec()-t
+			t=Time.get_ticks_usec()
+			var expected: String=DM.Records._scope_prune_order(rows,1)[0]
+			sort_us+=Time.get_ticks_usec()-t
+			assert(chosen==expected and Index.sorted_weakest(book)==expected)
+	if Engine.get_version_info().get("hash","")==Index.SORT_ENGINE_HASH: assert(resolved>=40)
+	print("DM_TIES books=50 resolved=",resolved," full_sort_us=",sort_us," prefix_us=",prefix_us)
+
 func _run() -> void:
+	_check_tie_order()
 	var book:=DM.state({})
 	var rows: Dictionary=book.record_scopes
 	for i in DM.RECORD_SCOPE_CAP:

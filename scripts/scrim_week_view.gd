@@ -24,6 +24,14 @@ static func day_entries(c: Dictionary,tag: String,day: int)->Array:
 	return entries
 
 static func tail(parent: Control,left: String,right: String="")->void:
+	# A single wrapped paragraph needs a full-width VBox child; an HBox can
+	# otherwise allocate a zero-width minimum to clipped wrapping text.
+	if right.is_empty():
+		var rules:=U.note(parent,left)
+		rules.name="ScrimBookingRules"
+		rules.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		rules.clip_text=false
+		return
 	var line:=U.row(parent,8)
 	var l:=U.label(line,left,12,U.DIM,false,true)
 	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

@@ -264,15 +264,21 @@ static func live_ids(career: Dictionary) -> Array:
 # match assembly checks the presented slots and the queue checks owners.
 static var native_live_members:=OS.get_environment("NR_FACEIT_NATIVE_MEMBERS")!="0"
 
+static func live_member_sets(active: Array) -> Dictionary:
+	if native_live_members and not active.is_empty() and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_live_members_v1"):
+		var sets: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_live_members_v1",active)
+		if sets is Dictionary and sets.get("busy") is Dictionary and sets.get("owners") is Dictionary:
+			return sets
+	return {}
+
 static func live_busy_ids(career: Dictionary,owners: Dictionary) -> Dictionary:
-	if native_live_members and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_live_members_v1"):
-		var live: Variant=career.get("live_faceit")
-		var active: Variant=live.get("active") if live is Dictionary else null
-		if active is Array and not active.is_empty():
-			var sets: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_live_members_v1",active)
-			if sets is Dictionary and sets.get("busy") is Dictionary and sets.get("owners") is Dictionary:
-				owners.merge(sets["owners"],true)
-				return sets["busy"]
+	var live: Variant=career.get("live_faceit")
+	var active: Variant=live.get("active") if live is Dictionary else null
+	if active is Array:
+		var sets:=live_member_sets(active)
+		if not sets.is_empty():
+			owners.merge(sets["owners"],true)
+			return sets["busy"]
 	return _scan_live_members(career,null,owners)
 
 static func _scan_live_members(career: Dictionary,ordered: Variant,owners: Variant=null) -> Dictionary:

@@ -65,13 +65,11 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	for slot in range(excluded.size()):
 		var owner_id := FaceitAccounts.owner_id(str(excluded[slot]))
 		if not excluded.has(owner_id): excluded.append(owner_id)
-	# Always use the cooperative calendar path. Its 8 ms world slices keep the
-	# UI responsive while preserving every 3-minute boundary and event order.
-	var dispatch: Variant = null
-	if idle_max:
-		dispatch=_clock_dispatch()
-		# Sleep has its own pacing after each committed interval.
-		dispatch.idle_dm=ui.clock_speed==0.0 or ui.activity_name=="END DAY / SLEEP"
+	# All clock owners can reuse the same roster layout and deterministic
+	# arrival slots. A player action retains its own frame budget and
+	# exclusions, including a live DM session or an active AIM search.
+	var dispatch:=_clock_dispatch()
+	dispatch.idle_dm=idle_max and (ui.clock_speed==0.0 or ui.activity_name=="END DAY / SLEEP")
 	var trace: bool=_profile_max and idle_max and dispatch.idle_dm
 	var profile: Dictionary={}
 	var started:=0

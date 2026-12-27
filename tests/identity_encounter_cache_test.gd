@@ -21,7 +21,40 @@ func add(c: Dictionary,event: String,day: int) -> void:
 	archive["maps"][event]={"day":day,"map":"Mirage","scoreboard":rows}
 	archive["identity_by_match"][event]=stamps
 	archive["dialogue_by_match"][event]=[[0,1,1,"CALM"],[5,6,2,"RUDE"],[0,6,3,"GRIEF"]]
+
+func _prior_teammates() -> void:
+	var c: Dictionary={"profile_match_archive":{"maps":{},"identity_by_match":{},"dialogue_by_match":{}}}
+	var archive: Dictionary=c.profile_match_archive
+	var ids: Array=[]
+	for i in range(1,21):
+		var id:=str(i)
+		ids.append(id)
+		add(c,id,i)
+		var stamps: Dictionary=archive.identity_by_match[id]
+		# Same UID may have been used by a different operator, an opponent
+		# or the observer. Only an authenticated teammate counts.
+		if i in [1,6,11,14,17,20]:
+			var slot: String="npc_1"
+			if i==6: slot="npc_6"
+			if i==11: slot="you"
+			if i==20: slot="npc_4"
+			stamps[slot].account_uid="transferred"
+			if i==14: stamps.npc_3.nick="wrong"
+			if i==17: stamps.you.operator_id="someone_else"
+	var target:={"transferred":{"team":0,"role":"ENTRY","rating":1.0,"rating_model_version":2}}
+	var local: Dictionary={}
+	var decoded: Dictionary={}
+	var before:=c.duplicate(true)
+	M._compare_encounters(c,"you","23",ids,23,archive,local,{"accounts":target,"own_team":0,"map":"NUKE"},decoded,{},target)
+	var memory: Dictionary=local[M.FAMILIAR_BRANCH].transferred
+	check(memory.days.keys()==["1","20","23"],"only actual teammates across account transfers")
+	check(memory.events.keys()==["archive_1","archive_20","23"],"historical evidence order")
+	check(not decoded["1"].accounts.transferred.has("map"),"prior board is unchanged")
+	check(decoded["1"].accounts.uid_0=={"team":0} and decoded["14"].is_empty(),"check unrelated identities even when their stats are unused")
+	check(not memory.days["1"].has("responses") and c==before,"no dialogue leakage or archive writes")
+
 func _initialize() -> void:
+	_prior_teammates()
 	var c: Dictionary={"profile_match_archive":{"maps":{},"identity_by_match":{},"dialogue_by_match":{}}}
 	add(c,"1",2)
 	var before:=c.duplicate(true)

@@ -75,7 +75,20 @@ func _rooms() -> void:
 	members=index.room_members(c)
 	check(members.has("npc_8000") and not members.has("npc_0004"),"changed slot")
 	players[4].id="npc_alt_8000_1"
-	check(index.room_members(c)==null,"alias fallback")
+	var sets:=index.room_snapshot(c)
+	check(sets.owners.has("npc_8000") and not sets.owners.has("npc_alt_8000_1"),"aliases occupy one physical seat")
+	check(sets.busy.has("npc_8000") and sets.busy.has("npc_alt_8000_1") and sets.ids[4]=="npc_alt_8000_1","matchmaking sees both IDs")
+	check(sets.owners.is_read_only() and sets.busy.is_read_only() and sets.ids.is_read_only(),"immutable membership snapshot")
+	# A different alias of the same owner invalidates the slot vector.
+	index.idle_dm=false
+	players[4].id="npc_alt_8000_2"
+	sets=index.room_snapshot(c)
+	check(sets.busy.has("npc_alt_8000_2") and not sets.busy.has("npc_alt_8000_1"),"active clock catches another account of the same owner")
+	var private_ids: Dictionary=index.room_members(c)
+	private_ids["excluded"]=true
+	check(not index.room_members(c).has("excluded"),"roster exclusions stay private")
+	lobby.ours.pop_back()
+	check(index.room_members(c)==null,"incomplete restored rooms use the original scan")
 	check(Batch.receipts[Batch.SAME_ROOMS]>0,"room cache hit")
 
 func _dm() -> void:

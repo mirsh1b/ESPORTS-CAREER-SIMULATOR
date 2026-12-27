@@ -522,6 +522,13 @@ func _history(c: Dictionary) -> void:
 		var score_label:=U.label(parts,score,16,U.MINT if r.get("won",false) else U.RED,true)
 		score_label.name="ScrimResultScore"
 		score_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		# Button doesn't measure Control children for its minimum height.
+		# Reserve space for both rendered lines, including readability fonts.
+		var layout_height:=func():
+			if is_instance_valid(b) and is_instance_valid(inner) and not b.is_queued_for_deletion():
+				b.custom_minimum_size.y=maxf(60.0,ceilf(inner.get_combined_minimum_size().y)+U.floor_size(rail,8,6))
+		inner.minimum_size_changed.connect(layout_height)
+		layout_height.call()
 	if games.size()>PAGE: _pager(rail,selected/PAGE,games.size(),_page)
 	_detail(U.stack(layout,1.96),games[selected].report,int(games[selected].day))
 

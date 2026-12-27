@@ -129,6 +129,70 @@ func contested_duels() -> void:
 			check(actual==expected,"contested AIM "+str([p.id,minute,code,expected]))
 	check(disputed>0,"club and mix winners require a live calendar check")
 
+func staff_shifts() -> void:
+	var day:=223
+	var rows:=people(day)
+	var c:={"day":day,"living_world":{"personal_clock_day":day},"clock_faceit_v2":true}
+	var positions: Dictionary={}
+	var lookup: Dictionary={}
+	var members: Array=[]
+	var ids: Array=[]
+	for i in rows.size():
+		var p: Dictionary=rows[i]
+		p.staff_start=9+i%3
+		p.id="npc_staff_%d"%i
+		ids.append(p.id)
+		positions[p.id]=i
+		lookup[p.id]=p
+		members.append({"id":p.id})
+	for minute in [1038,1110,1263]:
+		var now:=Queue.stamp(day,minute)
+		var scan:=Queue._scan_inputs(c,day,minute,false)
+		var slots:=Batch.run(ids,[Batch.QUEUE_SLOTS,day,minute,scan.guards+[Activity.tiers],0,64,rows,positions])
+		var online:=Queue._online_batch(rows,0,day,minute,scan)
+		var duels:=Batch.run(rows,[Batch.DUELS,day,minute,scan.guards,0,64,{},{},now-3,{}])
+		var retain:=Batch.run(members,[Batch.DM_RETAIN,day,minute,scan.guards,0,64,lookup])
+		var route:=Batch.run(rows,[Batch.DM_ROUTE,range(64),0,64,day,now/15,90,0,{},{},{},{},{},now,scan.guards,Activity.tiers,{}])
+		check(slots.size()==64 and online.size()==64 and duels.size()==64 and retain.size()==64 and route.size()==65,"full staff packets")
+		if mini(mini(slots.size(),online.size()),mini(duels.size(),retain.size()))!=64 or route.size()!=65: return
+		for i in rows.size():
+			check(slots[i]==0 and online[i]==-1 and duels[i]==-1 and retain[i]==-1 and route[i+1]==i,"staff keeps shift check "+str([minute,i]))
+			check(Queue._online(c,rows[i],day,minute,scan,online[i])==Activity.can_play(c,rows[i],day,minute),"staff FACEIT shift")
+			if minute==1038:
+				check(not Activity.can_train_aim(c,rows[i],day,minute,{}),"working staff cannot enter an AIM duel")
+
+func reserved_dm_seats() -> void:
+	var day:=223
+	var minute:=1125
+	var at:=Queue.stamp(day,minute)
+	var rows:=people(day)
+	var wallets: Dictionary={}
+	var c:={"day":day,"skin_market":{"npc":wallets},"living_world":{"personal_clock_day":day},"clock_faceit_v2":true}
+	var scan:=Queue._scan_inputs(c,day,minute,false)
+	var route:=range(rows.size())
+	for i in rows.size():
+		var p: Dictionary=rows[i]
+		match i%8:
+			0: p.career_life={"club":"QA","club_tier":"T1"}
+			1: wallets[p.id]={"dm_expires":at+30}
+			2: wallets[p.id]={"dm_plan":"PREMIUM","dm_expires":float(at+1)}
+			3: wallets[p.id]={"dm_plan":"ELITE","dm_expires":float(at)}
+			4: wallets[p.id]={"dm_plan":"ELITE","dm_expires":at+60}
+			5: wallets[p.id]={"dm_plan":"PREMIUM","dm_expires":at-1}
+			6: wallets[p.id]={"dm_plan":"FREE","dm_expires":at+100}
+			7: wallets[p.id]={"balance":500}
+	for paid in [0,1]:
+		var expected: Array=[]
+		for i in rows.size():
+			if paid==0 or DM.npc_pass(c,rows[(33+i)%rows.size()],at): expected.append(i)
+		for op in [Batch.ADMISSION,Batch.DM_ROUTE]:
+			var args: Array=[op,route,33,rows.size(),day,at/15,90,paid,{},{},{},wallets,{},at]
+			if op==Batch.DM_ROUTE: args.append(scan.guards)
+			var packet:=Batch.run(rows,args)
+			var offsets: Array=[]
+			for j in range(1,packet.size()): offsets.append(int(packet[j])&127)
+			check(offsets==expected,"DM passes, expiry and wrapped order "+str([op,paid]))
+
 func club_arrivals() -> void:
 	Activity._load_clubs()
 	var tags: Array=[]
@@ -696,6 +760,8 @@ func _run() -> void:
 	worker_and_sleep_guards()
 	for day in [1,2,5,7]: admissions(day)
 	contested_duels()
+	staff_shifts()
+	reserved_dm_seats()
 	club_arrivals()
 	mixed_arrivals()
 	payouts()

@@ -289,6 +289,8 @@ func queue_social_save(career: Dictionary) -> bool:
 		return true
 	return _start_autosave(save_path,_career_snapshot(career),ColdArchive.live_state(career))
 
+var _exit_archive_worker: Thread
+
 # Once the activity has settled and the scene is paused, capture the largest
 # branches in bounded groups instead of cloning an entire second roster.
 # Small careers retain the regular snapshot. For large ones the remainder
@@ -306,6 +308,41 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable(),can_c
 	# during play must not force a full deep copy of a large career on exit.
 	var source:=StreamCheckpoint.string_root(career.duplicate())
 	guard["compact"]=StreamCheckpoint.compact_tables(source)
+	# On the first exit after loading, there are no verified frames to
+	# reuse yet. Only the already-certified immutable archive can overlap
+	# capture. Do not compete with another writer or its mutable cache.
+	var archive:=_snapshot_archive(career)
+	var worker: Thread
+	var encoder: StreamCheckpoint
+	if (not archive.is_empty() and guard["compact"] and archive.maps.size()>=StreamCheckpoint.LARGE_ROWS
+			and _exit_archive_worker==null and not _autosave_thread.is_started()
+			and not is_same(_stream_checkpoint_cache.get("frozen_archive"),archive) and _exit_helpers()>=4):
+		encoder=StreamCheckpoint.new()
+		worker=Thread.new()
+		if worker.start(encoder.prepare_frozen_archive.bind(archive,true))==OK:
+			_exit_archive_worker=worker
+	var snapshot:=await _capture_settled_sections(career,source,guard,pending_before)
+	# Join on cancellation, ownership change and failed capture too. The
+	# ordinary writer remains the fallback if preparation was unavailable.
+	if worker!=null and worker.is_started():
+		while worker.is_alive(): await get_tree().process_frame
+		var section: Variant=worker.wait_to_finish()
+		_exit_archive_worker=null
+		if section is StreamCheckpoint.CapturedRows and is_same(snapshot.get("world_prehistory"),archive):
+			snapshot["world_prehistory"]=section
+	if snapshot.is_empty() or not _capture_current(guard) or not _readable(career): return false
+	if not is_same(pending_before,_pending_social_snapshot): return false
+	# Keep the old pending save until the replacement is complete. The same
+	# single writer applies previous cold-page acknowledgements before launch.
+	if _autosave_thread.is_started():
+		if not _pending_social_snapshot.is_empty() and _pending_social_path!=path: return false
+		_pending_social_snapshot=snapshot
+		_pending_social_path=path
+		_pending_social_cold_target=ColdArchive.live_state(career)
+		return true
+	return _start_autosave(path,snapshot,ColdArchive.live_state(career))
+
+func _capture_settled_sections(career: Dictionary,source: Dictionary,guard: Dictionary,pending_before: Dictionary) -> Dictionary:
 	guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	if StreamCheckpoint.eligible(source) and source.keys().all(func(k: Variant) -> bool: return k is String):
 		for key in StreamCheckpoint.CAPTURE_FIELDS:
@@ -324,32 +361,22 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable(),can_c
 			var capture:=StreamCheckpoint.CapturedRows.new(key,true,guard.get("compact",false))
 			guard["field"]=key
 			guard["label"]=EXIT_TABLE_LABELS.get(key,"Данные карьеры")
-			if not await _capture_exit_table(capture,rows,keys,guard): return false
+			if not await _capture_exit_table(capture,rows,keys,guard): return {}
 			source[key]=capture
-	if not _capture_current(guard) or not _readable(career): return false
-	if not is_same(pending_before,_pending_social_snapshot): return false
+	if not _capture_current(guard) or not _readable(career): return {}
+	if not is_same(pending_before,_pending_social_snapshot): return {}
 	var snapshot: Dictionary
 	var tail_started:=Time.get_ticks_msec()
 	if StreamCheckpoint.captured(source):
 		snapshot=await _capture_exit_tail(career,source,guard)
 	else:
 		snapshot=_career_snapshot(source)
-	if snapshot.is_empty() or not _capture_current(guard) or not _readable(career): return false
-	if not is_same(pending_before,_pending_social_snapshot): return false
 	var validate_usec: Variant=guard.get("maps_validate_usec")
 	print("SAVE EXIT | remainder | ",Time.get_ticks_msec()-tail_started," ms | maps_ms=",guard.get("maps_ms","-"),
 		" maps_validate_ms=",float(validate_usec)/1000.0 if validate_usec is int else "-",
 		" capture_json_wait_ms=",float(guard.get("capture_json_wait_usec",0))/1000.0,
 		" previous_writer=",_autosave_thread.is_started())
-	# Keep the old pending save until the replacement is complete. The same
-	# single writer applies previous cold-page acknowledgements before launch.
-	if _autosave_thread.is_started():
-		if not _pending_social_snapshot.is_empty() and _pending_social_path!=path: return false
-		_pending_social_snapshot=snapshot
-		_pending_social_path=path
-		_pending_social_cold_target=ColdArchive.live_state(career)
-		return true
-	return _start_autosave(path,snapshot,ColdArchive.live_state(career))
+	return snapshot
 
 func has_save_failure() -> bool:
 	return _failed_saves.has(save_path)
@@ -395,6 +422,9 @@ func _process(_delta: float) -> void:
 
 func _exit_tree() -> void:
 	# A menu close must not abandon an in-flight recovery/atomic file replacement.
+	if _exit_archive_worker!=null:
+		_exit_archive_worker.wait_to_finish()
+		_exit_archive_worker=null
 	if _slot_scan_thread.is_started(): _slot_scan_thread.wait_to_finish()
 	if _restore_normalize_thread.is_started(): _restore_normalize_thread.wait_to_finish()
 	_finish_autosave(true)

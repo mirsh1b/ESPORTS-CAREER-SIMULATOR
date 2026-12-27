@@ -204,6 +204,9 @@ struct Eligibility {
         return true;
     }
     int check(void* p,bool dm=false,ClubTier* division=nullptr){
+        // Staff have a separate off-duty activity and a shift-dependent
+        // window. The ordinary daily schedule cannot prove availability.
+        if(ClubTier::staff.get(p))return -1;
         auto key=id.get(p);
         if(!text(key,name)||name.find(U"npc_alt_")==0 || !flag_off(account.get(p)))return -1;
         for(auto g:guards)if(has(g,const_cast<void*>(key)))return -1;

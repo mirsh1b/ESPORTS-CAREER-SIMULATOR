@@ -259,50 +259,51 @@ static func _cup_card(ui,parent:Control,event:Dictionary,selected:bool,now:int) 
 			skin.set_border_width_all(2)
 		pick.add_theme_stylebox_override(mode,skin)
 	frame.add_child(pick)
+	# The illustration is already bundled with AIM HUB. It is decorative:
+	# the level, fee, start time, members and pool below all come from this event.
+	var backdrop:=TextureRect.new()
+	backdrop.texture=load("res://assets/aim/arena_%s.svg"%str(event.mode).to_lower()) if str(event.mode) in ["RIFLE","AWP","PISTOL"] else null
+	backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	backdrop.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.self_modulate=Color(1.,1.,1.,.17 if selected else .09)
+	pick.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.anchor_left=.38
+	backdrop.offset_top=2;backdrop.offset_bottom=-2;backdrop.offset_right=-2
 	var margin:=MarginContainer.new()
 	pick.add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left","right"]: margin.add_theme_constant_override("margin_"+side,10 if compact else 14)
-	for side in ["top","bottom"]: margin.add_theme_constant_override("margin_"+side,7 if compact else 10)
-	var card:=column(margin,5 if compact else 8)
-	var head:=row(card,7 if compact else 10)
-	_cup_art(head,class_fund,40. if compact else 55.)
+	for edge in ["left","right"]:margin.add_theme_constant_override("margin_"+edge,13)
+	for edge in ["top","bottom"]:margin.add_theme_constant_override("margin_"+edge,7)
+	var head:=row(margin,9)
+	_cup_art(head,class_fund,48 if compact else 57)
 	var names:=column(head,2)
 	names.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var heading:=strong_label(title,18 if compact else 21,WHITE)
-	heading.clip_text=false
-	heading.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-	names.add_child(heading)
-	var subtitle:="%s   ·   Старт %s" if compact else "%s   ·   BO1 → BO3   ·   Старт %s"
-	names.add_child(label(subtitle%[event["mode"],start],15,ink))
+	heading.tooltip_text=title;names.add_child(heading)
+	names.add_child(label("%s · BO1 → BO3 · %s"%[event.mode,start],15,ink))
+	names.add_child(label("Взнос: "+("$%d"%fee if fee>0 else "бесплатно"),14,MUTED))
 	var phase:=column(head,2)
 	phase.size_flags_horizontal=Control.SIZE_SHRINK_END
 	phase.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var pool:=fixed_label("$%d"%Aim.prize_pool(event),21,WHITE)
+	pool.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;phase.add_child(pool)
+	var roster:=fixed_label("%d / %d"%[enrolled.size(),capacity],14,MUTED)
+	roster.tooltip_text="Участники";roster.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;phase.add_child(roster)
 	var state:=_cup_status(ui,status)
 	if status=="OPEN":
-		if enrolled.has("you"): state="Ты в списке"
-		elif enrolled.size()>=capacity: state="Мест нет"
-	elif status=="STARTED" and enrolled.has("you"): state="Мой кубок"
-	var tag:=fixed_label(state,14 if compact else 16,_cup_status_color(status))
-	tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	phase.add_child(tag)
-	var countdown:=fixed_label(_cup_countdown(ui,event,now),14,MUTED)
-	countdown.name="AimCupCountdown"
-	countdown.visible=status in ["OPEN","PENDING"]
-	countdown.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	phase.add_child(countdown)
-	var details:=row(card,7 if compact else 10)
-	for item in [["Фонд","$%d"%Aim.prize_pool(event),WHITE],["Взнос","$%d"%fee if fee>0 else "Бесплатно",WHITE if fee>0 else GREEN],["Заявки" if compact else "Участники","%d / %d"%[enrolled.size(),capacity],WHITE]]:
-		var field:=row(details,7)
-		field.alignment=BoxContainer.ALIGNMENT_CENTER
-		var description:=fixed_label(item[0],14,MUTED)
-		description.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		field.add_child(description)
-		field.add_child(fixed_label(item[1],18,item[2]))
-	_cup_bar(card,float(enrolled.size()),float(capacity),ORANGE if selected else ink,5)
+		if enrolled.has("you"):state="Ты в списке"
+		elif enrolled.size()>=capacity:state="Мест нет"
+	elif status=="STARTED" and enrolled.has("you"):state="Мой кубок"
+	var tag:=fixed_label("● "+state,13,ORANGE if selected else _cup_status_color(status))
+	tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;phase.add_child(tag)
+	var countdown:=fixed_label(_cup_countdown(ui,event,now),13,MUTED)
+	countdown.name="AimCupCountdown";countdown.visible=status in ["OPEN","PENDING"]
+	countdown.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;phase.add_child(countdown)
 	_cup_tile_passive(margin)
 	var needed:=margin.get_combined_minimum_size()
-	pick.custom_minimum_size=Vector2(maxf(385. if compact else 455.,needed.x),maxf(96. if compact else 119.,needed.y))
+	pick.custom_minimum_size=Vector2(maxf(330. if compact else 408.,needed.x),maxf(88.,needed.y))
 
 static func cup_pairs(cup: Dictionary) -> Array:
 	var stages: Array = []

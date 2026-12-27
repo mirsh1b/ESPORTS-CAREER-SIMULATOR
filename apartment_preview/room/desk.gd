@@ -742,7 +742,7 @@ func _speaker_voice(y: float,r: float,side: int) -> void:
 
 func _lamp() -> void:
 	# Weighted metal base, ageing enamel, a flex neck and a rolled/rimmed reflector.
-	var green := Color("33534a")
+	var green := Color("30303a") if gear.get("desk")==1 else Color("33534a")
 	var grey := Color("8c8778")
 	var c := Vector3(-.609,TABLE,.166)
 	var arm := PackedVector3Array([c+UP*.026,c+UP*.155,c+Vector3(.003,.302,-.039),
@@ -769,7 +769,7 @@ func _lamp() -> void:
 		"enamel",green,40,pose)
 	lathe(rim,[Vector2(0,.104),Vector2(.038,.101),Vector2(.054,.092),Vector2(.072,.072),
 		Vector2(.092,.029),Vector2(.103,.002)],"lamp_lining",Color("dedabc"),40,pose)
-	ring(rim,-axis,.1045,.0029,"enamel",Color("36594b"),36,8)
+	ring(rim,-axis,.1045,.0029,"enamel",Color("b38a51") if gear.get("desk")==1 else Color("36594b"),36,8)
 	ellipsoid(rim-axis*.032,Vector3(.029,.044,.029),"bulb",Color("fff1dd"),20,12,pose)
 	shade(c+UP*.00067,.209,.204,.43,true)
 	var spot := SpotLight3D.new()
@@ -897,14 +897,45 @@ func _notes() -> void:
 		pop()
 
 func _starter_accessories() -> void:
+	# Light bounced off the wood stays local to the lamp switch, even with a second display.
+	desk_light.light_size=.056
+	desk_light.light_specular=.18
+	desk_light.shadow_blur=1.65
+	desk_light.light_color=Color("ffcc92")
+	desk_bounce.position=_place*Vector3(-.52,1.012,.253)
+	desk_bounce.light_color=Color("ffad63")
+	desk_bounce.light_energy=.38
+	var fill:=OmniLight3D.new()
+	fill.position=_place*Vector3(-.49,1.25,1.74)-desk_bounce.position
+	fill.light_color=Color("ffead5")
+	fill.omni_range=1.18
+	fill.light_energy=.31
+	fill.light_size=.24
+	fill.light_specular=.27
+	desk_bounce.add_child(fill)
 	push(Vector3(-.602,TABLE,.55),Basis(UP,-.18))
+	shade(UP*.00065,.092,.171,.61)
 	box(UP*.005,Vector3(.073,.010,.149),"metal",CHARCOAL,.004)
 	box(UP*.010,Vector3(.069,.002,.145),"black_glass",Color("101118"),.0009)
 	box(UP*.0112-FRONT*.069,Vector3(.016,.0006,.002),"rubber",CHARCOAL)
+	box(UP*.0111+FRONT*.068,Vector3(.023,.0003,.0012),"metal",Color("92989d"))
+	cylinder(Vector3(.015,.011,-.069),Vector3(.015,.0116,-.069),.0014,"black_glass",Color("434959"),12)
+	box(Vector3(-.0368,.005,-.033),Vector3(.0015,.003,.028),"metal",Color("939397"),.00065)
 	pop()
 	push(Vector3(-.418,TABLE,.427),Basis(UP,-.4))
 	_headset_body(true)
+	for s:float in [-1.,1.]:shade(Vector3(s*.076,.00065,.041),.08,.105,.65,true)
 	pop()
+	# Bound textile mat, flush with the existing mouse contact surface.
+	var pad:=Vector3(.308,.75894,.529)
+	panel(pad,RIGHT*.226,FRONT*.201,"starter_felt",Color("3c3e47"),Rect2(0,0,.81,.72))
+	for side:float in [-1.,1.]:
+		var corner:=pad+RIGHT*.111*side+FRONT*.099*side
+		tube([corner-RIGHT*.222*side,corner],.00095,"rubber",Color("575864"),7)
+		tube([corner-FRONT*.198*side,corner],.00095,"rubber",Color("575864"),7)
+	for i in 3:
+		var mark:=pad+Vector3(.078+i*.005,.00024,.086)
+		panel(mark,RIGHT*.0026,FRONT*.01-RIGHT*.004,"starter_thread",Color("e55648"))
 	tube([Vector3(-.524,.796,.427),Vector3(-.543,.759,.446),Vector3(-.55,.758,.363),
 		Vector3(-.513,.758,.26),Vector3(-.448,.758,.085),Vector3(-.45,.746,-.008),
 		Vector3(-.45,.674,-.008)],.0016,"rubber",WIRE,7,5)

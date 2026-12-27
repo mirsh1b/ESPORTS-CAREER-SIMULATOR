@@ -268,7 +268,7 @@ func _moving_panel() -> void:
 	root=panel_hinge
 	_batches={}
 	var glass := Vector3(.198,.214,.0054)
-	panel(glass,-RIGHT*.380,-UP*.403,"pc_glass")
+	panel(glass,-RIGHT*.380,-UP*.403,"starter_glass" if equipment.get("case")==1 else "pc_glass")
 	for y in [.012,.416]:
 		box(Vector3(.198,y,.006),Vector3(.397,.019,.011),"pc_frit",BLACK,.003)
 	for x in [.391,.007]:
@@ -321,6 +321,9 @@ func _upgrades() -> void:
 					cylinder(center-RIGHT*.004,center,.066,RUBBER,BLACK,36)
 					_fan(center+RIGHT*.003,RIGHT,.059,false)
 					ring(center+RIGHT*.007,RIGHT,.058,.0045,finish,accent,44,7)
+					if lv==1:
+						ring(center+RIGHT*.011,RIGHT,.058,.001,"tournament_light",Color("fb3731"),48,6)
+						ring(center+RIGHT*.008,RIGHT,.065,.0018,EDGE,RAIL,48,6)
 					if lv>1:ring(center+RIGHT*.007,RIGHT,.069,.0016,finish,accent,44,6)
 				for z:float in [.376,.584]:
 					box(Vector3(.76,1.004,z),Vector3(.005,.376,.006),finish,accent,.001)
@@ -334,6 +337,7 @@ func _upgrades() -> void:
 			"cooling":
 				var origin:=Vector3(.464,1.109,.518)
 				ring(origin,FRONT,.048,.004,finish,accent,36,7)
+				if lv==1:ring(origin+FRONT*.0038,FRONT,.048,.0011,"tournament_light",Color("fa4334"),44,6)
 				if lv>1:ring(origin,FRONT,.055,.002,finish,accent,36,7)
 				if lv==3:
 					for side:float in [-1.,1.]:

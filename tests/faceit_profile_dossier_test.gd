@@ -227,6 +227,39 @@ func _run() -> void:
 	await frames()
 	if not ok(page.find_child("PlayerAgeChip",true,false)==null and page.find_child("ProfileTalentBadge",true,false)==null and game.find_child("ProfileChemistry",true,false)==null,"no hidden personal identity"):return
 	await shot("private-"+str(width))
+	if width==900:
+		var peer: Dictionary={}
+		for row in c.faceit_players:
+			if row is Dictionary and not row.is_read_only() and Consent.change_npc(c,row.id,Consent.primary_uid(row),"CONNECT") and Consent.change_npc(c,row.id,Consent.primary_uid(row),"PUBLISH"):
+				peer=row
+				break
+		if not ok(not peer.is_empty(),"disclosed synthetic LINK profile"):return
+		peer["history"]=source.duplicate(true)
+		peer["matches"]=source.size()
+		root.size=Vector2i(900,600)
+		game.call("_open_profile",str(peer.id),"FACEIT",0)
+		await frames()
+		var pass_button:=game.find_child("FaceitDossierPassportToggle",true,false) as Button
+		if not ok(pass_button!=null and pass_button.visible,"collapsed dossier ready"):return
+		pass_button.button_pressed=true
+		await frames()
+		var source_link:=game.find_child("FaceitProfileLink",true,false) as Button
+		if not ok(source_link!=null and source_link.is_visible_in_tree() and not source_link.disabled,"valid public LINK button"):return
+		source_link.grab_focus()
+		await frames()
+		game.page_scroll.scroll_vertical=69
+		await frames()
+		var saved_scroll:=int(game.page_scroll.scroll_vertical)
+		if not ok(saved_scroll>0,"source genuinely scrolled"):return
+		source_link.pressed.emit()
+		await frames()
+		if not ok(game.active_page=="SOCIAL" and str(game.get_meta("link_public_identity",""))==str(peer.id),"source opens correct LINK identity"):return
+		if not ok(game.call("_return_from_character_platform","LINK",str(peer.id)),"return command allowed"):return
+		await frames()
+		var reopened:=game.find_child("FaceitDossierPassportToggle",true,false) as Button
+		var focused:=game.find_child("FaceitProfileLink",true,false) as Button
+		if not ok(game.active_page=="PROFILE" and game.profile_id==str(peer.id) and reopened!=null and reopened.button_pressed and focused!=null and focused.has_focus() and absi(game.page_scroll.scroll_vertical-saved_scroll)<=1,"return exact expanded passport, LINK focus and nonzero scroll"):return
+		print("DOSSIER_LINK_RETURN_OK ",saved_scroll)
 	if not ok(int(c.day)==day and history==source,"no day or archive mutation"):return
 	print("PASS: native FACEIT A dossier, six tabs, current player's archive, modes, chemistry and hidden identity. ",width)
 	quit()

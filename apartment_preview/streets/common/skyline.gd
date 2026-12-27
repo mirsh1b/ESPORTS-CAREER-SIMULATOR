@@ -8,6 +8,8 @@ var _roofs := Craft.new()
 var _walls := SurfaceTool.new()
 var _rng := RandomNumberGenerator.new()
 var _ground: float
+var _steam := ShaderMaterial.new()
+var _elapsed := 0.
 
 func build(id: StringName, ground: float) -> void:
 	_ground = ground
@@ -18,9 +20,13 @@ func build(id: StringName, ground: float) -> void:
 	_roofs.swatch("metal", "374454", .47, .36)
 	_roofs.swatch("signal", "ff3921", .4, .0, 4.)
 	_roofs.swatch("band", "ffbf72", .4, .0, 2.)
+	_steam.shader = preload("res://apartment_preview/streets/common/steam.gdshader")
+	_roofs.materials["steam"] = _steam
 	_walls.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match id:
 		&"starter":
+			_rooftop(Vector3(-7.2,11.,-31.6),.84)
+			_rooftop(Vector3(5.8,11.,-32.2),.72)
 			for side: int in [-1,1]:
 				_block(side*24., -34., 13., 11., 6 if side<0 else 8)
 				_block(side*38., -31., 12., 13., 9)
@@ -30,6 +36,8 @@ func build(id: StringName, ground: float) -> void:
 			_row(68., 12., 6, 8, 12)
 			_mast(Vector3(7.4,ground,-53.), 37.)
 		&"middle":
+			_rooftop(Vector3(-12.2,15.,-48.),1.1)
+			_rooftop(Vector3(8.7,12.,-43.),1.)
 			for side: int in [-1,1]:
 				_block(side*28.,-40.,14.,11.,6)
 				_block(side*49.,-46.,17.,15.,12 if side<0 else 10)
@@ -38,6 +46,9 @@ func build(id: StringName, ground: float) -> void:
 			_row(151.,20.,9,14,24)
 			_mast(Vector3(-.72,ground,-100.), 75.)
 		&"high":
+			_rooftop(Vector3(-36.,-4.45,-77.),1.63)
+			_rooftop(Vector3(19.,-1.6,-95.),1.55)
+			_rooftop(Vector3(45.,7.6,-80.),1.78)
 			for side: int in [-1,1]:
 				_block(side*65.,-80.,17.,16.,7 if side<0 else 9)
 				_block(side*86.,-89.,18.,17.,12)
@@ -52,9 +63,34 @@ func build(id: StringName, ground: float) -> void:
 	_roofs.bake()
 	_walls.clear()
 
-func set_evening(evening: bool) -> void:
-	_facade.set_shader_parameter("night", float(evening))
-	_roofs.materials.band.emission_enabled = evening
+func set_phase(fade: float, midnight: bool) -> void:
+	_steam.set_shader_parameter("night",fade)
+	_facade.set_shader_parameter("night",fade)
+	_facade.set_shader_parameter("late",midnight)
+	_roofs.materials.band.emission_enabled = fade > .0
+
+func _process(delta: float) -> void:
+	_elapsed += delta
+	_steam.set_shader_parameter("drift",_elapsed)
+
+func _rooftop(p: Vector3, size: float) -> void:
+	# All dimensions are local to the same stack. The steam starts at the
+	# cap and drifts east, away from the aerial and its two guy wires.
+	_roofs.box(self,p+UP*.34,Vector3(1.7,1.8,1.2)*size,"concrete")
+	_roofs.box(self,p+UP*(.34+.91*size),Vector3(1.85,.13,1.32)*size,"snow")
+	var cap := p+UP*2.13*size
+	_roofs.rod(self,p,cap,.28*size,"metal",10)
+	_roofs.cyl(self,cap,.37*size,.19*size,"concrete",10)
+	_roofs.card(self,cap+Vector3(1.7,2.9,0.)*size,Vector2(6.8,5.8)*size,"steam")
+	var foot := p-Vector3.RIGHT*3.1*size
+	var top := foot+UP*4.3*size
+	_roofs.rod(self,foot-UP,top,.048*size,"metal",6)
+	for s: int in [-1,1]:
+		_roofs.rod(self,foot+Vector3(s*1.6,-.36,0.)*size,top-UP*size,.017*size,"metal",4)
+	for j in 3:
+		var bar := top-UP*j*.37*size
+		var span := Vector3.RIGHT*(.91-.17*j)*size
+		_roofs.rod(self,bar-span,bar+span,.036*size,"metal",5)
 
 func _row(distance: float, width: float, count: int, low: int, high: int) -> void:
 	for i in range(-count,count+1):

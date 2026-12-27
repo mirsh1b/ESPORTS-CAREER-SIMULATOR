@@ -5,10 +5,13 @@ namespace faceit_queue {
 using namespace faceit_ranks;
 GDExtensionInterfaceDictionaryOperatorIndex write;
 GDExtensionInterfaceStringToUtf8Chars utf8;
-bool init(){
+GDExtensionPtrBuiltInMethod append;
+bool init(GDExtensionInterfaceVariantGetPtrBuiltinMethod builtin){
     write=proc<GDExtensionInterfaceDictionaryOperatorIndex>("dictionary_operator_index");
     utf8=proc<GDExtensionInterfaceStringToUtf8Chars>("string_to_utf8_chars");
-    return write && utf8;
+    Name push("push_back");
+    append=builtin(ARR,push.ptr(),3316032543);
+    return write && utf8 && append;
 }
 
 void store(void* dictionary,Var key,V kind,void* value){
@@ -45,7 +48,7 @@ bool add(Var name,void* busy,void* owners){
 }
 
 bool collect(Var games,void* output){
-    Value active(ARR,games),busy(DICT),owners(DICT);
+    Value active(ARR,games),busy(DICT),owners(DICT),order(ARR);
     int64_t count=0;
     length(active.ptr(),nullptr,&count,0);
     if(count<1 || count>10000)return false;
@@ -64,13 +67,20 @@ bool collect(Var games,void* output){
             if(size!=5)return false;
             for(int j=0;j<5;++j){
                 auto p=at(members.ptr(),j);
-                if(!p || type(p)!=DICT || !add(id.get(dict_ptr(const_cast<void*>(p))),busy.ptr(),owners.ptr()))return false;
+                if(!p || type(p)!=DICT)return false;
+                auto key=id.get(dict_ptr(const_cast<void*>(p)));
+                if(!add(key,busy.ptr(),owners.ptr()))return false;
+                // Only actual playing slots belong in the comparison vector.
+                // An alias adds a physical owner to busy, never an extra seat.
+                GDExtensionConstTypePtr args[]={key};
+                append(order.ptr(),args,nullptr,1);
             }
         }
     }
-    Key slots("busy"),physical("owners");
+    Key slots("busy"),physical("owners"),ids("ids");
     store(output,slots.key.ptr(),DICT,busy.ptr());
     store(output,physical.key.ptr(),DICT,owners.ptr());
+    store(output,ids.key.ptr(),ARR,order.ptr());
     return true;
 }
 

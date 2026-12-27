@@ -26,6 +26,9 @@ void fragment() {
 	float glint = pow(max(0.,dot(world_ray,normalize(vec3(-.54,.23,1.)))),15.);
 	glass *= .58+.64*horizon;
 	glass += (1.-night)*glint*vec3(.66,.36,.19)*(.69+.31*pane);
+	float sunset = 4.*night*(1.-night);
+	glass += sunset*vec3(1.13,.263,.071)*(.26+glint)*(.56+.38*wave)*(.64+.36*pane);
+	glass += sunset*vec3(.39,.085,.023)*exp(-9.*abs(world_ray.y-.18));
 	float lit = step(.67+floor_tone*.13,suite)*step(.12,pane);
 	float blind = step(.1+.45*noise2(cell.yx),local.y);
 	float strip = 1.0-smoothstep(.04,.115,abs(local.y-.79));

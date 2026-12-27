@@ -21,7 +21,10 @@ func set_sky_phase(evening:bool) -> void:
 
 func _windows() -> void:
 	super._windows()
-	set_sky_phase(city.get("phase")==&"evening" if city.has_method("set_preview_phase") else true)
+	if city.has_method("sync_window_light"):
+		city.call("sync_window_light")
+	else:
+		set_sky_phase(true)
 
 func _feed(x:float,zone:String) -> void:
 	super._feed(x,zone)

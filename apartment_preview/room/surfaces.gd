@@ -74,6 +74,8 @@ func _image(id: String) -> Texture2D:
 	if _textures.has(id):
 		return _textures[id]
 	var path := PATH + id + ".webp"
+	if id=="starter_maple":path="res://apartment_preview/tiers/middle/finish/oak_plank.webp"
+	if id=="starter_photo":path="res://assets/pc_store/rig-1.webp"
 	if id=="keytops_dark":path="res://apartment_preview/tiers/middle/finish/keytops_dark.webp"
 	var texture: Texture2D
 	# A fresh unpack has no .ctex cache yet. Reading its source bytes also gives
@@ -188,6 +190,17 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular=.20
 			n="lcd_grain_detail"
 			m.normal_scale=.12
+		"mono_hide","mono_suede":
+			var suede:=id=="mono_suede"
+			m.cull_mode=BaseMaterial3D.CULL_DISABLED
+			m.roughness=.86 if suede else .51
+			m.metallic_specular=.19 if suede else .38
+			m.rim_enabled=true
+			m.rim=.24 if suede else .11
+			m.rim_tint=.69
+			if suede:m.albedo_texture=_image("chair_twill")
+			n="chair_twill_detail" if suede else "abs_detail"
+			m.normal_scale=.62 if suede else .58
 		"starter_leather":
 			# Fine pebbled grain with a broad, soft reflection on the rolled edges.
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -198,6 +211,12 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.rim_tint=.52
 			n="abs_detail"
 			m.normal_scale=.35
+		"starter_maple":
+			m.albedo_texture=_image(id)
+			m.roughness=.57
+			m.metallic_specular=.26
+			n="walnut_detail"
+			m.normal_scale=.18
 		"starter_felt":
 			m.albedo_texture=_image("chair_twill")
 			m.roughness=.91
@@ -329,7 +348,11 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"tournament_sunset","starter_courtyard":
+		"starter_print":
+			m.albedo_texture=_image("starter_photo")
+			m.roughness=.82
+			m.texture_repeat=false
+		"tournament_sunset","starter_photo":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)
 			m.texture_repeat=false

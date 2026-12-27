@@ -155,9 +155,9 @@ func _boulevard() -> void:
 			for j in 8:
 				craft.egg(self,center+Vector3(j-3.5,.87,0),Vector3(.67,.54+.13*sin(j),.67),"hedge",8,5)
 
-func set_evening(evening:bool) -> void:
+func set_phase(evening:bool, fade:float) -> void:
 	light_pools.visible=evening
-	glazing.set_shader_parameter("night",1. if evening else 0.)
+	glazing.set_shader_parameter("night",fade)
 	for key in ["pearl","amber","shop","ruby"]:
 		craft.materials[key].emission_enabled=evening
 	for sign in signs:sign.shaded=not evening

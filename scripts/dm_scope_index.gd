@@ -5,6 +5,7 @@ extends RefCounted
 # The low bits identify a slot, never a tiebreaker for an eviction.
 const BITS := 21
 const MASK := (1 << BITS)-1
+const SORT_ENGINE_HASH := "6b1d9928daae3867beddb1110a99468b4b09cf34" # 4.8-stable
 static var _lock := Mutex.new()
 static var _books: Array = [null,null]
 
@@ -78,24 +79,28 @@ func _build(rows: Dictionary) -> bool:
 	return true
 
 func _update(key: String) -> bool:
+	var slot:=keys.size()
 	if by_key.has(key):
 		var old: int=by_key[key]
 		var at:=ordered.bsearch(old)
 		if at<ordered.size() and ordered[at]==old: ordered.remove_at(at)
-		unused.append(old&MASK)
-		by_key.erase(key)
-	if not owner.has(key):
-		sort_rows.erase(key)
-		return true
-	var rank:=_rank(owner[key])
-	if rank<0: return false
-	var slot:=keys.size()
-	if unused.is_empty():
+		slot=old&MASK
+		# Updating an existing PB preserves its insertion position. New
+		# records may reuse a storage slot, never its position in by_key.
+		if not owner.has(key):
+			unused.append(slot)
+			by_key.erase(key)
+			sort_rows.erase(key)
+			return true
+	elif not owner.has(key): return true
+	elif unused.is_empty():
 		if slot>MASK: return false
 		keys.append(key)
 	else:
 		slot=unused.pop_back()
 		keys[slot]=key
+	var rank:=_rank(owner[key])
+	if rank<0: return false
 	var token:=(rank<<BITS)|slot
 	by_key[key]=token
 	sort_rows[key]=[rank]
@@ -116,6 +121,9 @@ func _unique() -> String:
 # sort, even though their records can never be evicted.
 func _tied() -> String:
 	if ordered.is_empty(): return ""
+	if Engine.get_version_info().get("hash","")==SORT_ENGINE_HASH:
+		var first:=_first_partition()
+		if not first.is_empty(): return first
 	var rank:=ordered[0]>>BITS
 	var rows:=sort_rows.values()
 	rows.sort()
@@ -126,3 +134,47 @@ func _tied() -> String:
 			var key:=keys[token&MASK]
 			if is_same(row,sort_rows[key]): return key
 	return ""
+
+# The only query is the first non-protected score. Follow the leftmost
+# partitions of Godot 4.8's SortArray (core/templates/sort_array.h).
+# Sorting a disjoint right partition cannot affect this prefix. The final
+# insertion pass keeps equal scores in the order produced by partitioning.
+func _first_partition() -> String:
+	var values:=PackedInt64Array(by_key.values())
+	var end:=values.size()
+	var depth:=0
+	var size_left:=end
+	while size_left>1:
+		depth+=2
+		size_left>>=1
+	while end>16:
+		if depth==0: return "" # The engine would switch to heapsort.
+		depth-=1
+		var a:=values[0]>>BITS
+		var b:=values[end>>1]>>BITS
+		var c:=values[end-1]>>BITS
+		var pivot:=clampi(c,mini(a,b),maxi(a,b))
+		var left:=0
+		var right:=end-1
+		while true:
+			while (values[left]>>BITS)<pivot: left+=1
+			while (values[right]>>BITS)>pivot: right-=1
+			if left>=right: break
+			var tmp:=values[left]
+			values[left]=values[right]
+			values[right]=tmp
+			left+=1
+			right-=1
+		if left<=0 or left>=end: return ""
+		end=left
+	var result:=""
+	var best:=1<<(2*BITS)
+	for i in end:
+		var token:=values[i]
+		if (token>>BITS)>=best: continue
+		var key:=keys[token&MASK]
+		if str(owner[key].get("id",""))=="you": continue
+		best=token>>BITS
+		result=key
+	# A prefix of protected rows needs the original complete sort.
+	return result

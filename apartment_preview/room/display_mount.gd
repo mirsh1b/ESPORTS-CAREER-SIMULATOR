@@ -34,28 +34,21 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	chassis(d,p,size.x,size.y,lv)
 	var foot:=Vector3(0,.762,p.z-.135)
 	if lv==1:
-		d.box(foot,Vector3(.218,.014,.15),"metal",FRAME,.005)
-		d.shade(foot-U*.0064,.27,.198,.61)
-		d.box(foot+U*.007,Vector3(.204,.002,.138),"case_powder",Color("34353c"),.001)
-		d.box(foot+U*.002+F*.075,Vector3(.195,.0012,.001),"metal",ALLOY)
-		# Recessed carry grip on the low tournament-style stand.
-		var grip:=p+Vector3(0,size.y*.5+bezel(lv),-.012)
-		d.tube([grip+Vector3(-.042,0,0),grip+Vector3(-.04,.013,0),
-			grip+Vector3(.04,.013,0),grip+Vector3(.042,0,0)],.004,"rubber",FRAME,10)
+		preload("res://apartment_preview/room/starter_setup.gd").mount(d,p)
 	else:
 		for s:float in [-1.,1.]:
 			var end:=foot+Vector3(.17*s,0,.139)
 			d.tube([foot,end],.008,"metal",ALLOY,8)
 			d.cylinder(end-U*.006,end+U*.005,.011,"rubber",RUBBER,12)
 			d.tube([foot,foot+Vector3(s*.078,0,-.092)],.008,"metal",ALLOY,8)
-	var rise:=p.y-foot.y
-	d.box(foot+U*(rise*.5-.002),Vector3(.04,rise,.043),"metal",FRAME,.006)
-	d.box(foot+U*(rise-.122)+F*.022,Vector3(.022,.215,.004),"metal",ALLOY,.001)
-	d.cylinder(p-F*.143,p-F*.056,.026,"metal",FRAME,20)
-	d.tube([p-F*.033+R*.064,p-F*.11+R*.053,foot+U*.058+R*.02,foot-F*.081+U*.005],.003,"rubber",FRAME,7,5)
+		var rise:=p.y-foot.y
+		d.box(foot+U*(rise*.5-.002),Vector3(.04,rise,.043),"metal",FRAME,.006)
+		d.box(foot+U*(rise-.122)+F*.022,Vector3(.022,.215,.004),"metal",ALLOY,.001)
+		d.cylinder(p-F*.143,p-F*.056,.026,"metal",FRAME,20)
+		d.tube([p-F*.033+R*.064,p-F*.11+R*.053,foot+U*.058+R*.02,foot-F*.081+U*.005],.003,"rubber",FRAME,7,5)
 	var light:=OmniLight3D.new()
 	light.position=d._place*(p-F*.16)
-	light.light_color=Color("467eff") if lv==1 else Color("50d3ff")
+	light.light_color=Color("e3e7fb") if lv==1 else Color("50d3ff")
 	light.light_energy=1.5 if lv==4 else .65
 	light.omni_range=.94
 	light.light_specular=.05
@@ -63,7 +56,7 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	d.moving_parts["BiasLight"]=light
 	if lv==1:
 		# Soft fill from the front of the LCD follows the same power switch.
-		light.light_energy=.96
+		light.light_energy=.16
 		var spill:=OmniLight3D.new()
 		spill.position=d._place.basis*(F*.224-U*.032)
 		spill.light_color=Color("aacdff")

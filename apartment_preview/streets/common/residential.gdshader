@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform float night = 0.0;
+uniform bool late = false;
 
 float hash(vec2 p) {
 	vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -27,7 +28,7 @@ void fragment() {
 	vec2 opening=1.-smoothstep(vec2(.29,.275)-aa,vec2(.29,.275)+aa,edge);
 	vec3 glass=mix(vec3(.069,.128,.187),vec3(.31,.41,.49),pane)*mix(1.,.076,night);
 	vec3 lamp=mix(vec3(1.5,.57,.16),vec3(.52,.81,1.1),smoothstep(.51,.91,suite));
-	float lit=step(.61,suite)*step(.11,pane);
+	float lit=step(late ? .82 : .61,suite)*step(.11,pane);
 	float curtain=smoothstep(.10,.19,edge.x+.09*(pane-.5));
 	float folds=.9+.1*sin(f.x*62.+suite*12.);
 	float blinds=smoothstep(.45,.48,abs(f.y-.18)+pane*.28);

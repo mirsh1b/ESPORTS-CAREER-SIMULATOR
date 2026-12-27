@@ -23,20 +23,41 @@ func _run() -> void:
 		for mesh: VisualInstance3D in winter.find_children("*","VisualInstance3D",true,false):
 			assert(mesh.layers == Street.LAYER)
 			assert(mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-		for phase: StringName in [&"day",&"evening",&"day"]:
-			var changed := street.set_preview_phase(phase)
-			assert(changed and glow.visible == (phase == &"evening"))
+		var daylight: Dictionary = room.get_node("Lighting").daylight
+		var sky: Light3D = daylight.room.sky
+		var noon := 0.
+		var cycle := {720:&"day",1019:&"day",1020:&"sunset",1139:&"sunset",1140:&"evening",
+			1319:&"evening",1320:&"night",1440:&"night",359:&"night",360:&"dawn",479:&"dawn",480:&"day"}
+		for minute: int in cycle:
+			var changed := street.set_clock_minute(minute)
+			assert(changed and street.phase == cycle[minute])
+			assert(glow.visible == (street.phase != &"day"))
+			if minute == 720: noon = sky.light_energy
+			if street.phase == &"day":
+				assert(is_equal_approx(noon,sky.light_energy))
+			else:
+				assert(sky.light_energy < noon and sky.light_energy > 0.)
+		var lighting := room.get_node("Lighting")
+		lighting.set_curtain("room",1.)
+		street.set_clock_minute(1200)
+		assert(sky.light_energy < .02*noon)
+		lighting.set_curtain("room",0.)
+		street.set_clock_minute(720)
+		assert(is_equal_approx(noon,sky.light_energy))
 		work.phase = "covering"
 		work._suspend()
 		var frozen: float = fall.elapsed
+		var steam: float = winter.get_node("Skyline")._elapsed
 		await process_frame
 		await process_frame
 		assert(not street.can_process() and fall.elapsed == frozen)
+		assert(winter.get_node("Skyline")._elapsed == steam)
 		assert(not street.set_preview_phase(&"evening"))
 		work._resume()
 		await process_frame
 		await process_frame
 		assert(street.can_process() and fall.elapsed > frozen)
+		assert(winter.get_node("Skyline")._elapsed > steam)
 		print("Apartment street OK ",id)
 		room.queue_free()
 		await process_frame

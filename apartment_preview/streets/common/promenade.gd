@@ -31,8 +31,21 @@ func build(id: StringName, road_y: float) -> void:
 	var firs := Spruce.new()
 	firs.name = "NorwaySpruce"
 	firs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	firs.plant(_sites,road_y)
+	firs.plant(_sites,road_y,id != &"starter")
 	add_child(firs)
+	# Attach small bulbs to actual branch tips. Only the trees beside a
+	# public path are dressed, and every bulb shares the same draw call.
+	var fairy := ShaderMaterial.new()
+	fairy.shader = preload("res://apartment_preview/streets/common/lamplight.gdshader")
+	fairy.set_shader_parameter("bulb",true)
+	_craft.materials["fairy"] = fairy
+	for i in range(1,_sites.size(),3):
+		var tree := firs.multimesh.get_instance_transform(i)
+		for tip in firs.tips:
+			var p := tree*tip
+			if p.z < tree.origin.z: continue
+			var extent := clampf(-p.z*.014,.35,.84)
+			_craft.card(_light,p+Vector3.BACK*.048,Vector2.ONE*extent,"fairy")
 	_craft.bake()
 
 func set_evening(evening: bool) -> void:
@@ -89,6 +102,7 @@ func _festoons(a: Vector3,b: Vector3) -> void:
 		last = point
 
 func _courtyard() -> void:
+	preload("res://apartment_preview/streets/common/rowan.gd").new().plant(self,_craft,_ground)
 	_sites.assign([Vector3(-14.,9.2,-22.),Vector3(-6.3,10.6,-21.7),
 		Vector3(-4.2,4.6,-22.3),Vector3(4.2,7.7,-21.9),Vector3(10.,11.,-22.),
 		Vector3(13.4,6.5,-21.6),Vector3(17.,8.5,-22.5),Vector3(-18.,13.,-23.)])

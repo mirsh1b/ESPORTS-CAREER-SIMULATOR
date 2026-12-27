@@ -1,0 +1,39 @@
+extends SceneTree
+
+const Chair := preload("res://apartment_preview/room/chair.gd")
+const Finish := preload("res://apartment_preview/tiers/high/pc/finish.gd")
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var host := Node3D.new()
+	root.add_child(host)
+	var finish := Finish.new()
+	for tier in [1, 2, 3, 4]:
+		host.set_meta("pc_setup", {"chair":tier})
+		var chair := Chair.new()
+		var base := chair.assemble(host, finish, "Chair", 9917)
+		var seat := base.get_node("Swivel/Seat_centre") as Marker3D
+		var foam := base.get_node("Swivel/FoamCushion") as Node3D
+		var start := seat.global_transform
+		var wheel := base.get_node("Axle_00") as Node3D
+		var axle := wheel.transform
+		var back := base.get_node("Swivel/Upholstery_Solid") as MeshInstance3D
+		assert((back.mesh.surface_find_by_name("mono_suede") >= 0) == (tier == 2))
+		chair.pose(.5)
+		assert(not wheel.basis.is_equal_approx(axle.basis))
+		assert(wheel.position.is_equal_approx(axle.origin))
+		chair.pose(1.0)
+		# Different parked angles must converge on the same player contact point.
+		assert(seat.global_position.is_equal_approx(Vector3(1.03, .463, 1.075)))
+		assert(seat.global_basis.z.is_equal_approx(Vector3.RIGHT))
+		assert(foam.scale.y < 1.0)
+		chair.pose(0.0)
+		assert(seat.global_transform.is_equal_approx(start))
+		assert(wheel.transform.is_equal_approx(axle))
+		assert(foam.scale.is_equal_approx(Vector3.ONE))
+		base.free()
+		print("PASS: chair pose and cushion travel T", tier)
+	host.free()
+	quit()

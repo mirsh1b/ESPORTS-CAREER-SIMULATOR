@@ -16,7 +16,7 @@ func build(id: StringName, road_y: float, geometry: Node3D, world: WorldEnvironm
 	_id = id
 	_env = world.environment
 	_sky.shader = preload("res://apartment_preview/streets/common/winter_sky.gdshader")
-	_sky.set_shader_parameter("azimuth", {&"starter":-.215,&"middle":.167,&"high":.158}[id])
+	_sky.set_shader_parameter("azimuth", {&"starter":-.215,&"middle":.12,&"high":.158}[id])
 	_env.sky.sky_material = _sky
 	_env.fog_depth_begin = {&"starter":12.,&"middle":23.,&"high":44.}[id]
 	_env.fog_depth_end = {&"starter":103.,&"middle":231.,&"high":615.}[id]
@@ -58,13 +58,17 @@ func _prepare_lamps(geometry: Node3D) -> void:
 				_lamps.append(lamp)
 			item.set_surface_override_material(i,local[source])
 
-func set_evening(evening: bool) -> void:
-	_sky.set_shader_parameter("night",float(evening))
-	_skyline.set_evening(evening)
-	_promenade.set_evening(evening)
-	_env.fog_light_color = Color("394773" if evening else "a4b8ce")
-	_snow.albedo_color = Color("9db5d4" if evening else "ffffff")
+func set_phase(mode: StringName, fade: float) -> void:
+	_sky.set_shader_parameter("night",float(fade == 1.))
+	_sky.set_shader_parameter("twilight",1. if mode == &"sunset" else (-1. if mode == &"dawn" else 0.))
+	_sky.set_shader_parameter("midnight",mode == &"night")
+	_skyline.set_phase(fade,mode == &"night")
+	_promenade.set_evening(mode != &"day")
+	var haze: String = {&"day":"9fb8d0",&"dawn":"b992ad",&"sunset":"be7469",
+		&"evening":"394773",&"night":"182951"}[mode]
+	_env.fog_light_color = Color(haze)
+	_snow.albedo_color = Color.WHITE.lerp(Color("9db5d4"),fade)
 	if _pane.shader:
-		_pane.set_shader_parameter("night",float(evening))
+		_pane.set_shader_parameter("night",fade)
 	for lamp in _lamps:
-		lamp.emission_energy_multiplier = 1.48 if evening else .24
+		lamp.emission_energy_multiplier = lerpf(.18,1.48,fade)

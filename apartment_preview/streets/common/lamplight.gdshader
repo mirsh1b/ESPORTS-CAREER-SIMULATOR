@@ -3,6 +3,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
 
 uniform float intensity = 1.0;
 uniform bool wet = false;
+uniform bool bulb = false;
 
 void fragment() {
 	vec2 p = UV*2.-1.;
@@ -14,5 +15,8 @@ void fragment() {
 		light *= .27+1.62*ripples*exp(-abs(p.x)*4.7);
 	}
 	ALBEDO = vec3(1.,.46,.13)*intensity;
+	if (bulb) {
+		ALBEDO = vec3(1.,.58,.22)*(.32+4.5*exp(-r*36.));
+	}
 	ALPHA = light;
 }

@@ -47,16 +47,20 @@ static func sleep_blocks_arrival(c: Dictionary,p: Dictionary,day: int,minute: in
 # query. Full block lists remain available for calendar/planner displays.
 static func _pending_status(c: Dictionary,p: Dictionary,day: int,minute: int,background: bool,ignore_team_reservation: bool,fixtures: Fixtures.FixtureView = null) -> String:
 	if background or (minute>=LifeTime.PREP_START and minute<1440):
-		var phase: Dictionary=p.get("life_phase_v1",_EMPTY_READ)
-		var bench:=int(phase.get("day",0))==day and bool(phase.get("bench",false))
-		if not bench:
-			var fixture:=Fixtures.pending_club_fixture(c,p,day) if fixtures==null else Fixtures._projected_club(c,p,day,fixtures)
-			var maps:=int(fixture.get("maps",0))
-			if maps>0 and (background or minute<mini(1440,CupSchedule.club_time(c,day)+maps*100)):
-				return str(fixture["kind"])
-		var amateur:=Fixtures.pending_amateur_maps(c,p,day)
-		if (amateur>0 or (Fixtures.pending_mix_fixture(c,p,day) if fixtures==null else Fixtures._projected_mix(c,p,day,fixtures))) and (background or minute<mini(1440,LifeTime.FIXTURE_TIME+maxi(1,amateur)*100)):
-			return "TEAM MATCH DAY"
+		# Club fixtures and amateur bookings are mutually exclusive. Read
+		# the live tag even for a bench player or a mid-day transfer.
+		var life: Dictionary=p.get("career_life",_EMPTY_READ)
+		if not str(life.get("club","")).is_empty():
+			var phase: Dictionary=p.get("life_phase_v1",_EMPTY_READ)
+			if int(phase.get("day",0))!=day or not bool(phase.get("bench",false)):
+				var fixture:=Fixtures.pending_club_fixture(c,p,day) if fixtures==null else Fixtures._projected_club(c,p,day,fixtures)
+				var maps:=int(fixture.get("maps",0))
+				if maps>0 and (background or minute<mini(1440,CupSchedule.club_time(c,day)+maps*100)):
+					return str(fixture["kind"])
+		else:
+			var amateur:=Fixtures.pending_amateur_maps(c,p,day)
+			if (amateur>0 or (Fixtures.pending_mix_fixture(c,p,day) if fixtures==null else Fixtures._projected_mix(c,p,day,fixtures))) and (background or minute<mini(1440,LifeTime.FIXTURE_TIME+maxi(1,amateur)*100)):
+				return "TEAM MATCH DAY"
 	if not ignore_team_reservation:
 		if TeamLife.reserved(c,str(p.get("id","")),day,minute,background): return "TEAM PRACTICE"
 	var personal: Dictionary=p.get("npc_activity",_EMPTY_READ)

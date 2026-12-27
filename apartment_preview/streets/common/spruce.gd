@@ -4,8 +4,9 @@ extends MultiMeshInstance3D
 const UP := Vector3.UP
 var _tool := SurfaceTool.new()
 var _rng := RandomNumberGenerator.new()
+var tips := PackedVector3Array()
 
-func plant(sites: Array[Vector3], ground: float) -> void:
+func plant(sites: Array[Vector3], ground: float, distant: bool) -> void:
 	_rng.seed = 336061
 	_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in 8:
@@ -21,9 +22,11 @@ func plant(sites: Array[Vector3], ground: float) -> void:
 			var reach := (2.07-1.89*t)*_rng.randf_range(.76,1.23)
 			var start := UP*(1.64+8.68*t+_rng.randf_range(-.18,.18))
 			var end := start+radial*reach-UP*(reach*.38-.09)
+			if layer > 0 and layer < 15 and (layer+j)%2==0:
+				tips.append(end)
 			_spray(start,end,radial,reach*.25)
 			for side: int in [-1,1]:
-				for k in 3:
+				for k in range(0,3,2 if distant else 1):
 					var v := radial.rotated(UP,side*(.83-k*.14))
 					var stem := start.lerp(end,.13+k*.24)
 					var tip := stem+v*reach*_rng.randf_range(.32,.54)-UP*reach*_rng.randf_range(.15,.43)

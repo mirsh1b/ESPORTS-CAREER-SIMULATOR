@@ -10,21 +10,22 @@ const CABLE := Color("c2bc9f")
 func populate() -> void:
 	push(Vector3(0,0,1.075),Basis(UP,PI*.5))
 	# The desk-mounted light wall occupies the old shelf and pinboard.
-	if preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk")==2:
-		# Continue the mounting panel into the corner, behind the existing outlet.
-		panel(Vector3(.015,1.31,.0012),RIGHT*2.114,-UP*2.49,"mono_wall",Color("bebec2"))
+	var desk:int=preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk",0)
+	if desk in [1,2]:
+		var tint:=Color("e7e4dc") if desk==1 else Color("bebec2")
+		panel(Vector3(.015,1.31,.0012),RIGHT*2.114,-UP*2.49,"mono_wall",tint)
 		pop()
 		push(Vector3(0,0,.0012))
-		panel(Vector3(.53,1.31,0),RIGHT*1.06,-UP*2.49,"mono_wall",Color("bebec2"))
-		var blackout:=mats.get_surface("drape")
-		blackout.albedo_texture=null
-		blackout.albedo_color=Color("696970")
+		panel(Vector3(.53,1.31,0),RIGHT*1.06,-UP*2.49,"mono_wall",tint)
+		var curtain:=mats.get_surface("drape")
+		curtain.albedo_texture=null
+		curtain.albedo_color=Color("dfded9") if desk==1 else Color("696970")
 	else:
 		_wall_shelf()
 		_desktop_notes()
 	pop()
 	push(Vector3(0,0,2.526),Basis(UP,PI*.5))
-	_poster()
+	if desk!=1:_poster()
 	pop()
 	push(Vector3(.001,0,4.267),Basis(UP,PI*.5))
 	_landscape()

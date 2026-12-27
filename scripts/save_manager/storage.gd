@@ -687,43 +687,57 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 	guard["next_note"]=0
 	_capture_status(guard,0,count)
 	out.append("[" if rows is Array else "{")
-	for i in range(count):
-		var row: Variant=_exit_row(rows,keys,i,roster,out.compact)
-		if helpers>0 and probe and jobs.size()<helpers and i+1<count and row is Dictionary and row.size()<=2048 and Time.get_ticks_usec()<int(guard["deadline"]):
-			var job:=StreamCheckpoint.RowJob.new()
-			job.field=field
-			job.borrowed.append(row)
-			job.task=WorkerThreadPool.add_task(job.run,true,"Career JSON row")
-			if job.task>=0:
+	# Keep short runs of adjacent rows on each lane. Joining per row made
+	# every lane wait for the slowest observer thousands of times.
+	var width:=1
+	var cursor:=0
+	while cursor<count:
+		var end:=cursor
+		if helpers>0 and probe:
+			var batch:=mini(width,ceili(float(count-cursor)/(helpers+1)))
+			for lane in helpers:
+				if end+batch>=count or Time.get_ticks_usec()>=int(guard["deadline"]): break
+				var job:=StreamCheckpoint.RowJob.new()
+				job.field=field
+				for index in range(end,end+batch):
+					var row: Variant=_exit_row(rows,keys,index,roster,out.compact)
+					if not row is Dictionary or row.size()>2048: break
+					job.borrowed.append(row)
+				if job.borrowed.size()!=batch: break
+				job.task=WorkerThreadPool.add_task(job.run,true,"Career JSON rows")
+				if job.task<0:
+					helpers=0
+					break
 				jobs.append(job)
-				continue
-			helpers=0
-		var encoded:=Rows.encode(field,row)
-		# Compact NPC rows often fall below 2 KiB even with dozens of
-		# history samples. Keep tiny rows and oversized outliers local.
-		probe=encoded.length()>=512 and encoded.length()<=StreamCheckpoint.FRAME_CHARS*4
-		for j in range(jobs.size()):
-			var pending: StreamCheckpoint.RowJob=jobs[j]
-			var index: int=i-jobs.size()+j
-			var part: String=""
+				end+=batch
+			width=batch
+		# The owner encodes the last lane. No borrowed row survives a yield.
+		var local:=PackedStringArray()
+		var stop:=mini(count,end+(width if not jobs.is_empty() else 1))
+		for index in range(end,stop):
+			local.append(Rows.encode(field,_exit_row(rows,keys,index,roster,out.compact)))
+		for job in jobs:
 			var wait_started:=Time.get_ticks_usec()
-			var joined:=WorkerThreadPool.wait_for_task_completion(pending.task)
+			var joined:=WorkerThreadPool.wait_for_task_completion(job.task)
 			waited_usec+=Time.get_ticks_usec()-wait_started
-			# RowJob also handles row batches in the detached writer. This
-			# paused helper owns exactly one input and must return one result.
-			if joined==OK and pending.encoded.size()==1:
-				part=pending.encoded[0]
-				if not part.is_empty(): completed+=1
-			if part.is_empty():
-				# No await since dispatch: the original paused row is still current.
-				helpers=0
-				part=Rows.encode(field,_exit_row(rows,keys,index,roster,out.compact))
-			_append_exit_row(out,keys,index,part)
+			for i in width:
+				var part:="" if joined!=OK or job.encoded.size()!=width else job.encoded[i]
+				if part.is_empty():
+					helpers=0
+					part=Rows.encode(field,_exit_row(rows,keys,cursor,roster,out.compact))
+				else: completed+=1
+				_append_exit_row(out,keys,cursor,part)
+				cursor+=1
 		jobs.clear()
-		_append_exit_row(out,keys,i,encoded)
+		for text in local:
+			_append_exit_row(out,keys,cursor,text)
+			cursor+=1
+		var length:=local[-1].length()
+		probe=length>=512 and length<=StreamCheckpoint.FRAME_CHARS*4
+		width=4 if length<=16384 else 1
 		if Time.get_ticks_usec()>=int(guard["deadline"]):
 			out.join_staged()
-			_capture_status(guard,i+1,count)
+			_capture_status(guard,cursor,count)
 			await tree.process_frame
 			if not _capture_current(guard): return false
 			var observed: Variant=live.get(key)

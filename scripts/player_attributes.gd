@@ -209,6 +209,13 @@ static func remaining_practice(profile: Dictionary) -> float:
 static func practice_quality(profile: Dictionary) -> float:
 	return Growth.practice_quality(profile)
 
+static func practice_rate(used: float) -> float:
+	return Growth.practice_rate(used)
+
+static func practice_efficiency(profile: Dictionary, used: float) -> float:
+	if used>=DAILY_PRACTICE_LIMIT-0.00001: return 0.0
+	return practice_quality(profile)*practice_rate(used)
+
 static func _native_growth_values(data: Dictionary, keys: Array, broad: float, cap: float, learning: float, credit: float, quality: float) -> PackedFloat64Array:
 	return Growth._native_growth_values(data, keys, broad, cap, learning, credit, quality)
 

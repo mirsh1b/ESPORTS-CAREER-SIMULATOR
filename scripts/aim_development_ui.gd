@@ -243,10 +243,10 @@ static func condition(ui,parent: Control,dev: Dictionary,ledger: Dictionary,reas
 	Hub.line(details,"Потолок OVR по возрасту","%.1f"%Attributes.age_ceiling(dev),Hub.GOLD)
 	var load_line:=Hub.row(left,8)
 	var used:=float(ledger["used"])
-	Hub.metric(load_line,"Нагрузка за день","%.2f / %.1f"%[used,Attributes.DAILY_PRACTICE_LIMIT],Hub.ORANGE)
-	Hub.metric(load_line,"Эффективность обучения","%.0f%%"%(Attributes.practice_quality(ui.career)*100.0),Hub.GREEN)
+	Hub.metric(load_line,"Нагрузка за день",("%.2f / %.1f"%[used,Attributes.DAILY_PRACTICE_LIMIT]).replace(".",","),Hub.ORANGE)
+	Hub.metric(load_line,"Эффективность обучения",("%.1f%%"%(Attributes.practice_efficiency(ui.career,used)*100.0)).replace(".",","),Hub.GREEN)
 	var ratio:=used/Attributes.DAILY_PRACTICE_LIMIT
-	_bar(left,ratio,Hub.RED if ratio>=0.99999 else (Hub.GOLD if ratio>=0.75 else Hub.ORANGE),1)
+	_bar(left,ratio,Hub.RED if ratio>=0.99999 else (Hub.GOLD if used>=Attributes.FULL_QUALITY_BUDGET else Hub.ORANGE),1)
 	if not reason.is_empty(): left.add_child(Hub.label(ui._t(reason),15,Hub.RED,true))
 	var last: Dictionary=ledger["last"]
 	if not last.is_empty():

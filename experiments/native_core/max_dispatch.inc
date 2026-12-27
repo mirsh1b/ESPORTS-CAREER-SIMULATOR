@@ -685,10 +685,11 @@ bool dm_growth(void* rows,int n,void* args,Result& out){
     if(n!=3||length(args)!=1||initialized_keys!=10||type(array_at(rows,2))!=F64)return false;
     auto attrs=dict(array_at(rows,0)),caps=dict(array_at(rows,1));
     Value params(F64,array_at(rows,2));
-    if(!attrs||!caps||size(params.ptr())!=11)return false;
+    // Five fixed values, then a credit/quality pair per three-minute step.
+    if(!attrs||!caps||size(params.ptr())!=15)return false;
     auto p=f_index(params.ptr(),0);
-    if(!p||!nr_cpu::bounded(p,11,1e9)||!integer(p[5],1,1023))return false;
-    double packet[28]={p[0],p[1],p[2],0.,p[3],p[4],0.,p[5]};
+    if(!p||!nr_cpu::bounded(p,15,1e9)||!integer(p[4],1,1023))return false;
+    double packet[28]={p[0],p[1],0.,0.,p[2],p[3],0.,p[4]};
     for(int k=0;k<10;++k){
         auto key=attribute_keys[k].ptr();
         if(!has(attrs,key)||!get_number(dict_index(attrs,key),packet[8+k])||
@@ -696,7 +697,8 @@ bool dm_growth(void* rows,int n,void* args,Result& out){
     }
     double pairs[20];
     for(int step=0;step<5;++step){
-        packet[3]=p[6+step];
+        packet[2]=p[5+2*step];
+        packet[3]=p[6+2*step];
         PackedOutput result{pairs,20};
         if(!growth_batch(packet,28,result)||!result.complete())return false;
         for(int k=0;k<10;++k)if(pairs[k*2]>=0.)packet[8+k]=pairs[k*2+1];

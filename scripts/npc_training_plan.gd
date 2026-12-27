@@ -36,6 +36,14 @@ static func observe(p: Dictionary,entry: Dictionary,day: int) -> void:
 	var build_ids:=not raw_ids is Dictionary
 	var recent: Array=[] if build_recent else raw_recent
 	var seen: Dictionary={} if build_ids else raw_ids
+	# A compact save can retain the recent window but omit the lifetime
+	# index. Restore its exact insertion order without replaying observations.
+	if build_ids and not build_recent and rows.size()>=32 and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_training_ids_v1"):
+		var rebuilt: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_training_ids_v1",rows)
+		if rebuilt is Dictionary:
+			seen=rebuilt
+			s["match_ids"]=seen
+			build_ids=false
 	# Rebuild legacy indexes in a single pass in original history order.
 	if build_recent or build_ids:
 		for previous in rows:

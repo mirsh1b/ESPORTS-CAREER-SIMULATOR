@@ -150,6 +150,50 @@ func arrivals() -> void:
 					actual.append(code)
 			check(positives>0 and actual==expected and fused[0]==128,"arrival order %d"%minute)
 
+func worker_arrivals() -> void:
+	var day:=223
+	var minute:=1215
+	var c:={"day":day,"clock_faceit_v2":true,"living_world":{"personal_clock_day":day},
+		"faceit_players":[],"population_schema_v4":true,"catalog_media_removed_v1":true,
+		"npc_generations":{"newcomers":1},"_world_generation_active":true}
+	var workers: Array=[]
+	for i in 160:
+		var p:={"id":"npc_%04d"%i,"career_life":{},"development":{"age":23},"skill":50.0,"elo":1500,
+			"life_rhythm_v2":{"day":day,"factors":{"FACEIT":1.1},"event":{}}}
+		if i%13==0: p.staff_start=9
+		Activity.Form.ensure(p)
+		Activity.ledger(p)
+		c.faceit_players.append(p)
+		if not p.has("staff_start") and not Activity.wants_ranked(p,day,minute) and Activity.can_play(c,p,day,minute):
+			workers.append(p.id)
+	check(workers.size()>=4,"working non-volunteers")
+	if workers.size()<4: return
+	# The unlabelled job and its indexed helper are absent from telemetry.
+	# Both must still get their paid shift even after a lost voluntary roll.
+	var shift:={"day":day,"start":minute,"end":minute+90}
+	c.darknet_service={"npc_active":{
+			workers[0]:{"id":"legacy","deadline":day,"work_shift":shift},
+			workers[2]:{"kind":"BOOST","start":900,"target":1100,"deadline":day,"work_shift":shift,"helper":workers[3]}},
+		"npc_helpers":{workers[1]:workers[0],workers[3]:workers[2]}}
+	c.faceit_moderation={"bans":{workers[3]:day+1}}
+	var reference:=c.duplicate(true)
+	Queue.refresh(reference,day,minute)
+	var dispatch:=preload("res://scripts/career_calendar.gd").DispatchIndex.new()
+	dispatch.generation=true
+	var calls:=Batch.receipts[Batch.VOLUNTEERS]
+	Queue.refresh(c,day,minute,[],[],null,{},dispatch)
+	check(Batch.receipts[Batch.VOLUNTEERS]>calls,"mixed volunteer and paid arrival packet")
+	for i in workers.slice(0,3): check(Queue.queued(c,i),"paid admission "+i)
+	check(not Queue.queued(c,workers[3]),"banned helper")
+	check(var_to_bytes(c)==var_to_bytes(reference),"paid shifts, samples, exact insertion order and roster")
+	for career in [c,reference]:
+		career.faceit_moderation.bans[workers[0]]=day+1
+		career.faceit_moderation.bans[workers[1]]=day
+	Queue.refresh(reference,day,minute+3)
+	Queue.refresh(c,day,minute+3,[],[],null,{},dispatch)
+	check(not Queue.queued(c,workers[0]) and Queue.queued(c,workers[1]),"live and expired bans")
+	check(var_to_bytes(c)==var_to_bytes(reference),"mixed queue cleanup and unrelated bans")
+
 func assembly() -> void:
 	var players: Array=[]
 	var entries: Dictionary={}
@@ -203,6 +247,7 @@ func _initialize() -> void:
 	Batch.trace=true
 	presence()
 	club_presence()
+	worker_arrivals()
 	dm_forecasts()
 	arrivals()
 	assembly()

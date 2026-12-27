@@ -8,6 +8,17 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	var nested: Dictionary={}
+	for i in 32: nested={"node":nested}
+	assert(Cold._json_tree(nested))
+	assert(not Cold._json_tree({"node":nested}))
+	assert(not Cold._json_tree({"score":{"rating":INF}}))
+	assert(not Cold._json_tree({"score":[{"rating":NAN}]}))
+	assert(not Cold._json_tree({"score":{"unknown":Vector2.ZERO}}))
+	assert(not Cold._json_tree({"score":{42:true}}))
+	var frozen:={"card":{"board":[{"name":"test","rating":1.0}]}}
+	Cold._freeze(frozen)
+	assert(frozen.is_read_only() and frozen.card.is_read_only() and frozen.card.board.is_read_only() and frozen.card.board[0].is_read_only())
 	var board: Array=[]
 	for i in range(10):
 		board.append({"id":"npc_%d"%i,"name":"Probe%d"%i,"team":int(i>=5),"kills":17,"deaths":10,"assists":4})

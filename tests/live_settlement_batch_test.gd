@@ -2,6 +2,7 @@ extends SceneTree
 
 const Stats=preload("res://scripts/faceit_account_statistics.gd")
 const Moderation=preload("res://scripts/faceit_moderation.gd")
+const Training=preload("res://scripts/npc_training_plan.gd")
 var checks:=0
 var failures:=0
 
@@ -11,7 +12,45 @@ func _check(ok: bool,label: String) -> void:
 		failures+=1
 		printerr("LIVE SETTLEMENT FAIL ",label)
 
+func _training_diary() -> void:
+	var rows: Array=[null,{},{"id":""},{"id":"0"}]
+	var expected: Dictionary={}
+	for i in 130:
+		var id:="match_"+str(i%129)
+		var date:=230 if i==129 else (195 if i==128 else 90+i)
+		rows.append({"id":id,"day":date,"won":false,"rating":0.55+i*0.001,"opening_known":false})
+		expected[id]=true
+	if ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_training_ids_v1"):
+		var rebuilt: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_training_ids_v1",rows)
+		_check(var_to_bytes(rebuilt)==var_to_bytes(expected),"native diary index, including repeated IDs")
+		_check(ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_training_ids_v1",rows+[{"id":12}])==null,"legacy IDs require string conversion")
+		print("FACEIT native training index exercised")
+	# A compact save can keep a partial recent window. A replay of an
+	# older match must be rejected without rebuilding that window.
+	var recent: Array=rows.slice(120,126)
+	var compact:={"id":"npc_saved","adaptive_training":{"matches":rows,"recent_matches":recent,"new_matches":4}}
+	var entry:={"rounds":18,"rating":0.8,"won":false,"profile_match_id":"match_0"}
+	Training.observe(compact,entry,223)
+	_check(var_to_bytes(compact.adaptive_training.match_ids)==var_to_bytes(expected),"restore missing lifetime index")
+	_check(rows.size()==134 and recent.size()==6 and is_same(recent,compact.adaptive_training.recent_matches) and compact.adaptive_training.new_matches==4,"older duplicate leaves the partial window intact")
+	rows.append({"id":12,"day":194})
+	expected["12"]=true
+	var npc:={"id":"npc_test","adaptive_training":{"matches":rows,"new_matches":4}}
+	Training.observe(npc,entry,223)
+	var state: Dictionary=npc.adaptive_training
+	_check(rows.size()==135 and var_to_bytes(state.match_ids)==var_to_bytes(expected),"replay outside recent window after load")
+	_check(not state.has("recent_matches"),"rejected map leaves rolling window absent")
+	entry.profile_match_id="latest"
+	Training.observe(npc,entry,223)
+	var rating:=0.0
+	for i in range(121,128): rating+=0.55+i*0.001
+	rating+=0.8
+	_check(state.plan.sample==8 and state.plan.rating==rating/8.0 and state.plan.streak==8,"last eight qualifying maps in addition order")
+	_check(state.recent_matches.size()==27 and state.recent_matches[-2].id==12,"rolling window preserves late rows")
+	_check(rows.size()==136 and state.match_ids.has("latest"),"lifetime index retains every ID")
+
 func _initialize() -> void:
+	_training_diary()
 	var ordinary: Dictionary={}
 	var grouped: Dictionary={}
 	var players: Array=[]

@@ -319,8 +319,8 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 		if roster.is_empty():
 			if same_roll_source: dispatch.aim.roll_poll=now
 			return
-	var members: Variant=dispatch.room_members(c) if dispatch is Object and dispatch.has_method("room_members") else null
-	var busy := Activity.faceit_busy_index(c,members)
+	var rooms: Dictionary=dispatch.room_snapshot(c) if dispatch is Object and dispatch.has_method("room_snapshot") else {}
+	var busy := Activity.faceit_busy_index(c,rooms.get("owners"))
 	for id in excluded: busy[Accounts.owner_id(str(id))]=true
 	busy["you"]=true
 	# Carry-overs and hour boundaries retain the original two-window path.

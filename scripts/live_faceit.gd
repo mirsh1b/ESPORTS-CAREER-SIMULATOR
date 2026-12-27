@@ -283,9 +283,10 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else audit
 	var trace:=not metrics.is_empty()
 	var busy_started:=Time.get_ticks_usec() if trace else 0
-	var shared: Variant=dispatch.room_members(career) if dispatch is Object and dispatch.has_method("room_members") else null
-	var live_owners: Dictionary=shared if shared!=null else {}
-	var busy: Dictionary=live_owners if shared!=null else World.live_busy_ids(career,live_owners)
+	var shared: Dictionary=dispatch.room_snapshot(career) if dispatch is Object and dispatch.has_method("room_snapshot") else {}
+	var live_owners: Dictionary=shared.owners if not shared.is_empty() else {}
+	# The queue only reads owners. Match assembly marks newly claimed slots.
+	var busy: Dictionary=shared.busy.duplicate() if not shared.is_empty() else World.live_busy_ids(career,live_owners)
 	if trace: metrics["mm_busy_us"]=int(metrics.get("mm_busy_us",0))+Time.get_ticks_usec()-busy_started
 	# Reuse same-poll availability only until a yield. Pending offers,
 	# replacement owners and retries always need a live check.
@@ -357,9 +358,9 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		if not is_same(checked.get(owner),p):
 			if availability==null: availability=Queue._scan_inputs(career,day,at,false)
 			if Queue._scan_banned(career,str(owner),day,availability): continue
-			# Rebuild only the unchecked suffix when a frame invalidates
-			# the previous queue receipts. Helpers and aliases still resolve below.
-			if plain and checked.is_empty() and not availability.guards.is_empty() and pos>=recheck_start+recheck.size():
+			# A yielded scan can leave only its final slice verified. Batch the
+			# unchecked prefix too. Live receipts always win over the packet.
+			if plain and (checked.is_empty() or owners_in_queue.size()-checked.size()>=16) and not availability.guards.is_empty() and pos>=recheck_start+recheck.size():
 				recheck_start=pos
 				recheck=Queue._online_batch(owners_in_queue,pos,day,at,availability,by_id)
 				if recheck.is_empty(): availability.guards.clear()

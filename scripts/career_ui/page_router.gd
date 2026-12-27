@@ -75,6 +75,11 @@ static func render(ui: Control, page_id: String) -> void:
 		"HOUSING":
 			ui.top_title.text = "Переезд и покупка квартир"
 			load("res://scripts/housing_page.gd").build(ui)
+		"CASE_RUSH":
+			ui.top_title.text = "CASE RUSH"
+			var rush = load("res://scripts/case_rush.gd").new()
+			ui.page_container.add_child(rush)
+			rush.build(ui)
 		"SKIN_MARKET":
 			ui.top_title.text = "ТОРГОВАЯ ПЛОЩАДКА"
 			load("res://scripts/skin_market_ui.gd").open_site(ui)

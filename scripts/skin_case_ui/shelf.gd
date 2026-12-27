@@ -19,6 +19,9 @@ func _init(parent,top: Container) -> void:
 	title=store.text(header,"Кейсы",26,Storefront.INK,true)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	remaining=store.text(header,"",16,Storefront.LIME,true)
+	var rush := store.button(header,"Все кейсы  ·  CASE RUSH  ↗",func(): panel.host.browser_shell.open_site("case-rush"))
+	rush.name="OpenCaseRush"
+	store.style(rush,store.box(Color("#302423"),Color("#e27947"),7,10),Color("#ffac6a"),Color.WHITE)
 	panel.move_child(header,0)
 	shelf=HFlowContainer.new()
 	shelf.add_theme_constant_override("h_separation",18)
@@ -29,7 +32,7 @@ func _init(parent,top: Container) -> void:
 	var art:=load(panel.ART_PATH) as Texture2D
 	var case_material:=ShaderMaterial.new()
 	case_material.shader=preload("res://scripts/skin_case_ui/case_light.gdshader")
-	for i in Cases.LABELS.size():
+	for i in Cases.CLASSIC_COUNT:
 		var tint:=Color(Cases.COLORS[i])
 		var card:=PanelContainer.new()
 		card.name="SkinCaseCard_%d"%i

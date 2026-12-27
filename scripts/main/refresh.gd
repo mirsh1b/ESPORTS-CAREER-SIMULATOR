@@ -24,7 +24,7 @@ func _live_page_interval() -> int:
 		"PRO_STATS": return 1440
 		"SCENE","CLUBS": return 60
 		"LADDER","FACEIT_MONTHLY","FACEIT_SEASON","STATS": return 60
-		"TRAINING","CALENDAR","SCRIMS","CAREER","MARKET","SKIN_MARKET","TOURNAMENTS","ROSTER","AWARDS","NEWS": return 30
+		"TRAINING","CALENDAR","SCRIMS","CAREER","MARKET","SKIN_MARKET","CASE_RUSH","TOURNAMENTS","ROSTER","AWARDS","NEWS": return 30
 		_: return 0
 
 func _live_page_stamp() -> int:
@@ -129,8 +129,8 @@ func _flush_live_page_refresh() -> bool:
 			handled=int(scene.get_meta("mail_clock_revision",-1))==scene._mail_clock_revision()
 		"CYBERSHOKE":
 			if scene.dm_tab=="RECORDS": handled=State.Views.DMUI.refresh_records(scene)
-		"SKIN_MARKET":
-			var site := scene.page_container.find_child("SkinMarketPage",true,false)
+		"SKIN_MARKET","CASE_RUSH":
+			var site := scene.page_container.find_child("CaseRushPage" if scene.active_page=="CASE_RUSH" else "SkinMarketPage",true,false)
 			if is_instance_valid(site):
 				site.call("refresh_from_clock")
 				handled=true

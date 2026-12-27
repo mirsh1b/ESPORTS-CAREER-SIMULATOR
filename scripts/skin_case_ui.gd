@@ -1,5 +1,6 @@
 extends "res://scripts/skin_case_ui/catalog.gd"
 
+var standalone := false
 var shelf: RefCounted
 
 func loc(ru: String,_en: String) -> String:
@@ -27,11 +28,13 @@ func setup(ui: Control,page: Control) -> void:
 	top.add_child(notice)
 	picker=OptionButton.new()
 	picker.name="SkinCasePicker"
-	for i in range(3): picker.add_item(Cases.LABELS[i] if host.ui_language=="ru" else Cases.LABELS_EN[i])
+	for i in (Cases.LABELS.size() if standalone else Cases.CLASSIC_COUNT): picker.add_item(Cases.LABELS[i])
 	picker.item_selected.connect(_select)
 	add_child(picker)
 	picker.hide()
-	if page_ui.embedded:
+	if standalone:
+		top.hide()
+	elif page_ui.embedded:
 		shelf=preload("res://scripts/skin_case_ui/shelf.gd").new(self,top)
 	else:
 		_build_cases()
@@ -42,7 +45,7 @@ func setup(ui: Control,page: Control) -> void:
 	var info_panel := PanelContainer.new()
 	info_panel.add_theme_stylebox_override("panel",page_ui._surface(CASE_BG,CASE_EDGE,7,9))
 	opening_area.add_child(info_panel)
-	info_panel.visible=not page_ui.embedded
+	info_panel.visible=standalone or not page_ui.embedded
 	var info := VBoxContainer.new()
 	info.add_theme_constant_override("separation",6)
 	info_panel.add_child(info)
@@ -63,7 +66,7 @@ func setup(ui: Control,page: Control) -> void:
 	var policy := "Дубликат продаётся за 95% оценки, минимум $1. Результат случайный, прибыль не гарантирована."
 	info.add_child(_label(policy,14,MUTED))
 	_build_opening_controls()
-	if page_ui.embedded:
+	if page_ui.embedded and not standalone:
 		open_button.hide()
 		triple_button.hide()
 	reels_box=HBoxContainer.new()
@@ -144,7 +147,7 @@ func setup(ui: Control,page: Control) -> void:
 	item_body.add_theme_constant_override("separation",8)
 	item_dialog.add_child(item_body)
 	var memory: Dictionary=page_ui.get_meta("skin_case_catalog_state",{})
-	choice=clampi(int(memory.get("choice",0)),0,2)
+	choice=clampi(int(memory.get("choice",0)),0,picker.item_count-1)
 	picker.select(choice)
 	catalog_page=maxi(0,int(memory.get("page",0)))
 	catalog_search.set_block_signals(true)
@@ -164,7 +167,7 @@ func setup(ui: Control,page: Control) -> void:
 	batch=Cases.account_results(host.career).duplicate(true)
 	last=batch[-1] if not batch.is_empty() else {}
 	if batch.is_empty() and not last.is_empty(): batch=[last]
-	if not batch.is_empty(): _populate_tracks(false)
+	if not batch.is_empty() and (not standalone or int(last.get("case",-1))==choice): _populate_tracks(false)
 	else: _idle_reel()
 	_update()
 	_refresh_catalog()
@@ -187,7 +190,7 @@ func _set_section(scope: int,reset_scroll: bool=true) -> void:
 	if busy: return
 	var browsing := scope>=0
 	opening_area.visible=not browsing
-	catalog_panel.visible=browsing
+	catalog_panel.visible=browsing or standalone
 	if browsing and catalog_scope.selected!=scope:
 		catalog_scope.select(scope)
 		catalog_page=0
@@ -284,7 +287,7 @@ func _target() -> float:
 	return reel.size.x*0.5-winning_card.position.x-winning_card.size.x*0.5
 
 func _select(index: int) -> void:
-	if busy or index<0 or index>=Cases.LABELS.size(): return
+	if busy or index<0 or index>=picker.item_count: return
 	var changed := choice!=index
 	choice=index
 	picker.select(index)
@@ -348,12 +351,11 @@ func _idle_reel() -> void:
 	winning_card=null
 	reel_marker.hide()
 	strip.position=Vector2.ZERO
+	var examples := []
+	for tier in 5: examples.append_array(Cases.pool(choice,tier))
+	if examples.is_empty(): return
 	for slot in range(18):
-		var tier := slot%5
-		var pool := Cases.pool(choice,tier)
-		if pool.is_empty(): continue
-		var index := floori(float(slot)*float(pool.size())/18.0)
-		strip.add_child(_card(str(pool[clampi(index,0,pool.size()-1)]),true))
+		strip.add_child(_card(str(examples[slot%examples.size()]),true))
 
 func _show_last() -> void:
 	if last.is_empty():
@@ -425,7 +427,7 @@ func _open() -> void:
 	var market := Market.state(host.career)
 	Cases.account_inventory(host.career)
 	var before := {}
-	for key in ["own","stock","flow","case_minted","case_last","case_last_batch","player_history"]: before[key]=market[key].duplicate(true)
+	for key in ["own","stock","flow","case_minted","case_last","case_last_batch","case_feed","player_history"]: before[key]=market[key].duplicate(true)
 	for key in ["treasury","case_total","case_npc","case_spent","case_player_day","case_player_count","case_player_total","case_player_spent"]: before[key]=market[key]
 	for key in ["account_items","account_case_results","earned_skin_owners"]: before[key]=market.get(key,{}).duplicate(true)
 	var cash := Market.wallet(host.career)
@@ -494,7 +496,7 @@ func _build_cases() -> void:
 			picture.texture=atlas
 		layout.add_child(picture)
 		layout.add_child(col)
-		var title := _label(Cases.LABELS[i] if host.ui_language=="ru" else Cases.LABELS_EN[i],14,Color(Cases.COLORS[i]))
+		var title := _label(Cases.LABELS[i],14,Color(Cases.COLORS[i]))
 		title.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 		title.add_theme_font_size_override("font_size",20 if page_ui.wide_layout else 18)
 		title.add_theme_font_override("font",HEADER_FONT)

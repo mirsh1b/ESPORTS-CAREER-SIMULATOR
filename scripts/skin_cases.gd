@@ -3,16 +3,24 @@ const Supply = preload("res://scripts/skin_supply.gd")
 # Fictional career-only cases. A draw is settled once, before cosmetic animation.
 const Catalog = preload("res://scripts/skin_catalog.gd")
 const History = preload("res://scripts/skin_market_history.gd")
-const LABELS := ["STREET","PRO","ELITE"]
-const LABELS_EN := ["STREET","PRO","ELITE"]
-const ODDS := [[9000,850,120,25,5],[8500,1200,240,50,10],[7900,1660,340,80,20]]
-const MARGIN := [1.65,1.70,1.75]
-const COLORS := ["#69bfff","#a879ef","#edc16e"]
+const Series = preload("res://scripts/skins/case_series.gd")
+const CLASSIC_COUNT := 3
+static var LABELS := ["STREET","PRO","ELITE"]
+static var ODDS := [[9000,850,120,25,5],[8500,1200,240,50,10],[7900,1660,340,80,20]]
+static var MARGIN := [1.65,1.70,1.75]
+static var COLORS := ["#69bfff","#a879ef","#edc16e"]
 const MAX_DAILY := 3
 const MAX_ITEMS := 100
 static var _pools: Array = []
 static var _meta: Dictionary = {}
 static var _case_for: Dictionary = {}
+
+static func _static_init() -> void:
+	for row in Series.ROWS:
+		LABELS.append(row.name)
+		COLORS.append(row.color)
+		ODDS.append(row.odds)
+		MARGIN.append(1.65)
 
 static func _tier(row: Dictionary) -> int:
 	# Presentation labels do not determine odds or case eligibility.
@@ -35,8 +43,15 @@ static func _prepare() -> void:
 			var id := str(rows[i]["id"])
 			_pools[idx][tier].append(id)
 			_case_for[id]=idx
+	for series in Series.ROWS:
+		var grouped := [[],[],[],[],[]]
+		for id in series.items:
+			var tier := _tier(_meta.get(id,{}))
+			if tier>=0: grouped[tier].append(id)
+		_pools.append(grouped)
 
 static func ensure(s: Dictionary) -> void:
+	if not s.get("case_feed") is Array: s["case_feed"]=[]
 	if not s.get("case_minted") is Dictionary: s["case_minted"]={}
 	if not s.get("case_last") is Dictionary: s["case_last"]={}
 	if not s.get("case_last_batch") is Array:
@@ -52,18 +67,18 @@ static func quote(s: Dictionary,id: String) -> int:
 
 static func pool(index: int,tier: int) -> Array:
 	_prepare()
-	if index<0 or index>=3 or tier<0 or tier>=5: return []
+	if index<0 or index>=LABELS.size() or tier<0 or tier>=5: return []
 	return _pools[index][tier].duplicate()
 
 # Read-only probability of this exact catalogue ID in a single opening.
 # Mirrors _roll: choose a tier, then uniformly choose one item in that tier.
 static func item_probability(index: int,id: String) -> float:
 	_prepare()
-	if index<0 or index>=3 or int(_case_for.get(id,-1))!=index: return 0.0
+	if index<0 or index>=LABELS.size() or not _meta.has(id): return 0.0
 	var tier := _tier(_meta[id])
 	if tier<0: return 0.0
 	var ids: Array=_pools[index][tier]
-	if ids.is_empty(): return 0.0
+	if not ids.has(id): return 0.0
 	return float(ODDS[index][tier])/10000.0/float(ids.size())
 
 static func item_case(id: String) -> int:
@@ -72,10 +87,11 @@ static func item_case(id: String) -> int:
 
 static func expected_value(s: Dictionary,index: int) -> float:
 	_prepare()
-	if index<0 or index>=3: return 0
+	if index<0 or index>=LABELS.size(): return 0
 	var expected := 0.0
 	for tier in range(5):
 		var ids: Array=_pools[index][tier]
+		if ODDS[index][tier]==0: continue
 		if ids.is_empty(): return 0
 		var sum := 0
 		for id in ids: sum+=quote(s,str(id))
@@ -93,6 +109,7 @@ static func loss_probability(s: Dictionary,index: int) -> float:
 	var loss := 0.0
 	for tier in range(5):
 		var ids: Array=_pools[index][tier]
+		if ids.is_empty(): continue
 		var below := 0
 		for id in ids:
 			if quote(s,str(id))<cost: below+=1
@@ -137,7 +154,7 @@ static func account_results(c: Dictionary) -> Array:
 
 static func _roll(index: int,rng: RandomNumberGenerator) -> Dictionary:
 	_prepare()
-	if index<0 or index>=3: return {}
+	if index<0 or index>=LABELS.size(): return {}
 	var ticket := rng.randi_range(1,10000)
 	var tier := 0
 	while tier<4 and ticket>int(ODDS[index][tier]):
@@ -148,7 +165,7 @@ static func _roll(index: int,rng: RandomNumberGenerator) -> Dictionary:
 	return {"id":str(ids[rng.randi_range(0,ids.size()-1)]),"tier":tier}
 
 static func _settle(s: Dictionary,ids: Array,index: int,cost: int,rng: RandomNumberGenerator,day: int,owner: String) -> Dictionary:
-	if ids.size()>=MAX_ITEMS or cost<=0 or index<0 or index>=3: return {}
+	if ids.size()>=MAX_ITEMS or cost<=0 or index<0 or index>=LABELS.size(): return {}
 	Supply.ensure(s)
 	# Check every possible duplicate payout before drawing. Never reject a
 	# rare result selectively after rolling when the exchange is low on cash.
@@ -157,7 +174,7 @@ static func _settle(s: Dictionary,ids: Array,index: int,cost: int,rng: RandomNum
 	if available<1000000:
 		for raw in ids:
 			var key := str(raw)
-			if int(_case_for.get(key,-1))==index and Catalog.resale(quote(s,key))>available: return {}
+			if item_probability(index,key)>0.0 and Catalog.resale(quote(s,key))>available: return {}
 	var out := _roll(index,rng)
 	if out.is_empty(): return {}
 	var id := str(out["id"])
@@ -166,6 +183,8 @@ static func _settle(s: Dictionary,ids: Array,index: int,cost: int,rng: RandomNum
 	s["treasury"]=int(s["treasury"])+cost-payout
 	s["case_minted"][id]=int(s["case_minted"].get(id,0))+1
 	s["case_total"]=int(s["case_total"])+1
+	s["case_feed"].push_front({"id":id,"case":index})
+	s["case_feed"].resize(mini(12,s["case_feed"].size()))
 	s["case_spent"]=int(s["case_spent"])+cost
 	if duplicate:
 		# Current inventory format is one copy per skin ID. A duplicate is

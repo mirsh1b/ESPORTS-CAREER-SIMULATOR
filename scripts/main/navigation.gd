@@ -483,7 +483,7 @@ func _cyber_band() -> int:
 func _cyber_resize() -> void:
 	if not is_instance_valid(scene.page_scroll):
 		return
-	if not scene.startup_complete or scene.cyber_resize_queued or scene.active_page not in ["OVERVIEW","SCRIMS","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"] or scene.match_busy or scene.activity_busy:
+	if not scene.startup_complete or scene.cyber_resize_queued or scene.active_page not in ["OVERVIEW","SCRIMS","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","CASE_RUSH","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"] or scene.match_busy or scene.activity_busy:
 		return
 	if _cyber_band() != scene.cyber_layout_band:
 		scene.cyber_resize_queued = true
@@ -500,7 +500,7 @@ func _can_refresh_page() -> bool:
 
 func _cyber_reflow() -> void:
 	scene.cyber_resize_queued = false
-	if not scene.startup_complete or scene.match_busy or scene.activity_busy or scene.active_page not in ["OVERVIEW","SCRIMS","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"]:
+	if not scene.startup_complete or scene.match_busy or scene.activity_busy or scene.active_page not in ["OVERVIEW","SCRIMS","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","CASE_RUSH","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"]:
 		return
 	if State.CyberDesign.enabled(scene.active_page) and not _can_refresh_page():
 		return

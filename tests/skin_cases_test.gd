@@ -19,6 +19,7 @@ func _initialize() -> void:
 				assert(not all.has(key))
 				all[key]=true
 	assert(all.size()==Catalog.ITEMS.size()-1)
+	_test_series(all)
 	var price := Cases.price(s,0)
 	var cash := Market.wallet(c)
 	var snapshot := JSON.stringify(c)
@@ -166,3 +167,33 @@ func _test_account_isolation() -> void:
 	restored["faceit_accounts"]["signed_in"]=false
 	assert(not Market.sell(restored,id))
 	assert(Cases.open_player(restored,0,Cases.price(s,0)).is_empty())
+
+func _test_series(playable: Dictionary) -> void:
+	var c := {"day":1,"pro_career":{"balance":1000000}}
+	var s := Market.state(c)
+	assert(Cases.LABELS.size()==30)
+	var seen := {}
+	for index in range(Cases.CLASSIC_COUNT,Cases.LABELS.size()):
+		var metadata: Dictionary=Cases.Series.ROWS[index-Cases.CLASSIC_COUNT]
+		assert(not seen.has(metadata.name))
+		seen[metadata.name]=true
+		var ids := {}
+		var probability := 0.0
+		for tier in 5:
+			var group := Cases.pool(index,tier)
+			assert(group.is_empty()==(Cases.ODDS[index][tier]==0))
+			for id in group:
+				assert(playable.has(id) and not ids.has(id))
+				assert(Cases.item_probability(index,id)>0)
+				if metadata.section==1: assert(Market.item(id).weapon==metadata.name)
+				probability+=Cases.item_probability(index,id)
+				ids[id]=true
+		assert(ids.size()==metadata.items.size() and is_equal_approx(probability,1.0))
+		var price := Cases.price(s,index)
+		assert(price>Cases.expected_value(s,index) and Cases.loss_probability(s,index)<1)
+		c.day+=1
+		var results := Cases.open_batch(c,index,3,price*3)
+		assert(results.size()==3 and Cases.remaining(c)==0)
+		for result in results: assert(ids.has(result.id) and result.case==index)
+		assert(s.case_feed[0].id==results.back().id and s.case_feed.size()<=12)
+	assert(Cases.price(s,Cases.LABELS.size())==0 and Cases.pool(-1,0).is_empty())

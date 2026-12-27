@@ -141,7 +141,7 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 		caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		value.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		return panel
-	var case_index := Cases.item_case(id)
+	var case_index := choice if catalog_scope.selected==1 else Cases.item_case(id)
 	var detail_text := "Не выпадает из кейсов"
 	var detail_tint := MUTED
 	if case_index>=0:
@@ -185,7 +185,7 @@ func _inspect_item(id: String) -> void:
 		item_body.add_child(_label("Можно оставить в инвентаре или сдать по обычным правилам. Выставить на продажу нельзя.",15,CASE_ACTIVE))
 	else:
 		item_body.add_child(_label("В наличии на рынке: %d"%Market.stock(host.career,id),14))
-	var index := Cases.item_case(id)
+	var index := choice if catalog_scope.selected==1 else Cases.item_case(id)
 	if index<0:
 		item_body.add_child(_label("Предмет не входит в содержимое кейсов.",14))
 	else:

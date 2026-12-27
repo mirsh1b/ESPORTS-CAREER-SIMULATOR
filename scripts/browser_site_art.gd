@@ -11,7 +11,7 @@ static func cache_metrics() -> Dictionary:
 static func clear_cache() -> void:
 	_cache.clear()
 
-const COLORS := {"scrims":"#50e7c2","pc-store":"#b59aff","housing":"#f5ba78","twitch":"#bb91ff","home":"#56f5c5","faceit":"#ff792f","aim":"#d390ff","cybershoke":"#39e3c2","cs-updates":"#ffc05b","messages":"#b897ff","mail":"#ff926d","team":"#ffd073","market":"#51d9a5","skins":"#bbeb56","darknet":"#ff82a4","scene":"#74a8ff","settings":"#a5b8ce"}
+const COLORS := {"scrims":"#50e7c2","pc-store":"#b59aff","housing":"#f5ba78","twitch":"#bb91ff","home":"#56f5c5","faceit":"#ff792f","aim":"#d390ff","cybershoke":"#39e3c2","cs-updates":"#ffc05b","messages":"#b897ff","mail":"#ff926d","team":"#ffd073","market":"#51d9a5","case-rush":"#ff8b45","skins":"#bbeb56","darknet":"#ff82a4","scene":"#74a8ff","settings":"#a5b8ce"}
 const SHAPES := {
 	"scrims":"<path d='M3 4h18v16H3zM12 4v16M3 9h3v6H3m18-6h-3v6h3'/><circle cx='12' cy='12' r='3'/>",
 	"pc-store":"<rect x='2' y='4' width='20' height='13' rx='2'/><path d='M12 17v3M7 20h10M10 8l-3 5m8-5-3 5'/>",
@@ -26,6 +26,7 @@ const SHAPES := {
 	"mail":preload("res://scripts/mail_art.gd").BRAND_SHAPE,
 	"team":"<circle cx='12' cy='7.7' r='3.1' fill='currentColor' stroke='none'/><circle cx='5.5' cy='9.5' r='2.2' fill='currentColor' stroke='none' opacity='.62'/><circle cx='18.5' cy='9.5' r='2.2' fill='currentColor' stroke='none' opacity='.62'/><path d='M7 19v-2.6a5 5 0 0 1 10 0V19z' fill='currentColor' stroke='none'/><path d='M3.4 17.9v-2.1a3 3 0 0 1 3-3m14.2 5.1v-2.1a3 3 0 0 0-3-3' opacity='.75'/>",
 	"market":"<path d='M4.8 8h13.8l-3.7-3.4M19.2 16H5.4l3.7 3.4' stroke-width='2.2'/><path d='m14.9 11.4 3.7-3.4M9.1 12.6 5.4 16' stroke-width='1.5'/>",
+	"case-rush":"<path d='M3 9h18v11H3zM2 5h20v4H2zM12 5v15M8 5C2-2 12 1 12 5S22-2 16 5'/>",
 	"skins":"<path d='m12 4 7.2 4v8L12 20l-7.2-4V8z' fill='currentColor' fill-opacity='.14'/><path d='m4.8 8 7.2 4 7.2-4M12 12v8'/><path d='m8 6.3 7.3 4.1' opacity='.7'/>",
 	"darknet":"<path fill='currentColor' stroke='none' d='M1.5 20 11.6 3.2H16L22.5 20H18L13.3 8.6 6.3 20Z M8.7 20 13 12.8 16.3 20 12.8 18Z'/>",
 	"scene":"<path d='M8 4.6h8v6.2c0 3-1.6 4.8-4 4.8s-4-1.8-4-4.8z' fill='currentColor' fill-opacity='.22'/><path d='M8 6.5H4.5v2.6c0 2.3 1.6 3.7 3.8 3.7M16 6.5h3.5v2.6c0 2.3-1.6 3.7-3.8 3.7M12 15.6V19M8.6 19.4h6.8'/>",
@@ -33,11 +34,11 @@ const SHAPES := {
 
 const SECONDARY_COLORS := {
 	"messages":"#f06ed4","faceit":"#ffc05b","scene":"#7de0ff","aim":"#ff83cb",
-	"scrims":"#53f5c2","cybershoke":"#8cff65","mail":"#ffac83","cs-updates":"#ff633f","skins":"#2fd6a2","darknet":"#9d6bff"
+	"scrims":"#53f5c2","cybershoke":"#8cff65","mail":"#ffac83","cs-updates":"#ff633f","case-rush":"#ff8642","skins":"#2fd6a2","darknet":"#9d6bff"
 }
 const SURFACE_COLORS := {
 	"messages":"#251936","faceit":"#2d1b14","scene":"#14243a","aim":"#27162f",
-	"scrims":"#133c46","cybershoke":"#102c29","mail":"#51332a","cs-updates":"#302014","skins":"#202b14","darknet":"#301629"
+	"scrims":"#133c46","cybershoke":"#102c29","mail":"#51332a","cs-updates":"#302014","case-rush":"#432827","skins":"#202b14","darknet":"#301629"
 }
 
 static func accent(site: String) -> Color:

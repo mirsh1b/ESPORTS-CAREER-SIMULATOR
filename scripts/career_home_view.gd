@@ -22,6 +22,7 @@ const SECONDARY := [
 	["twitch","Twitch","Стриминг · Скоро"]
 ]
 const SHOPPING := [
+	["case-rush","CASE RUSH","Кейсы и награды","res://assets/cases/case_art.webp"],
 	["housing","Переезд и покупка квартир","Выбор жилья и условия аренды","res://assets/housing/middle.webp"],
 	["pc-store","PC Store","Комплектующие и периферия","res://assets/pc_store/rig-3.webp"]
 ]
@@ -166,7 +167,7 @@ func _build_card(item: Array, large: bool) -> void:
 	var accent := Art.accent(id)
 	var caption: String = item[2]
 	var bg := K.PANEL if large else Color("#101928")
-	var shop := id in ["housing","pc-store"]
+	var shop := id in ["housing","pc-store","case-rush"]
 	if shop: bg = bg.lerp(accent,0.06)
 	var b := K.button(self,item[1]+" · "+caption,bg,K.EDGE,accent,11)
 	b.name = "StartSite_"+id
@@ -434,7 +435,7 @@ func _layout() -> void:
 		y += heading_h
 		var card_h := (232.0+extra*0.20) if main else (114.0+extra*0.12)
 		var specs: Array = sections[section_index]
-		var count := (2 if width>=880 else 1) if section_index==2 else columns
+		var count := (3 if width>=1320 else (2 if width>=880 else 1)) if section_index==2 else columns
 		if section_index==1 and columns==5 and specs.size()==6: count=6
 		var index := 0
 		while index < specs.size():

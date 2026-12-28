@@ -11,6 +11,7 @@ const TEXT := InterfaceUI.TEXT
 const MUTED := InterfaceUI.MUTED
 const ACCENT := InterfaceUI.ACCENT
 const Negotiation = preload("res://scripts/role_negotiation.gd")
+const Swap = preload("res://scripts/faceit/role_swap.gd")
 
 
 static func build(ui: Control, parent: Control) -> void:
@@ -28,6 +29,13 @@ static func build(ui: Control, parent: Control) -> void:
 	var assigned: Label = ui._label(("Тебе назначено: %s / %s" if ru else "Assigned to you: %s / %s") % [ui._t(str(ui.role_preview["roles"]["you"])), ui._t(str(ui.role_preview["ct"]["you"]))], 19, ACCENT, true)
 	assigned.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hero.add_child(assigned)
+	var answer: Dictionary = ui.negotiation_context.get("swap_answer",{})
+	if not answer.is_empty() and ui.role_preview.roles==answer.roles:
+		var note := "Ты поменялся ролями с %s на этот матч." % answer.nick if answer.accepted else "Ты оставил роль за собой."
+		var receipt: Label = ui._label(note,14,TEXT,false)
+		receipt.name = "RoleSwapReceipt"
+		receipt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hero.add_child(receipt)
 	var position_hint: Label = ui._label("CT · "+CTPositions.short_hint(map_name,str(ui.role_preview["ct"]["you"]),ru)+" | T · "+CTPositions.role_hint(str(ui.role_preview["roles"]["you"]),ru),13,TEXT,false)
 	position_hint.name = "AssignedPositionHint"
 	position_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -115,12 +123,25 @@ static func build(ui: Control, parent: Control) -> void:
 	for dispute in ui.role_preview.get("disputes",[]):
 		var wanted: String = ui._t(str(dispute["role"]))
 		var names := PackedStringArray()
+		var winner := ""
+		var best := -INF
+		var second := -INF
 		for claimant in dispute["claimants"]:
 			for candidate in ui.pending_lobby["ours"]:
 				if candidate["id"]==claimant:
-					names.append(("Ты" if ru else "You") if claimant=="you" else str(candidate["name"]))
+					var nick := "Ты" if claimant=="you" else str(candidate.name)
+					var mastery := float(candidate.role_skills[dispute.role])
+					names.append("%s %.1f" % [nick,mastery])
+					if claimant==dispute.winner:
+						winner=nick
+						best=mastery
+					else:
+						second=maxf(second,mastery)
 					break
-		var warning: Label = ui._label(("%s · претендуют: %s" if ru else "%s · claimants: %s") % [wanted,", ".join(names)],12,Color("#f0bf72"),true)
+		var reason := "Роль определил общий план команды."
+		if best>=second+Roles.Allocation.MASTERY_GAP:
+			reason="Решило преимущество в навыке от %d очков." % Roles.Allocation.MASTERY_GAP
+		var warning: Label = ui._label("%s · %s\n%s · %s" % [wanted,winner,"  /  ".join(names),reason],12,Color("#f0bf72"),true)
 		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lineup.add_child(warning)
 	for p in ui.pending_lobby["ours"]:
@@ -130,7 +151,7 @@ static func build(ui: Control, parent: Control) -> void:
 		member.name = "RoleMember_" + id
 		member.add_theme_constant_override("separation", 8)
 		lineup.add_child(member)
-		member.add_child(VisualAssets.view(VisualAssets.portrait(id), Vector2(34, 34)))
+		member.add_child(VisualAssets.view(VisualAssets.account_avatar(ui.career,id), Vector2(34, 34)))
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 2)
@@ -159,4 +180,11 @@ static func build(ui: Control, parent: Control) -> void:
 	var chat: VBoxContainer = ui._card(parent, "ОБЩЕНИЕ КОМАНДЫ" if ru else "TEAM CHAT", "", 0)
 	for line in ui.role_preview["chat"]:
 		if FaceitRules.visible_chat(ui.career, ui.pending_lobby["ours"], str(line)):
-			chat.add_child(ui._label(InterfaceUI.event_text(str(line), ui.ui_language), 13, MUTED, false))
+			var content := InterfaceUI.event_text(str(line), ui.ui_language)
+			if line=="YOU: %s / CT %s" % [ui.role_preview.roles.you,ui.role_preview.ct.you]:
+				content="Ты · %s / CT %s" % [ui._t(ui.role_preview.roles.you),ui._t(ui.role_preview.ct.you)]
+			var message: Label = ui._label(content, 13, MUTED, false)
+			message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			chat.add_child(message)
+	if answer.is_empty():
+		Swap.open.call_deferred(ui,parent)

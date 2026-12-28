@@ -12,7 +12,7 @@ const STATS:="res://scripts/stats_ui.gd"
 const DARKNET:="res://scripts/darknet_ui.gd"
 const RANKING:="res://scripts/hltv_teams/heritage/ranking.gd"
 const SETTINGS:="res://scripts/career_ui/settings.gd"
-const SITES:=[FACEIT,QUEUE,DM,AIM,STATS,TEAMS,RANKING,SETTINGS,DARKNET]
+const SITES:=[FACEIT,AIM,DM,QUEUE,STATS,TEAMS,RANKING,SETTINGS,DARKNET]
 static var _scripts: Dictionary={}
 static var _pending: Array[String]=[]
 var _next:=0
@@ -30,14 +30,17 @@ static func _view(path: String) -> Variant:
 static func can_prefetch() -> bool:
 	return not OS.has_feature("web") and OS.get_processor_count()>=4 and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024
 
-# Overlap two sites on larger machines without queuing the entire catalog.
+# Start the three landing pages first. On larger CPUs the small queue
+# module can take the first free slot, then return to the usual limit.
 # An early click consumes the same request. Never construct UI on a worker.
 func _process(_delta: float) -> void:
 	for i in range(_pending.size()-1,-1,-1):
 		var active:=_pending[i]
 		if ResourceLoader.load_threaded_get_status(active)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			_finish_request(active)
-	if _pending.size()>=(2 if OS.get_processor_count()>=8 else 1): return
+	var limit:=2 if OS.get_processor_count()>=8 else 1
+	if _next<4 and OS.get_processor_count()>=12: limit=3
+	if _pending.size()>=limit: return
 	if _next>=SITES.size() or not can_prefetch():
 		_next=SITES.size()
 		if _pending.is_empty(): queue_free()

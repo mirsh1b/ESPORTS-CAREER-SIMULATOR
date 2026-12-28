@@ -25,7 +25,7 @@ static func ask(ui: Control,slot: Dictionary,reminder: bool,reason: String) -> b
 	body.get_parent().set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bar:=U.row(body)
 	U.label(bar,"PRACTICE ROOM    /    ПРАКИ",14,U.MINT,true,true)
-	U.label(bar,"ЧЕРЕЗ 30 МИНУТ" if reminder else "СБОР КОМАНДЫ",14,U.GOLD,true)
+	U.label(bar,"ЧЕРЕЗ %d МИНУТ"%(int(slot.start)-int(ui.career.calendar.minute)) if reminder else "СБОР КОМАНДЫ",14,U.GOLD,true)
 	var tile:=U.cover(body,slot.map,146)
 	U.label(tile,"%s   /   %s   ·   5 × 5"%[Cal.clock_text(slot.start),slot.map],15,U.MINT,true)
 	var rival:=U.row(tile,12)

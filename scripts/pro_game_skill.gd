@@ -11,9 +11,8 @@ const CAP := 99.0
 const TARGETS := {"T3":55.0,"T2":70.0,"T1":85.0}
 # Calibrated against equal-OVR and exceptional rookie lobbies.
 const PRESSURE := {"T3":0.23,"T2":0.28,"T1":0.32}
-const ROOKIE_LEVEL := 30.0
-const PRACTICE_CAP := 40.0
-const PRACTICE_WEIGHT := {"TRIAL":0.65,"SCRIM":0.40}
+const PRACTICE_CAP := 30.0
+const PRACTICE_WEIGHT := {"TRIAL":0.45,"SCRIM":0.35,"MIX":0.10,"CUP":0.25}
 const EXPERIENCE := {"T3":0.85,"T2":1.0,"T1":1.15}
 
 static func _number(value: Variant) -> float:
@@ -94,21 +93,19 @@ static func multiplier(value: float, tier: String, trial: bool = false) -> float
 	return 1.0-float(PRESSURE[tier])*gap*(0.55 if trial else 1.0)
 
 static func record(data: Dictionary, tier: String, rounds: int, source: String="OFFICIAL") -> void:
-	if not EXPERIENCE.has(tier) or rounds<=0: return
+	if rounds<=0: return
 	var xp:=_number(data.get(KEY,0))
-	var current:=level(data)
-	# Defeats still teach. The existing exposure bound limits overtime gains.
-	var exposure:=clampf(float(rounds)/24.0,0.55,1.25)
-	var bonus:=0.5*maxf(0.0,1.0-current/ROOKIE_LEVEL)
-	var gain:=float(EXPERIENCE[tier])*exposure*(1.0+bonus)
-	var limit:=1200.0
-	if source!="OFFICIAL":
-		if not PRACTICE_WEIGHT.has(source) or current>=PRACTICE_CAP: return
-		# Only the player under evaluation receives trial credit. A trial
-		# embedded in a scrim is one map and must never pay twice.
-		gain*=float(PRACTICE_WEIGHT[source])*lerpf(1.0,0.25,current/PRACTICE_CAP)
-		limit=_xp_for_level(PRACTICE_CAP)
-	data[KEY]=minf(limit,xp+gain)
+	if source=="OFFICIAL":
+		if EXPERIENCE.has(tier): data[KEY]=minf(1200.0,xp+float(EXPERIENCE[tier]))
+		return
+	if tier=="AMATEUR":
+		if source=="SCRIM": source="MIX"
+		if source not in ["MIX","CUP"]: return
+	elif not EXPERIENCE.has(tier) or source not in ["TRIAL","SCRIM"]: return
+	# A finished map pays exactly once, regardless of overtime. Never cut
+	# existing XP when loading an older save with the former level-40 cap.
+	var limit:=_xp_for_level(PRACTICE_CAP)
+	if xp<limit: data[KEY]=minf(limit,xp+float(PRACTICE_WEIGHT[source]))
 
 static func label(value: float, ru: bool) -> String:
 	if value<=0.05: return "Без официальных про-карт" if ru else "No official pro maps"

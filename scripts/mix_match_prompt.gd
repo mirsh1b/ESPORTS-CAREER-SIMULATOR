@@ -64,7 +64,7 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 	_text(details,f.details,20,Desk.TEXT)
 	_text(details,"Энергия для участия — %d   ·   Сейчас %d"%[f.cost,f.energy],16,Desk.MINT if f.energy>=f.cost else Color("#ffb17a"))
 	if warning:
-		_text(body,"Освободи вечер к 18:00. Не начинай долгую игру, чтобы успеть на сбор команды.",17,Desk.DIM)
+		_text(body,reason if not reason.is_empty() else "Не начинай долгую игру, чтобы успеть на сбор команды.",17,Color("#ffb17a") if not reason.is_empty() else Desk.DIM)
 		var acknowledge:=_button(_actions,"Понял",true)
 		acknowledge.name="MixMatchPromptAcknowledge"
 		acknowledge.pressed.connect(_finish.bind(true))

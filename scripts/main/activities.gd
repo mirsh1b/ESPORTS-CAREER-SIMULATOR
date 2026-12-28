@@ -59,16 +59,22 @@ func _can_start_rest() -> bool:
 func _calendar_rest() -> void:
 	State.RestDialog.open(scene)
 
-func _calendar_rest_for(minutes: int, speed: int = 0) -> void:
+func _calendar_rest_for(minutes: int, speed: int = 0, nap: bool = false) -> void:
 	if not await scene._await_player_boundary(): return
 	if scene.clock_step_active:
 		if not await scene.clock_idle.await_idle_clock_boundary(): return
-	if scene.aim_cups.booking_prompt(minutes,Callable(scene,"_calendar_rest_for").bind(minutes,speed)): return
+	if scene.aim_cups.booking_prompt(minutes,Callable(scene,"_calendar_rest_for").bind(minutes,speed,nap)): return
 	if not _can_start_rest() or not speed in State.REST_SPEEDS or minutes<15 or minutes>240 or not State.Calendar.begin(scene.career, "REST"):
 		return
 	var start := State.Calendar.stamp(scene.career)
 	scene.rest_speed = speed
-	await _timed_activity("REST", minutes, scene.rest_speed)
+	await _timed_activity("SLEEP" if nap else "REST", minutes, scene.rest_speed)
+	if nap:
+		State.Calendar.complete_sleep(scene.career,minutes,true)
+		State.DynamicCareer.activity(scene.career,"SLEEP")
+		State.Calendar.record(scene.career,"SLEEP",start,"%d мин"%minutes)
+		_finish_activity()
+		return
 	for hour in range(floori(float(minutes)/60.0)):
 		State.Calendar.complete_rest(scene.career)
 		State.DynamicCareer.activity(scene.career, "REST")

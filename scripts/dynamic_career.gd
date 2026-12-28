@@ -53,6 +53,8 @@ static func state(c: Dictionary) -> Dictionary:
 	return s
 
 static func event(c: Dictionary, kind: String, detail: String = "") -> void:
+	if kind=="BENCHED": ControllerRules.milestone(c,"BENCHED",int(c["day"]))
+	if kind=="TRIAL FAILED": ControllerRules.milestone(c,"FAIL",int(c["day"]))
 	var log: Array = state(c)["events"]
 	log.push_front({"day":int(c.get("day",1)),"kind":kind,"detail":detail})
 	while log.size() > 60:
@@ -77,12 +79,7 @@ static func _phase(c: Dictionary, next_phase: String) -> void:
 	event(c,next_phase)
 
 static func modifier(c: Dictionary) -> float:
-	# Simulation is a read-only consumer, including spectator replay.
-	var raw = c.get("dynamic_career", {})
-	var motivation: float = 70.0
-	if raw is Dictionary and _finite_number(raw.get("motivation")):
-		motivation = float(raw["motivation"])
-	return clampf((motivation-70.0)*0.10,-7.0,3.0)
+	return ControllerRules.motivation_modifier(c)
 
 static func training_factor(c: Dictionary) -> float:
 	return ControllerRules.training_factor(c)
@@ -116,14 +113,9 @@ static func tick(c: Dictionary) -> void:
 	var elapsed := maxi(0,day-int(s["last_day"]))
 	if elapsed<=0:
 		return
+	ControllerRules.daily(c,day)
 	s["last_day"]=day
 	var ps := Ledger.state(c)
-	var penalty := 1.5 if float(ConditionModel.ensure(c)["fatigue"])>=60.0 else 0.0
-	if int(ps["bench_since"])>0:
-		penalty+=1.3
-	if day-int(s["last_action"])>3:
-		penalty+=1.0
-	_motivate(s,clampf(1.0-penalty+(70.0-float(s["motivation"]))*0.025,-3.0,2.0)*mini(elapsed,14))
 	var goal: Dictionary = s["goal"]
 	if goal.get("status","")=="ACTIVE" and day>int(goal.get("deadline",day)):
 		goal["status"]="FAILED"
@@ -170,7 +162,7 @@ static func _goal_step(c: Dictionary, kind: String) -> void:
 	if int(goal["progress"])>=int(goal["target"]):
 		goal["status"]="COMPLETED"
 		s["completed"]=int(s["completed"])+1
-		_motivate(s,9.0)
+		ControllerRules.milestone(c,"GOAL",int(c["day"]))
 		event(c,"GOAL COMPLETED",kind)
 
 static func match_result(c: Dictionary, source: String, rating: float, won: bool) -> void:
@@ -221,7 +213,7 @@ static func signed(c: Dictionary, tag: String, previous: String) -> void:
 		event(c,"CAREER COMEBACK",tag)
 		_phase(c,"RECOVERING")
 	else:
-		_motivate(s,7.0)
+		_motivate(s,12.0 if previous.is_empty() else 7.0)
 		event(c,"NEW CONTRACT" if previous.is_empty() else "CAREER TRANSFER",tag)
 	_evaluate(c)
 

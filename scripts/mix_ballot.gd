@@ -137,21 +137,27 @@ static func close(c: Dictionary,start: int,accepted: bool) -> void:
 
 # Scrims share the evening slot with cups. Resolve the real pairing from the
 # team plan and prefer a booked bracket if an old plan contains both.
-static func match_info(c: Dictionary) -> Dictionary:
+static func match_info(c: Dictionary,at: int=-1) -> Dictionary:
 	var a:=team(c)
 	if a.is_empty(): return {}
 	var day:=int(c["day"])
 	var e: Dictionary=c.pro_career.get("amateur_circuit",{}).get("event",{})
 	var maps:=Format.player_reserve(e,day)
 	if maps>0:
+		if at>=0 and at!=1080: return {}
 		return {"team":a.name,"title":e.name,"details":Format.fixture(e),"maps":maps,"cup":true}
 	var life=load("res://scripts/team_life.gd")
-	var scrim: Dictionary=life.next_session(c,day,1080)
-	if scrim.get("booked",false) or scrim.get("kind","")!="SCRIM" or int(scrim.get("start",1080))!=1080: return {}
+	var scrim: Dictionary=life.next_session(c,day,maxi(at,0))
+	var start:=int(scrim.get("start",1080))
+	if scrim.get("booked",false) or scrim.is_empty() or (at>=0 and start!=at): return {}
+	var time:="%02d:%02d"%[floori(start/60.0),start%60]
+	if scrim.get("kind","")=="TRAIN" and scrim.get("flexible",false):
+		return {"team":a.name,"title":"Командная тренировка","details":Dates.date_text(day)+" · "+time,"maps":1,"cup":false,"training":true}
+	if scrim.get("kind","")!="SCRIM": return {}
 	for side in scrim.teams:
 		if "you" in side.ids: continue
 		var rival:=str(life.team_snapshot(c,side).name)
-		return {"team":a.name,"title":"Скрим против "+rival,"details":"BO1  ·  "+Dates.date_text(day)+" 18:00","maps":1,"cup":false}
+		return {"team":a.name,"title":"Скрим против "+rival,"details":"BO1  ·  "+Dates.date_text(day)+" · "+time,"maps":1,"cup":false}
 	return {}
 
 static func announce_scrim(c: Dictionary) -> void:

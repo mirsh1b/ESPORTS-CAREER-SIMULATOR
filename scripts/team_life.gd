@@ -18,6 +18,7 @@ const Scheduler = preload("res://scripts/compute_scheduler.gd")
 const TrainingDelta = preload("res://scripts/profile_training_delta.gd")
 const Checkpoint = preload("res://scripts/identity_checkpoint.gd")
 const TIME := 1080
+const AmateurPlan=preload("res://scripts/amateur_schedule.gd")
 
 static func state(c: Dictionary) -> Dictionary:
 	if not c.get("team_life") is Dictionary: c["team_life"]={}
@@ -107,7 +108,7 @@ static func session_spans(c: Dictionary,id: String,day: int) -> Array:
 		if bool(session.get("done",false)): continue
 		var start:=int(session.get("start",TIME))
 		var duration:=int(session.get("duration",100 if session["kind"]=="SCRIM" else 90))
-		spans.append(Vector2i(maxi(0,start-45),mini(1440,start+duration)))
+		spans.append(Vector2i(maxi(0,start-60),mini(1440,start+duration)))
 	return spans
 
 static func reserved(c: Dictionary,id: String,day: int,minute: int,background: bool=false) -> bool:
@@ -128,7 +129,7 @@ static func reserved(c: Dictionary,id: String,day: int,minute: int,background: b
 		if bool(session.get("done",false)): continue
 		var start:=int(session.get("start",TIME))
 		var duration:=int(session.get("duration",100 if session["kind"]=="SCRIM" else 90))
-		if background or (minute>=maxi(0,start-45) and minute<mini(1440,start+duration)): return true
+		if background or (minute>=maxi(0,start-60) and minute<mini(1440,start+duration)): return true
 	return false
 
 static func boundaries(c: Dictionary,day: int) -> Array:
@@ -245,25 +246,15 @@ static func plan(c: Dictionary,day: int,clocked: bool=false,tree: SceneTree=null
 	if clocked:
 		if tree!=null: await _plan_pro_day(c,p,day,weekday,tree)
 		else: _plan_pro_day(c,p,day,weekday)
-	if not weekday in [1,2,3,4]: return
+	if tree!=null: await AmateurPlan.plan_day(c,p,day,weekday,tree)
+	else: AmateurPlan.plan_day(c,p,day,weekday)
+	if clocked or not weekday in [1,2,3,4]: return
 	var kind: String="TRAIN" if weekday<=2 else "SCRIM"
-	var circuit=load("res://scripts/amateur_circuit.gd")
 	var market=load("res://scripts/club_market.gd")
 	var pro: Dictionary=c.get("pro_career",{})
 	var deal: Dictionary=pro.get("contract",{})
-	var buckets: Dictionary={"AMATEUR":[],"T3":[],"T2":[],"T1":[]}
-	var a: Dictionary=pro.get("amateur",{})
-	if deal.is_empty() and not a.is_empty() and not bool(a.get("archived",false)) and circuit.player_reserve(c,day)==0:
-		var e:=entry(c,own_key(c),"AMATEUR",circuit.lineup(c,{"key":"player","roster":["you"]+a["roster"]},day,false),day)
-		if not e.is_empty(): buckets["AMATEUR"].append(e)
+	var buckets: Dictionary={"T3":[],"T2":[],"T1":[]}
 	var plan_budget:=Time.get_ticks_usec()
-	for key in c.get("living_world",{}).get("mixes",{}):
-		if tree!=null and Time.get_ticks_usec()-plan_budget>=4000:
-			await tree.process_frame
-			plan_budget=Time.get_ticks_usec()
-		var mix: Dictionary=c["living_world"]["mixes"][key]
-		var e:=entry(c,str(key),"AMATEUR",circuit.lineup(c,{"key":key,"roster":mix["roster"]},day,false),day)
-		if not e.is_empty(): buckets["AMATEUR"].append(e)
 	var lineup_context: Dictionary=market.lineup_context(c) if not clocked else {}
 	var owner_scope: Dictionary={}
 	if not clocked:
@@ -429,7 +420,7 @@ static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=
 		if id=="you":
 			if own!=key or not LifeTime.status(c,day,minute).is_empty(): return []
 			if t["tier"]!="AMATEUR" and int(c.get("pro_career",{}).get("bench_since",0))>0: return []
-			if t["tier"]=="AMATEUR" and not load("res://scripts/amateur_roster.gd").match_reason(c).is_empty(): return []
+			if t["tier"]=="AMATEUR" and not t.has("expected") and not load("res://scripts/amateur_roster.gd").match_reason(c).is_empty(): return []
 			p=world.player_profile(c)
 		else:
 			if id in live or activity.dm_busy(c,id,day,minute) or activity.aim_busy(p,day,minute): return []
@@ -438,7 +429,8 @@ static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=
 			if t["tier"]=="AMATEUR":
 				if not str(life.get("club","")).is_empty(): return []
 				if "you" in t["ids"]:
-					if not id in c.get("pro_career",{}).get("amateur",{}).get("roster",[]): return []
+					var amat: Dictionary=c.get("pro_career",{}).get("amateur",{})
+					if id not in amat.get("roster",[]) and id not in amat.get("reserves",[]): return []
 				elif str(life.get("mix",""))!=key: return []
 			elif id==t.get("trial_id"):
 				if not Tryouts.valid(c,t,day): return []
@@ -487,8 +479,8 @@ static func remember(c: Dictionary,t: Dictionary,day: int,kind: String,detail: S
 	var teams: Dictionary=state(c)["teams"]
 	var key:=str(t["key"])
 	var log: Dictionary=teams.get(key,{"training":0,"scrims":0,"missed":0,"history":[]})
-	var counter: String="training" if kind=="TRAIN" else "scrims" if kind=="SCRIM" else "missed"
-	log[counter]=int(log[counter])+1
+	var counter: String="cup_maps" if kind=="CUP" else "training" if kind=="TRAIN" else "scrims" if kind=="SCRIM" else "missed"
+	log[counter]=int(log.get(counter,0))+1
 	var snapshot: Dictionary=report.get("own_team",{})
 	if snapshot.is_empty(): snapshot=team_snapshot(c,t)
 	var event: Dictionary={"day":day,"kind":kind,"detail":detail,"team":snapshot}
@@ -501,6 +493,8 @@ static func remember(c: Dictionary,t: Dictionary,day: int,kind: String,detail: S
 		log["history_full_since"]=day
 		if previous_history_size>=20: log["history_may_be_truncated_before"]=day
 	teams[key]=log
+	if t.get("tier","")=="AMATEUR":
+		AmateurPlan.record(c,t,kind,day,str(report.get("map","")),bool(report.get("won",false)))
 
 # Store a compact, side-correct report for both teams. Scrims remain separate
 # from ranked Elo and official HLTV statistics.
@@ -555,9 +549,9 @@ static func scrim_report(result: Dictionary,side: int,opponent: String,own_team:
 # actual match evidence required by training, chemistry and the scrim report.
 # The personal part of a team session has no cross-person writes. Keep
 # exactly the existing progression, fatigue, RNG and history operations.
-static func _train_member_core(person: Dictionary,role: String,day: int,duration: int,focus: String,human: bool) -> void:
+static func _train_member_core(person: Dictionary,role: String,day: int,duration: int,focus: String,human: bool,efficiency: float=1.0) -> void:
 	for n in range(maxi(1,floori(float(duration)/30.0))):
-		var credit:=Attr.train_team_focus(person,role,focus,day)
+		var credit:=Attr.train_team_focus(person,role,focus,day,efficiency)
 		if credit>0.0: Roles.train(Roles.player_data(person) if human else person,role,0.9*Attr.practice_quality(person)*credit/float(Attr.SOURCE_UNITS["ROLE"]))
 	Form.update(person,"TRAIN",day,1.0,false,24,not human,480,duration)
 	Adaptive.practice(person,day,duration)
@@ -631,13 +625,18 @@ static func _settle_training(c: Dictionary,t: Dictionary,day: int,duration: int=
 		else:
 			# A changed profile or failed worker is always recomputed with
 			# the real engine; no progress is discarded or credited twice.
-			_train_member_core(person,role,day,duration,focus,id=="you")
+			_train_member_core(person,role,day,duration,focus,id=="you",AmateurPlan.efficiency(t.ids.size()) if not professional else 1.0)
 		if professional:
 			activity.record_calendar(person,day,"pro_team_sessions")
 			activity.record_calendar(person,day,"pro_team_minutes",duration)
 			if not focus_key.is_empty(): activity.record_calendar(person,day,focus_key)
 	Chemistry.record_practice(c,t["ids"],day,duration)
-	remember(c,t,day,"TRAIN","%s · %d min"%[focus,duration])
+	var details:="%s · %d min"%[focus,duration]
+	if not professional:
+		details="Тренировка · %d мин · %d/5 · %d%%"%[duration,t.ids.size(),roundi(100*AmateurPlan.efficiency(t.ids.size()))]
+		if not str(t.get("fallback_reason","")).is_empty(): details+=" · "+str(t.fallback_reason)
+		if not t.get("absent",{}).is_empty(): details+=" · "+AmateurPlan.reason(c,t)
+	remember(c,t,day,"TRAIN",details)
 	AccountSuspicion.team_conversation(c,t["ids"],"practice:%s:%d"%[str(t["key"]),day],day)
 
 static func _settle_scrim(c: Dictionary,teams: Array,result: Dictionary,round_count: int,day: int) -> void:
@@ -653,10 +652,12 @@ static func _settle_scrim(c: Dictionary,teams: Array,result: Dictionary,round_co
 		var person: Dictionary=c if id=="you" else A.owner(c,id)
 		if person.is_empty(): continue
 		var won: bool=bool(result["won"])==(int(row["team"])==0)
-		if professional:
-			var team: Dictionary=teams[int(row["team"])]
-			var source:="TRIAL" if team.get("trial_id")==id else "SCRIM"
-			Attr.ProGame.record(Attr.ensure(person,"you" if id=="you" else ""),str(team["tier"]),round_count,source)
+		var team: Dictionary=teams[int(row["team"])]
+		var source:="TRIAL" if professional and team.get("trial_id")==id else "SCRIM"
+		var tier:=str(team["tier"])
+		if tier=="AMATEUR" and teams[1-int(row["team"])].tier=="T3": tier="T3"
+		Attr.ProGame.record(Attr.ensure(person,"you" if id=="you" else ""),tier,round_count,source)
+		if id=="you": Form.ControllerRules.record_match(c,day,float(row.rating),won)
 		Attr.practice(person,map_name,str(row["role"]),float(row["rating"]),id!="you","TEAM",round_count,day)
 		Roles.experience(Roles.player_data(c) if id=="you" else person,str(row["role"]),0.35)
 		Form.update(person,"MATCH",day,float(row["rating"]),won,round_count,id!="you")
@@ -775,7 +776,7 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 	var parallel:=defer_settlement and (scrim_mode=="1" or (tree!=null and scrim_mode!="0")) and OS.get_thread_caller_id()==OS.get_main_thread_id()
 	var queued: Array=[]
 	var reserved_ids: Dictionary={}
-	for session in p["sessions"]:
+	for session in p["sessions"].duplicate():
 		if bool(session.get("done",false)) or int(session.get("start",TIME))!=minute: continue
 		var candidate:=_parallel_scrim_ids(session) if parallel else []
 		# Never batch malformed owner references or repeated team identities.
@@ -799,13 +800,26 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 		# Do not expose a half-published batch to UI/save callbacks.
 		if tree!=null and queued.is_empty(): await tree.process_frame
 		var teams: Array=session["teams"]
+		if session.get("flexible",false):
+			await _flush_scrims(c,p,pending,queued,day,minute,tree)
+			reserved_ids.clear()
+			candidate=[]
+			for original in teams:
+				for id in original.ids: p["reserved"].erase(id)
+			teams=AmateurPlan.resolve(c,p,session,day,minute,live,allow_human)
+			if teams.is_empty(): continue
+			session["teams"]=teams
 		var lineups: Array=[]
 		var blocked:=false
 		var human:=false
 		for t in teams:
 			var includes: bool="you" in t["ids"]
 			human=human or includes
+			var reduced: bool=session.get("flexible",false) and session.kind=="TRAIN"
 			var members:=lineup(c,t,day,live,minute) if not includes or allow_human else []
+			if reduced and members.size()>=3:
+				lineups.append(members)
+				continue
 			if members.size()!=5 and t.has("fallback") and (not includes or allow_human):
 				teams[lineups.size()]=t.fallback
 				members=lineup(c,t.fallback,day,live,minute)
@@ -863,6 +877,7 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 			if teams[0]["tier"]!="AMATEUR": lobby["pro_tier"]=teams[0]["tier"]
 			load("res://scripts/club_market.gd").prepare_lobby(lobby,map_name)
 			Chemistry.freeze(c,lobby,day)
+			AmateurPlan.tactics(c,lobby,teams,map_name)
 			var simulator=load("res://scripts/match_simulator.gd").new()
 			var actual_ids: Array=(ours+theirs).map(func(member): return str(member.get("id",""))) if not candidate.is_empty() else []
 			if not candidate.is_empty() and not human and actual_ids==candidate:

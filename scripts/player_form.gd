@@ -131,8 +131,12 @@ static func _sync_npc_awake_state(s: Dictionary, at: int) -> void:
 static func sync_npc_awake(p: Dictionary, at: int) -> void:
 	_sync_npc_awake_state(ensure(p),at)
 
+const SLEEP_PENALTIES := [0.0,0.2,0.5,1.0,1.7,2.5,3.5,4.7,6.0,7.4,8.9,10.4,12.0]
+
 static func sleep_penalty(state: Dictionary) -> float:
-	return clampf(float(state.get("sleep_debt",0.0)),0.0,12.0)
+	var hours:=clampf(float(state.get("sleep_debt",0.0)),0.0,12.0)
+	var i:=mini(11,floori(hours))
+	return lerpf(SLEEP_PENALTIES[i],SLEEP_PENALTIES[i+1],hours-i)
 
 static func modifier(state: Dictionary) -> float:
 	return (float(state["form"])-55.0)*0.46 + (float(state["confidence"])-50.0)*0.15 - float(state["fatigue"])*0.24 - strain(state)*0.10 - Injuries.penalty(state) - sleep_penalty(state) - clampf(float(state.get("practice_rust",0.0)),0.0,4.0)
@@ -227,7 +231,7 @@ static func _update_condition(p: Dictionary,s: Dictionary,action: String,day: in
 	s["trend"] = trend
 	s["steps"] = int(s["steps"])+1
 	if npc and action=="MATCH": ControllerRules.record_match(p,day,rating,won)
-	if npc and action in ["REST","SLEEP"]: ControllerRules.record_recovery(p,day,action)
+	if npc and (action=="SLEEP" or (action=="REST" and units>=1.0)): ControllerRules.record_recovery(p,day,action)
 	if npc and action=="TRAIN": ControllerRules.record_training(p,day,fatigue,units)
 	# Every persistent profile keeps its own complete form/fatigue/recovery timeline.
 	var history: Array = s["history"]
@@ -242,7 +246,8 @@ static func _update_condition(p: Dictionary,s: Dictionary,action: String,day: in
 static func npc_sleep_target(p: Dictionary,day: int) -> int:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ("%s/sleep/%d" % [str(p.get("id","")),day]).hash()
-	return rng.randi_range(360,540)
+	var debt:=float(p.get("condition",{}).get("sleep_debt_minutes",0.0))
+	return mini(540,rng.randi_range(360,540)+clampi(roundi(debt/2.0),0,120))
 
 static func npc_sleep(p: Dictionary, day: int,actual_minutes: int=-1,wake_at: int=-2147483648) -> Dictionary:
 	if str(p.get("id","you")) == "you": return ensure(p)

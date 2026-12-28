@@ -11,6 +11,7 @@ const R=preload("res://scripts/amateur_roster.gd")
 const P=preload("res://scripts/pro_career.gd")
 const A=preload("res://scripts/faceit_accounts.gd")
 const Dates=preload("res://scripts/career_calendar.gd")
+const Schedule=preload("res://scripts/amateur_schedule.gd")
 const SECTIONS:={"TEAM":"Пятёрка","INVITE":"Набор","MIX":"Вакансии","REPLIES":"Отклики","CUP":"Турниры","SCHEDULE":"Расписание","PROMOTION":"Путь в Т3"}
 var ui
 var current: String
@@ -79,7 +80,10 @@ func build() -> void:
 	lock_message=Directory.reason(lock)
 	if lock=="MATCHES": lock_message+="   ·   сыграно %d / 10"%int(A.primary(c,"matches",0))
 	if lock_message.is_empty():
-		if current=="INVITE" and members.size()>=4: lock_message="Все 5 мест заняты. Для приглашения нужно свободное место."
+		if current=="INVITE" and members.size()>=4:
+			if not active or not str(club.get("origin_mix","")).is_empty(): lock_message="Все 5 мест заняты. Для приглашения нужно свободное место."
+			elif club.get("reserves",[]).size()>=2: lock_message="Основная пятёрка и оба места в запасе заняты."
+			else: K.line(ui,header,"Основа укомплектована. Следующее приглашение — в запас.",K.TEAL,14,true,true)
 		if current=="MIX" and active: lock_message="Ты уже в команде. Можно посмотреть другие составы."
 	if not lock_message.is_empty(): K.line(ui,header,lock_message,K.GOLD,14,true,true)
 	live_tip=K.line(ui,header,"Для изменения состава и подачи заявки поставь время на паузу.",K.DIM,14,false,true)
@@ -105,7 +109,9 @@ func build() -> void:
 			list=D.column(contents)
 			_page()
 		"CUP": Hub.build_circuit(ui,contents,not lock.is_empty())
-		"SCHEDULE": Hub.build_team_life(ui,contents,Hub.TeamLife.own_key(c),true)
+		"SCHEDULE":
+			_week_panel()
+			Hub.build_team_life(ui,contents,Hub.TeamLife.own_key(c),true)
 		"PROMOTION": Hub.build_promotion(ui,contents,not lock.is_empty())
 	clock_controls(true)
 
@@ -191,6 +197,7 @@ func _team() -> void:
 	var entries:=["you"]+members
 	Five.build(ui,contents,entries,width,_confirm_remove if can_edit else Callable(),_choose.bind("INVITE") if lock.is_empty() else Callable(),false,joined)
 	if active:
+		if not joined: _reserve_panel(can_edit)
 		var footer:=D.row(contents,width>=620,6)
 		var subtitle:="За состав отвечает капитан микса." if joined else "Свою пятёрку можно менять между кубками."
 		var missing:=R.match_reason(c)
@@ -400,7 +407,7 @@ func _contact(item: Dictionary,index: int,width: float) -> void:
 		_state(controls,why if not why.is_empty() else "—",width)
 		return
 	var id:=str(item["id"])
-	var invite:=_action(controls,"Пригласить",_invite.bind(id,str(item["uid"])),width)
+	var invite:=_action(controls,"В запас" if active and members.size()==4 else "Пригласить",_invite.bind(id,str(item["uid"])),width)
 	invite.name="AmateurInvite_"+id
 
 func _state(parent: Control,why: String,width: float) -> void:
@@ -424,7 +431,7 @@ func _invite(id: String,uid: String) -> void:
 		return
 	var result:=R.invite(ui.career,id)
 	var message:=Directory.reason(result)
-	if result=="ACCEPTED": message="Вступил в пятёрку"
+	if result=="ACCEPTED": message="Вступил в запас" if id in club.get("reserves",[]) else "Вступил в пятёрку"
 	elif result=="DECLINED": message="Отклонил приглашение. Повтор с "+Dates.date_text(int(ui.career["day"])+R.Cooldown)
 	_done(str(target["nick"])+"  ·  "+message)
 
@@ -563,3 +570,76 @@ func _reply(item: Dictionary,index: int,width: float) -> void:
 	if bool(item["member"]): outcome+="   ·   в составе"
 	elif status=="DECLINED" and day>0 and day+R.Cooldown>int(ui.career["day"]): outcome+="   ·   повтор с "+Dates.date_text(day+R.Cooldown)
 	K.cell(ui,row,outcome,258 if width>=620 else -1,K.TEAL if status=="ACCEPTED" else K.GOLD,false,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func _reserve_panel(can_edit: bool) -> void:
+	var reserves: Array=club.get("reserves",[])
+	var bar:=K.flow(contents)
+	K.line(ui,bar,"Запас  %d / 2"%reserves.size(),K.TEAL,14,true)
+	if can_edit and reserves.size()<2 and members.size()==4:
+		K.button(ui,bar,"+ Пригласить в запас",_choose.bind("INVITE"))
+	if club.has("promotion_note"): K.line(ui,contents,str(club.promotion_note),K.GOLD,13,false,true)
+	for id in reserves:
+		var row:=K.flow(contents)
+		var person:=A.owner(ui.career,str(id))
+		K.line(ui,row,"%s  ·  %s"%[person.get("name",id),person.get("preferred_role","")],K.INK,14,true)
+		if not can_edit: continue
+		var swap:=MenuButton.new()
+		swap.text="В основу вместо…"
+		swap.custom_minimum_size.y=34
+		for member in members: swap.get_popup().add_item(str(A.owner(ui.career,member).get("name",member)))
+		swap.get_popup().index_pressed.connect(_swap.bind(str(id),members.duplicate()))
+		row.add_child(swap)
+		K.button(ui,row,"Убрать",_confirm_remove.bind(id))
+
+func _swap(index: int,id: String,options_list: Array) -> void:
+	if not _mutable() or index<0 or index>=options_list.size(): return
+	if R.swap_reserve(ui.career,id,str(options_list[index])): _done("Состав обновлён","TEAM")
+
+func _week_panel() -> void:
+	var panel:=K.block(contents,K.TEAL,6)
+	var captain:=str(club.get("origin_mix","")).is_empty()
+	var week:=Schedule.week(club)
+	var start:=Schedule.preferred(club)
+	var head:=K.flow(panel)
+	K.line(ui,head,"План недели",K.INK,16,true)
+	K.button(ui,head,"− 30 мин",_shift.bind(-30)).disabled=not captain or start<=960
+	K.line(ui,head,Dates.clock_text(start),K.TEAL,16,true)
+	K.button(ui,head,"+ 30 мин",_shift.bind(30)).disabled=not captain or start>=1260
+	var row:=K.flow(panel)
+	for i in 7:
+		var b:=K.button(ui,row,"%s · %s"%[Schedule.DAYS[i],Schedule.LABELS[week[i]]],_cycle.bind(i),week[i] in ["TRAIN","SCRIM"])
+		b.disabled=not captain
+		b.name="TeamDay%d"%i
+		b.tooltip_text="Нажми для смены занятия. Индивидуальный день оставляет время для личных тренировок."
+	K.line(ui,panel,"Нажимай дни для смены занятий. Новый план начнёт действовать завтра. Ищем общее окно с 16 до 23 ч. Кубок важнее прака." if captain else "Расписание выбирает капитан микса.",K.DIM,13,false,true)
+	var stats:=Hub.TeamLife.summary(ui.career,Hub.TeamLife.own_key(ui.career))
+	var five:=Schedule.current_five(ui.career)
+	var tactics: Array=[]
+	for map_name in five.get("maps",{}): tactics.append("%s %d"%[map_name,int(five.maps[map_name])])
+	K.line(ui,panel,"Сыгранность пятёрки · %d совместных занятий и карт   /   Репутация у скаутов · %d из 100"%[int(five.get("sessions",0)),int(stats.get("scout_reputation",0))],K.TEAL,14,true,true)
+	if not tactics.is_empty(): K.line(ui,panel,"Тактика по картам   ·   "+ "   ·   ".join(tactics),K.INK,14,false,true)
+	var rules=preload("res://scripts/match_controller_rules.gd")
+	K.line(ui,panel,"Мотивация · %s  /  развитие %.1f%%  /  сила %+.2f"%[rules.mood(ui.career),100.0*rules.training_factor(ui.career),rules.motivation_modifier(ui.career)],K.DIM,14,false,true)
+	var rows: Array=[]
+	for id in ["you"]+members+club.get("reserves",[]):
+		var person: Dictionary=ui.career if id=="you" else A.owner(ui.career,id)
+		var attendance: Dictionary=stats.get("attendance",{}).get(id,{})
+		var label: String="Ты" if id=="you" else str(person.get("name",id))
+		if id!="you": label+=" ("+rules.temperament(person)+")"
+		rows.append("%s %d/%d"%[label,int(attendance.get("present",0)),int(attendance.get("planned",0))])
+	K.line(ui,panel,"Посещаемость   ·   "+"   ·   ".join(rows),K.DIM,13,false,true)
+	var notice:=str(ui.career.get("team_life",{}).get("notice",""))
+	if not notice.is_empty(): K.line(ui,panel,notice,K.GOLD,14,true,true)
+
+func _cycle(i: int) -> void:
+	if not _mutable() or not R.active(ui.career) or not str(club.get("origin_mix","")).is_empty(): return
+	var week:=Schedule.week(club)
+	var keys:=Schedule.LABELS.keys()
+	week[i]=keys[(keys.find(week[i])+1)%keys.size()]
+	club["week_v1"]=week
+	_done("План недели обновлён","SCHEDULE")
+
+func _shift(delta: int) -> void:
+	if not _mutable() or not R.active(ui.career) or not str(club.get("origin_mix","")).is_empty(): return
+	club["preferred_time"]=clampi(Schedule.preferred(club)+delta,960,1260)
+	_done("Предпочтительное время обновлено","SCHEDULE")

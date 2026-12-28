@@ -103,7 +103,14 @@ static func invite(c: Dictionary,id: String) -> String:
 	var d := draft(c)
 	var roster := members(c)
 	if id in roster: return "MEMBER"
-	if roster.size()>=4: return "FULL"
+	if active(c):
+		var a: Dictionary=Data.state(c).amateur
+		if id in a.get("reserves",[]): return "MEMBER"
+		if roster.size()>=4:
+			if not str(a.get("origin_mix","")).is_empty() or a.get("reserves",[]).size()>=2: return "FULL"
+			if not a.has("reserves"): a["reserves"]=[]
+			roster=a.reserves
+	elif roster.size()>=4: return "FULL"
 	var why := reason(c,id)
 	if not why.is_empty(): return why
 	var day := int(c["day"])
@@ -127,7 +134,10 @@ static func remove(c: Dictionary,id: String) -> bool:
 	if not can_recruit(c): return false
 	if active(c) and not str(Data.state(c)["amateur"].get("origin_mix","")).is_empty(): return false
 	var roster := members(c)
-	if not id in roster: return false
+	if not id in roster:
+		if not active(c): return false
+		roster=Data.state(c).amateur.get("reserves",[])
+		if id not in roster: return false
 	roster.erase(id)
 	return true
 
@@ -162,6 +172,8 @@ static func reconcile(c: Dictionary) -> void:
 		for id in d["members"].duplicate():
 			if not membership_reason(c,str(id)).is_empty(): d["members"].erase(id)
 	if not active(c) or not bool(a.get("recruitment_v1",false)): return
+	for id in a.get("reserves",[]).duplicate():
+		if id in a.roster or not membership_reason(c,id).is_empty(): a.reserves.erase(id)
 	for id in a["roster"].duplicate():
 		var why := membership_reason(c,str(id))
 		if why.is_empty(): continue
@@ -169,6 +181,23 @@ static func reconcile(c: Dictionary) -> void:
 		if not a.get("departures") is Array: a["departures"] = []
 		a["departures"].push_front({"id":id,"day":int(c["day"]),"reason":why})
 		if a["departures"].size()>20: a["departures"].pop_back()
+
+	# Keep cup registrations immutable. Only promote an accepted reserve once
+	# the official roster is unlocked and a starter has actually left.
+	if a.roster.size()<4 and not a.get("reserves",[]).is_empty() and can_recruit(c) and a.get("origin_mix","")=="":
+		while a.roster.size()<4 and not a.reserves.is_empty():
+			var promoted: String=a.reserves.pop_front()
+			a.roster.append(promoted)
+			a["promotion_note"]="%s перешёл из запаса в основу. Открыто место в запасе."%Accounts.owner(c,promoted).get("name",promoted)
+
+static func swap_reserve(c: Dictionary,id: String,starter: String) -> bool:
+	if not active(c) or not can_recruit(c): return false
+	var a: Dictionary=Data.state(c).amateur
+	if a.get("origin_mix","")!="" or id not in a.get("reserves",[]) or starter not in a.roster: return false
+	if not membership_reason(c,id).is_empty() or not membership_reason(c,starter).is_empty(): return false
+	a.reserves[a.reserves.find(id)]=starter
+	a.roster[a.roster.find(starter)]=id
+	return true
 
 static func match_reason(c: Dictionary) -> String:
 	if not active(c): return "NO TEAM"

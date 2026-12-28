@@ -42,6 +42,7 @@ func _initialize()->void:
 	var original:=var_to_bytes(e.teams)
 	C.Activity.LifeTime.reserve(own,5,C.TIME-10,30,"IN MATCH")
 	C.Activity.LifeTime.reserve(c.faceit_players[4],5,C.TIME,30,"DEATHMATCH")
+	c.pro_career.amateur["reserves"]=[c.faceit_players[22].id]
 	c.faceit_players[19].elo=1000
 	C.Activity.LifeTime.reserve(c.faceit_players[20],5,C.TIME,30,"TRAINING")
 	assert(C.advance(c,true)==1)
@@ -52,6 +53,12 @@ func _initialize()->void:
 	assert(C.match_note(semi).contains("матч FACEIT") and C.match_note(semi).contains("DM"))
 	assert(var_to_bytes(e.teams)==original and c.pro_career.amateur.roster[0]==own.id)
 	assert(not c.pro_career.amateur.has("role_plan_v1"))
+	var team=preload("res://scripts/team_life.gd")
+	var log:=team.summary(c,team.own_key(c))
+	assert(log.cup_maps==1 and log.attendance[own.id].present==0)
+	assert(log.attendance[c.faceit_players[22].id].present==1)
+	assert(is_equal_approx(c.faceit_players[22].development.pro_game_xp,0.25))
+	assert(log.scout_reputation in [2,6] and C.Plan.current_five(c).is_empty())
 	print("PASS semifinal: distinct eligible substitutes, overlapping AIM signup blocked, registration intact")
 	c=fixture()
 	e=C.current(c)

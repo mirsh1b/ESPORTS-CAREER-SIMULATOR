@@ -25,7 +25,7 @@ static func _rest_icon(kind: String) -> Texture2D:
 static func open(ui: Control) -> void:
 	if not ui._can_start_rest() or is_instance_valid(ui.get_node_or_null("RestOptions")) or not Calendar.reason(ui.career,"REST").is_empty():
 		return
-	# Rest is available at night and may cross midnight, without sleep credit.
+	# Both actions can cross midnight. Only sleep earns sleep credit.
 	var dialog := Window.new()
 	dialog.name = "RestOptions"
 	dialog.title = "Отдых"
@@ -178,7 +178,11 @@ static func open(ui: Control) -> void:
 	var recovery_layout := VBoxContainer.new()
 	recovery_layout.add_theme_constant_override("separation",5)
 	recovery_tile.add_child(recovery_layout)
-	recovery_layout.add_child(ui._label("ПРОГНОЗ ВОССТАНОВЛЕНИЯ",12,accent,true))
+	var sleep_note: Label=ui._label("",13,accent,true)
+	sleep_note.name="NapForecast"
+	sleep_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	recovery_layout.add_child(sleep_note)
+	recovery_layout.add_child(ui._label("ОБЫЧНЫЙ ОТДЫХ",12,TEXT,true))
 	var recovery: Label = ui._label("",14,accent,true)
 	recovery.name="RestEnergyForecast"
 	recovery_layout.add_child(recovery)
@@ -230,6 +234,8 @@ static func open(ui: Control) -> void:
 		recovery.text=("Энергия: %d → %d  (+%d)")%[current,projected,projected-current]
 		energy_bar.value=projected
 		var condition := Form.ensure(ui.career)
+		var nap_result:=Calendar.sleep_projection(ui.career,finish_day,minutes,true,minutes)
+		sleep_note.text="Сон · недосып %.1f → %.1f ч\nЭнергия %d → %d"%[float(condition.sleep_debt),nap_result.hours,current,mini(100,current+roundi(minutes*100.0/480.0))]
 		var after_strain := Form.rest_strain(condition,minutes)
 		var after_fatigue := Form.rest_fatigue(condition,minutes)
 		var predicted_freshness := 100.0-clampf(after_fatigue,0.0,100.0)
@@ -289,6 +295,17 @@ static func open(ui: Control) -> void:
 	confirm.add_theme_stylebox_override("pressed",ui._make_style(Color("#1c555a"),accent,7))
 	for state in ["font_color","font_hover_color","font_pressed_color"]: confirm.add_theme_color_override(state,Color("#edfafa"))
 	actions.add_child(confirm)
+	var nap: Button=ui._button("Поспать",func():
+		if dialog.is_queued_for_deletion(): return
+		exact.apply()
+		dialog.hide()
+		dialog.queue_free()
+		ui._calendar_rest_for(int(slider.value),int(speed_choice.get_meta("selected_speed",0)),true),false)
+	nap.name="NapConfirm"
+	nap.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	nap.custom_minimum_size.y=44
+	nap.tooltip_text="Сон за сегодня суммируется. Норма — 8 ч. Сейчас недосып %.1f ч. Сон восполняет недосып."%float(Form.ensure(ui.career).get("sleep_debt",0.0))
+	actions.add_child(nap)
 	var refresh_confirm := func(value: float):
 		confirm.text=("Отдохнуть · %d мин")%int(value)
 	slider.value_changed.connect(refresh_confirm)

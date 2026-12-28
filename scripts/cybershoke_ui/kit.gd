@@ -112,6 +112,7 @@ static func server_icon(parent: Control,key: String,tint: Color,dimension: int=2
 	return icon
 
 static func server_button_skin(b: Button,primary: bool) -> void:
+	b.begin_bulk_theme_override()
 	var fill := Color("#13dfc1") if primary else ALT
 	var edge := Color("#39ffe2") if primary else EDGE
 	var normal := style(fill,edge,7)
@@ -137,6 +138,7 @@ static func server_button_skin(b: Button,primary: bool) -> void:
 	b.add_theme_constant_override("icon_max_width",20)
 	for state in ["icon_normal_color","icon_hover_color","icon_pressed_color","icon_focus_color"]:
 		b.add_theme_color_override(state,Color("#06211f") if primary else Color("#c4d2e7"))
+	b.end_bulk_theme_override()
 
 static func stack(parent: Control, gap: int = 6) -> VBoxContainer:
 	var v := VBoxContainer.new()
@@ -505,6 +507,7 @@ static func studio_rule(parent: Control) -> void:
 
 static func studio_button(parent: Control, value: String, cb: Callable, key: String, primary: bool = false) -> Button:
 	var button := action(parent,value,cb,key)
+	button.begin_bulk_theme_override()
 	button.custom_minimum_size.y=40
 	button.add_theme_font_size_override("font_size",14)
 	button.add_theme_stylebox_override("normal",style(ALT,EDGE,9))
@@ -515,6 +518,7 @@ static func studio_button(parent: Control, value: String, cb: Callable, key: Str
 	button.add_theme_color_override("font_hover_color",WHITE)
 	button.add_theme_color_override("font_pressed_color",WHITE)
 	button.add_theme_color_override("font_disabled_color",STUDIO_MUTE)
+	button.end_bulk_theme_override()
 	if primary: Studio.primary(button)
 	return button
 

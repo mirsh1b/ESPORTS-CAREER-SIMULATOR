@@ -11,6 +11,9 @@ func _initialize() -> void:
 		var from_list := Art.map_art(map)
 		assert(from_list!=null and from_list.get_size()==Vector2(1920,1080))
 		var before := Art.cache_metrics()
+		if from_list is ImageTexture:
+			assert(not from_list.get_image().has_mipmaps())
+			assert(before.estimated_bytes==1920*1080*4)
 		assert(Art.optional_webp(path,"INFERNO")==from_list)
 		assert(Art.cache_metrics()==before)
 		Art.clear_cache()

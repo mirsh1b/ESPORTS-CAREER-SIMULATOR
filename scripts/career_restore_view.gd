@@ -19,7 +19,30 @@ var face: Font
 var strong: FontVariation
 var display: FontVariation
 
-func mount(menu, rows: Array) -> void:
+# Retain the same font variations from the title screen through restore.
+# A temporary canvas item lets the text server populate glyph caches without
+# attaching another control, viewport or input handler to the visible menu.
+class Typefaces:
+	var face: Font
+	var strong: FontVariation
+	var display: FontVariation
+
+	func _init(base: Font) -> void:
+		face=base
+		strong=FontVariation.new()
+		strong.base_font=face
+		strong.variation_embolden=0.78
+		display=FontVariation.new()
+		display.base_font=face
+		display.variation_embolden=1.18
+		display.variation_transform=Transform2D(Vector2(0.94,0.12),Vector2(0,1),Vector2.ZERO)
+
+	func prepare(font: Font, text: String, px: int) -> void:
+		var item:=RenderingServer.canvas_item_create()
+		font.draw_string(item,Vector2.ZERO,text,HORIZONTAL_ALIGNMENT_LEFT,-1,px)
+		RenderingServer.free_rid(item)
+
+func mount(menu, rows: Array, fonts: Typefaces=null) -> void:
 	name="CareerRestoreView"
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	route=rows
@@ -32,14 +55,10 @@ func mount(menu, rows: Array) -> void:
 	mark.position=Vector2(864,218)
 	overlay.resized.connect(_fit)
 	_fit()
-	face=get_theme_default_font()
-	strong=FontVariation.new()
-	strong.base_font=face
-	strong.variation_embolden=0.78
-	display=FontVariation.new()
-	display.base_font=face
-	display.variation_embolden=1.18
-	display.variation_transform=Transform2D(Vector2(0.94,0.12),Vector2(0,1),Vector2.ZERO)
+	if fonts==null: fonts=Typefaces.new(get_theme_default_font())
+	face=fonts.face
+	strong=fonts.strong
+	display=fonts.display
 	_bind(menu.loading_stage,Vector2(145,611),Vector2(1030,104),39,INK,true)
 	_bind(menu.loading_counts,Vector2(147,720),Vector2(1045,77),24,SOFT)
 	_bind(menu.loading_elapsed,Vector2(147,934),Vector2(458,68),30,INK,true)

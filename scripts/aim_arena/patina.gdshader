@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://scripts/finish_relief.gdshaderinc"
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform int finish = 0;
 varying vec3 world_pos;
@@ -33,21 +34,34 @@ void fragment() {
 		float weather = texture(grain, domain * 0.30).r;
 		float cut = texture(grain, domain * 1.36).r;
 		float porous = texture(grain, domain * 4.93).r;
-		float patina = 0.702 + 0.33 * weather + 0.18 * cut + 0.085 * porous;
+		float patina = 0.576 + 0.47 * weather + 0.24 * cut + 0.123 * porous;
 		float chip = 1.0 - smoothstep(0.14, 0.29, 0.63 * cut + 0.37 * porous);
 		float dust = smoothstep(0.76, 0.87, weather - 0.14 + 0.28 * cut);
 		ALBEDO = mix(base * (patina - chip * 0.27), paint_color(vec3(0.55,0.43,0.30)), dust * 0.5);
+		float height = (cut - 0.5)*0.004 + (porous - 0.5)*0.002 - chip*0.005;
+		if (finish == 3) {
+			height *= 0.18;
+		}
 		float stain = (1.0 - smoothstep(0.0, 0.31 + weather * 0.20, world_pos.y)) * (1.0 - max(0.0,top));
 		float depth = smoothstep(3.2, 15.0, -world_pos.z);
 		float edge = smoothstep(2.4, 5.2, abs(world_pos.x));
 		ALBEDO *= (1.0 - 0.34 * stain - 0.14 * edge);
 		if (world_pos.y < 0.02 && top > 0.95) {
-			float mottling = texture(grain, UV * 0.19).r;
+			vec2 grid = world_pos.xz * vec2(1.05,1.58);
+			vec2 pixel = max(fwidth(grid),vec2(0.002));
+			grid.x += 0.5*mod(floor(grid.y),2.0);
+			vec2 dist = abs(fract(grid)-0.5);
+			vec2 bevel = 1.0-smoothstep(vec2(0.475)-pixel,vec2(0.5)+pixel,dist);
+			float slab = bevel.x*bevel.y;
+			height += 0.009*slab;
+			ALBEDO *= 0.72+0.28*slab;
+			float mottling = weather;
 			float band = smoothstep(0.4, 3.2, world_pos.z);
 			ALBEDO *= (0.714 + 0.175 * mottling - 0.2 * band);
 		}
+		NORMAL = relief_normal(VERTEX,NORMAL,height,1.0-depth);
 		ALBEDO = mix(ALBEDO, paint_color(vec3(0.54,0.61,0.66)), depth * 0.37);
-		ROUGHNESS = finish == 3 ? 0.44 + chip * 0.39 : 0.86;
+		ROUGHNESS = finish == 3 ? 0.37 + chip * 0.39 : 0.91 - cut * 0.22;
 		METALLIC = finish == 3 ? 0.12 : 0.0;
 		SPECULAR = finish == 3 ? 0.39 : 0.17;
 	}

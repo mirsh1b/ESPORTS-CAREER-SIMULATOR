@@ -1,6 +1,8 @@
 extends "res://controllers/state.gd"
 
-var startup_controller := preload("res://controllers/startup.gd").new(self)
+const Startup = preload("res://controllers/startup.gd")
+var startup_controller := Startup.new(self)
+var _account_worker: Thread
 var releases_controller := preload("res://controllers/releases.gd").new(self)
 var widgets_controller := preload("res://controllers/widgets.gd").new(self)
 var home_controller := preload("res://controllers/home.gd").new(self)
@@ -32,20 +34,27 @@ signal dashboard_ready
 func _prepare_home() -> void:
 	launcher_home=HomeScene.instantiate() as LauncherHome
 	launcher_home.staged=true
-	# Do not display unbound buttons or fixture labels during authentication.
-	launcher_home.hide()
+	# A disabled, opaque login screen can cover the first paint of each
+	# section as it is built. Remembered login has no cover, so keep it hidden.
+	var covered:=is_instance_valid(preauth_login_screen) and preauth_login_screen.modulate.a==1.0
+	if covered:
+		launcher_home.process_mode=Node.PROCESS_MODE_DISABLED
+	else:
+		launcher_home.hide()
 	add_child(launcher_home)
+	if covered: move_child(launcher_home,preauth_login_screen.get_index())
 	await launcher_home.constructed
-	launcher_home.show()
+	# Finish the dashboard layout in its own frame before binding the account.
+	await get_tree().process_frame
 
 # Only paint the static home page during a remembered Windows login.
 # Failure discards the entire view, including any queued Play request.
 func _restore_home(boot: Boot, expected: String) -> String:
 	await _prepare_home()
+	launcher_home.show()
 	launcher_home.show_sign_in(expected)
 	var account:=await boot.finish()
 	if account in Auth.ACCOUNTS and account==expected:
-		_early_play=launcher_home.finish_sign_in()
 		return account
 	boot.retire()
 	remove_child(launcher_home)
@@ -139,6 +148,12 @@ func _ready() -> void:
 	_practice_login = account=="demon2" and not OS.has_feature("editor") and not OS.has_environment("NR_LAUNCHER_TEST") and DisplayServer.get_name()!="headless" and "--preview" not in args
 	var remember_failed:=false
 	if is_instance_valid(preauth_timer): preauth_timer.queue_free()
+	# Read and validate potentially large local patch indices in parallel
+	# with the static dashboard. The remembered Play queue stays live until
+	# the real controller can take over, even on a slow disk.
+	U.active_account=account
+	_account_worker=Thread.new()
+	if _account_worker.start(Startup.read_account)!=OK: _account_worker=null
 	if is_instance_valid(login_screen):
 		# Keep the last complete screen visible during the handover. No login
 		# actions or account-specific dashboard events may run in this gap.
@@ -147,21 +162,22 @@ func _ready() -> void:
 		await _prepare_home()
 		remember_failed=login_screen.remember_failed
 		preauth_login_screen=null
-		remove_child(login_screen)
-		login_screen.queue_free()
-	U.active_account=account
+	while _account_worker!=null and _account_worker.is_alive(): await get_tree().process_frame
+	var data: Dictionary=_account_worker.wait_to_finish() if _account_worker!=null else Startup.read_account()
+	_account_worker=null
+	if data.is_empty():
+		OS.alert("Не удалось создать каталог аккаунта.","Ошибка доступа")
+		get_tree().quit(1)
+		return
+	if not is_instance_valid(login_screen): _early_play=launcher_home.finish_sign_in()
 	get_window().title=U.PRODUCT_NAME+" — "+account+" · "+_self_product_version()
-	if account in ["artem666","soul"]:
-		if DirAccess.make_dir_recursive_absolute(U.root())!=OK or DirAccess.make_dir_recursive_absolute(U.account_path(""))!=OK:
-			OS.alert("Не удалось создать каталог аккаунта.","Ошибка доступа")
-			get_tree().quit(1)
-			return
 	if OS.has_environment("NR_LAUNCHER_TEST"): print("LAUNCHER DIAGNOSTICS data=",OS.get_user_data_dir()," root=",U.root()," args=",args)
-	local = U.installed()
-	news_cache = News.snapshot(U.read(U.account_path("release-news.json")))
-	var saved_patch := U.read(U.state_path("pending-update.json"))
-	if U.valid(saved_patch) and saved_patch.has("patch_chunks") and saved_patch.get("commit")!=local.get("commit"): pending_patch=saved_patch
-	settings = U.read(U.account_path("settings.json"))
+	# U.installed() already checked this exact index in read_account().
+	_local=data.installed
+	local_display_ok=not _local.is_empty()
+	news_cache=data.news
+	pending_patch=data.pending
+	settings=data.settings
 	var legacy_mode := settings.erase("compute_mode")
 	auto_update = account in U.STABLE_ACCOUNTS or bool(settings.get("auto_check",true))
 	auto_self = true # Launcher security/compatibility updates are mandatory.
@@ -171,10 +187,15 @@ func _ready() -> void:
 	build()
 	if legacy_mode: _save_settings()
 	refresh()
+	if is_instance_valid(login_screen):
+		launcher_home.show()
+		launcher_home.process_mode=Node.PROCESS_MODE_INHERIT
+		remove_child(login_screen)
+		login_screen.queue_free()
 	dashboard_ready.emit()
 	if remember_failed:
 		status.text="Вход выполнен · не удалось сохранить данные входа"
-	if U.migration_needed():
+	if data.migrate:
 		await migrate_installation()
 	if not _early_play and "--play-installed" not in args and "--preview" not in args:
 		launch_controller.prepare_installed()
@@ -329,6 +350,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _exit_tree() -> void:
+	if _account_worker!=null: _account_worker.wait_to_finish()
 	launch_controller.discard_preparation()
 	if launch_worker!=null and launch_worker.is_started():
 		var pending: Variant=launch_worker.wait_to_finish()
@@ -374,11 +396,10 @@ func poll_career_rank() -> void:
 		var elo:=int(parsed["elo"])
 		if elo<0: continue
 		if int(parsed.get("modified",-1))!=FileAccess.get_modified_time(primary): continue
-		var save_file:=FileAccess.open(primary,FileAccess.READ)
-		if save_file==null: continue
-		var matching_size:=save_file.get_length()==int(parsed.get("bytes",-1))
-		save_file.close()
-		if not matching_size: continue
+		# Query metadata only. Opening a large save just to verify its size can
+		# stall the dashboard while the OS scans or syncs the file.
+		var length:=FileAccess.get_size(primary)
+		if length<0 or length!=int(parsed.get("bytes",-1)): continue
 		if latest.is_empty() or int(parsed.get("saved_ms",0))>int(latest.get("saved_ms",0)):
 			latest=parsed
 	launcher_home.refs.ContinueCareer.visible=has_slot

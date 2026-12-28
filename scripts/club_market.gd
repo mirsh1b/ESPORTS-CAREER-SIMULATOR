@@ -388,6 +388,7 @@ static func replace_retiree(c: Dictionary, id: String, day: int, reason: String 
 			if int(p.get("matches",0))<8: continue
 		# Prefer a natural replacement; retain the emergency fallback if
 		# nobody qualified is available and the club would lose its five.
+		if int(b["tier"])==1 and not Review.report(reports,p).t2_access: continue
 		var score:=Review.grade(reports,p,role,int(b["tier"]),tag)
 		if Review.role_seen(Review.report(reports,p),role): score+=20.0
 		if score > best:

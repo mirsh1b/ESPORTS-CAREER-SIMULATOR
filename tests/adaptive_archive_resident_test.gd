@@ -30,6 +30,44 @@ func page(id: String,pad: String) -> Dictionary:
 func career() -> Dictionary:
 	return {"player_name":"Архив","elo":675.0,"day":3.0,F:{"maps":{},C:{"version":1.0,"index":{"m":"p"},"pages":{"p":page("m","")}}}}
 
+func writer_contract() -> void:
+	var archive:={"maps":{},"identity_by_match":{},"dialogue_by_match":{}}
+	var live:={"player_name":"Архив","elo":675,"day":3,F:archive}
+	for i in Stream.LARGE_ROWS:
+		var id:=str(i+1)
+		var entry: Dictionary=records(id,id.sha256_text())[id]
+		archive.maps[id]=entry.card
+		archive.identity_by_match[id]=entry.identity
+		archive.dialogue_by_match[id]=entry.dialogue
+	Cold.archive_unreferenced(archive,{})
+	var state:=Cold.live_state(live)
+	var old:=Cold.snapshot(live)
+	var pid: String=state.index["1"]
+	var plain: Dictionary=Cold.prepare_for_write(live).career
+	var small: Dictionary=Cold.prepare_for_write(live,Stream.LARGE_ROWS+1).career
+	check(not Cold.has_runtime_pages(plain) and not Cold.has_runtime_pages(small),"portable and below-threshold writers")
+	var prepared:=Cold.prepare_for_write(live,Stream.LARGE_ROWS)
+	var candidate: Dictionary=prepared.career
+	check(Cold.has_runtime_pages(candidate)==Native.resident_allowed(),"new page follows runtime policy")
+	if Native.resident_allowed():
+		var body: Variant=Cold.live_state(candidate).pages[pid].zstd
+		var original: String=Cold.live_state(plain).pages[pid].zstd
+		check(body is Native.ResidentBody and body.size()==Marshalls.base64_to_raw(original).size(),"new page retains only compressed bytes")
+	check(not Cold.has_runtime_pages(live) and old.pages[pid].has("records"),"no compaction before acknowledgement")
+	check(var_to_bytes(Cold.portable_for_fallback(candidate))==var_to_bytes(plain),"exact new page bodies")
+	var path:=ProjectSettings.globalize_path("user://new_archive_%d"%Time.get_ticks_usec())
+	var checkpoint:=Stream.new().write_checkpoint(path,candidate)
+	check(not checkpoint.is_empty() and Codec.verify_digest(path,checkpoint.digest),"published page digest")
+	check(Codec.read_text(path)==JSON.stringify(plain,"",true,true),"portable bytes after write")
+	Cold.apply_compaction(state,prepared.replacements)
+	check(is_same(state.pages[pid],checkpoint.page_sources[pid]) and old.pages[pid].has("records"),"shared committed pages, detached prior snapshot")
+	check(Cold.record_for(archive,"1")==Cold.record_for(plain[F],"1"),"private proof and dialogue preserved")
+	var repeated:=Stream.new().write_checkpoint(path+".next",live,path,checkpoint,{},true)
+	check(repeated.get("unchanged",false) and repeated.get("reused_pages",0)==state.pages.size(),"all committed pages reused")
+	Cold.clear_cache()
+	DirAccess.remove_absolute(path)
+	print("ADAPTIVE PHASE new pages complete checks=",checks," failures=",failures)
+
 func portable_contract() -> void:
 	var stock:=career()
 	var candidate:=stock.duplicate(true)
@@ -156,6 +194,7 @@ func native_contract() -> void:
 
 func _run() -> void:
 	portable_contract()
+	writer_contract()
 	if not OS.get_cmdline_user_args().has("--portable-only"): native_contract()
 	print("ADAPTIVE_ARCHIVE_RESULT checks=",checks," failures=",failures)
 	quit(0 if failures==0 else 1)

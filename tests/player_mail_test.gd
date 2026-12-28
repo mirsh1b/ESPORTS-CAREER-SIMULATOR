@@ -1,6 +1,7 @@
 extends SceneTree
 const Mail = preload("res://scripts/player_mail.gd")
 const Pro = preload("res://scripts/pro_career.gd")
+const Tryouts = preload("res://scripts/club_tryouts.gd")
 const Network = preload("res://scripts/career_network.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const Dialogue = preload("res://scripts/social_dialogue.gd")
@@ -65,6 +66,7 @@ func check_club_referral(source: Dictionary) -> void:
 	Network.state(c)["club_until"].erase(tag)
 	var club: Dictionary=c["club_market"]["clubs"][tag]
 	preload("res://tests/club_scout_fixture.gd").opening(c,club,sponsor_id)
+	social.shared_matches[sponsor_id]={"played":5,"our_rated":5,"our_rating_sum":5.75,"wins":3,"recent":[{"day":c.day}]}
 	# First confirm that a friend cannot bypass the club's budget.
 	club["cash"]=0
 	assert(not Pro.recommended_trial(c,sponsor_id))
@@ -73,6 +75,19 @@ func check_club_referral(source: Dictionary) -> void:
 	c["matches"]=0
 	assert(not Pro.recommended_trial(c,sponsor_id))
 	c["matches"]=50
+	var sponsor_only:={"roster":[{"id":sponsor_id}]}
+	var shared: Dictionary=social.shared_matches[sponsor_id]
+	shared.played=4
+	shared.our_rated=4
+	assert(Tryouts.recommend_human(c,sponsor_only).is_empty())
+	assert(not Pro.recommended_trial(c,sponsor_id))
+	shared.played=5
+	shared.our_rated=5
+	shared.our_rating_sum=5.74
+	assert(Tryouts.recommend_human(c,sponsor_only).is_empty())
+	assert(not Pro.recommended_trial(c,sponsor_id))
+	shared.our_rating_sum=5.75
+	assert(Tryouts.recommend_human(c,sponsor_only).get("recommended_by")==sponsor_id)
 	assert(Pro.recommended_trial(c,sponsor_id),"Qualified player was not referred")
 	assert(not Pro.recommended_trial(c,sponsor_id),"Duplicate trial")
 	var invite: Dictionary=p["invitations"][0]
@@ -85,6 +100,9 @@ func check_club_referral(source: Dictionary) -> void:
 	for i in range(3):
 		Pro.record(fail,true,result)
 	assert(Pro.state(fail)["trial"].is_empty() and Pro.state(fail)["offers"].is_empty(),"Friendship guaranteed a contract despite poor performance")
+	var failed:=Pro.state(fail)
+	assert(not Pro.ScoutDesk.can_review(failed,tag,c.day+29,c.day+1))
+	assert(Pro.ScoutDesk.can_review(failed,tag,c.day+30,c.day+1))
 	result["player_rating"]=1.25
 	result["won"]=true
 	result["our_score"]=13

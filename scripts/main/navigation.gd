@@ -358,6 +358,14 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 	if scene.section_key=="CALENDAR" and scene.planner_running and id!="PLAN":
 		return
 	var next_section: Control = scene.page_sections[id]
+	if scene.section_key=="PERSONAL_STATS" and scene.faceit_workspace:
+		State.Views.StatsUI.FaceitChrome.select_section(scene,id)
+		if next_section.get_child_count()==0:
+			State.Views.StatsUI.build_faceit_section(scene,id,next_section)
+			# The initial section goes through the full page pass below _show_page.
+			if reset_scroll:
+				State.InterfaceUI.stabilize_layout(next_section)
+				State.FaceitPalette.faceit_controls(next_section)
 	if scene.section_key=="CALENDAR" and id=="WEEK":
 		if not scene.match_busy and not scene.activity_busy and not scene.planner_running and (bool(scene.get_meta("calendar_month_dirty",false)) or int(scene.get_meta("calendar_month_rendered_day",-1))!=int(scene.career["day"])):
 			State.MonthView.build(scene, next_section)
@@ -412,6 +420,8 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 		button.set_pressed_no_signal(key==id)
 		if scene.section_key=="MATCH":
 			State.Views.MatchBoard.style_tab(button,key==id)
+		elif scene.faceit_workspace and scene.section_key=="PERSONAL_STATS":
+			continue # The statistics header owns its selected and idle styles.
 		elif scene.faceit_workspace:
 			State.FaceitPortal.decorate_button(scene,button,key==id)
 		elif scene.section_key=="CALENDAR":

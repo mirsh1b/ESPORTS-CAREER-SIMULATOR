@@ -9,6 +9,8 @@ var browser_frame:ImageTexture
 var work:CanvasLayer
 var room_panel:SubViewportContainer
 var room_view:SubViewport
+const RenderBudget := preload("res://apartment_preview/art/render_budget.gd")
+var render_budget:RenderBudget
 var apartment:Node3D
 var actor:CharacterBody3D
 var state:="boot"
@@ -104,7 +106,7 @@ func _sync_time() -> void:
 		if side_clock:side_clock.text="%02d:%02d"%[minute/60,minute%60]
 	clock.show()
 	var street:=apartment.get_node_or_null("Lighting/Street")
-	if street:street.call("set_preview_phase",&"evening" if minute<360 or minute>=1140 else &"day")
+	if street:street.call("set_clock_minute",minute)
 
 func _show_career() -> void:
 	_actor_input_owned(false)
@@ -197,7 +199,7 @@ func _room_setup() -> void:
 	room_view.size=Vector2i(1280,720)
 	room_view.own_world_3d=true
 	room_view.msaa_3d=Viewport.MSAA_2X
-	room_view.use_occlusion_culling=bool(ProjectSettings.get_setting("rendering/occlusion_culling/use_occlusion_culling",true))
+	room_view.use_occlusion_culling=true
 	room_view.positional_shadow_atlas_size=int(ProjectSettings.get_setting("rendering/lights_and_shadows/positional_shadow/atlas_size",4096))
 	room_view.positional_shadow_atlas_16_bits=bool(ProjectSettings.get_setting("rendering/lights_and_shadows/positional_shadow/atlas_16_bits",false))
 	for i in 4:
@@ -206,6 +208,12 @@ func _room_setup() -> void:
 	room_view.audio_listener_enable_3d=true
 	room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	room_panel.add_child(room_view)
+	if RenderingServer.get_current_rendering_method()=="forward_plus" and DisplayServer.get_name()!="headless":
+		render_budget=RenderBudget.new()
+		RenderingServer.viewport_set_measure_render_time(room_view.get_viewport_rid(),true)
+		room_view.size_changed.connect(render_budget.apply.bind(room_view))
+	else:
+		set_process(false)
 	resized.connect(_fit_room_pixels)
 	get_viewport().size_changed.connect(_fit_room_pixels)
 	_fit_room_pixels()
@@ -238,6 +246,7 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> vo
 		var feet:Vector3=rules.front_approach
 		spawn.call("set_tier_spawn",feet,feet+Vector3(0.,1.40,-1.30))
 	room_view.add_child(apartment)
+	if render_budget: render_budget.apply(room_view)
 	actor=apartment.get_node("Player")
 	# Group order is not the authoring order of a packed scene. Register
 	# every live fitting once after the complete room has entered the tree.
@@ -347,10 +356,15 @@ func _swap_room(next_room:Node3D,id:StringName) -> void:
 	_mark("room")
 	_sync_time()
 
+func _process(_delta:float) -> void:
+	if state!="room" or room_view.render_target_update_mode==SubViewport.UPDATE_DISABLED:return
+	if render_budget.sample(RenderingServer.viewport_get_measured_render_time_gpu(room_view.get_viewport_rid())):
+		render_budget.apply(room_view)
+
 func _fit_room_pixels() -> void:
 	# FTL's native UI keeps its 2133×1200 logical design space. The 3D
 	# SubViewport instead allocates one sample footprint per *presented*
-	# window pixel (with its own 4× MSAA). This avoids silent 2.78× shading
+	# window pixel before adaptive 3D scaling. This avoids silent 2.78× shading
 	# at 720p and upscaling blocks at 1440p. Mouse events still traverse
 	# a normal SubViewportContainer and its inverse canvas transform.
 	if not is_instance_valid(room_panel):return

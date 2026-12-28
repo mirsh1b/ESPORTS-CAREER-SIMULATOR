@@ -1,8 +1,7 @@
 extends RefCounted
 
-# A separate scene-adaptation skill, never part of general OVR. All experience
-# is earned from completed professional maps, except the one-time reference
-# experience of the established real-player roster and legacy official records.
+# Adaptation is separate from OVR and official appearance counters.
+# Keep the existing XP scale, including legacy and reference experience.
 const Nicknames = preload("res://scripts/npc_nicknames.gd")
 const KEY := "pro_game_xp"
 # A player with no completed professional maps starts at exactly zero.
@@ -12,6 +11,9 @@ const CAP := 99.0
 const TARGETS := {"T3":55.0,"T2":70.0,"T1":85.0}
 # Calibrated against equal-OVR and exceptional rookie lobbies.
 const PRESSURE := {"T3":0.23,"T2":0.28,"T1":0.32}
+const ROOKIE_LEVEL := 30.0
+const PRACTICE_CAP := 40.0
+const PRACTICE_WEIGHT := {"TRIAL":0.65,"SCRIM":0.40}
 const EXPERIENCE := {"T3":0.85,"T2":1.0,"T1":1.15}
 
 static func _number(value: Variant) -> float:
@@ -91,12 +93,22 @@ static func multiplier(value: float, tier: String, trial: bool = false) -> float
 	var gap := clampf((target-clampf(combat_level,LEGACY_BASE,CAP))/target,0.0,1.0)
 	return 1.0-float(PRESSURE[tier])*gap*(0.55 if trial else 1.0)
 
-static func record(data: Dictionary, tier: String, rounds: int) -> void:
+static func record(data: Dictionary, tier: String, rounds: int, source: String="OFFICIAL") -> void:
 	if not EXPERIENCE.has(tier) or rounds<=0: return
-	# Learning from losing maps is intentional; a longer map provides more
-	# exposure, but overtime cannot be farmed for unlimited XP.
-	var exposure := clampf(float(rounds)/24.0,0.55,1.25)
-	data[KEY]=minf(1200.0,_number(data.get(KEY,0))+float(EXPERIENCE[tier])*exposure)
+	var xp:=_number(data.get(KEY,0))
+	var current:=level(data)
+	# Defeats still teach. The existing exposure bound limits overtime gains.
+	var exposure:=clampf(float(rounds)/24.0,0.55,1.25)
+	var bonus:=0.5*maxf(0.0,1.0-current/ROOKIE_LEVEL)
+	var gain:=float(EXPERIENCE[tier])*exposure*(1.0+bonus)
+	var limit:=1200.0
+	if source!="OFFICIAL":
+		if not PRACTICE_WEIGHT.has(source) or current>=PRACTICE_CAP: return
+		# Only the player under evaluation receives trial credit. A trial
+		# embedded in a scrim is one map and must never pay twice.
+		gain*=float(PRACTICE_WEIGHT[source])*lerpf(1.0,0.25,current/PRACTICE_CAP)
+		limit=_xp_for_level(PRACTICE_CAP)
+	data[KEY]=minf(limit,xp+gain)
 
 static func label(value: float, ru: bool) -> String:
 	if value<=0.05: return "Без официальных про-карт" if ru else "No official pro maps"

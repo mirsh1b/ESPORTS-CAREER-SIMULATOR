@@ -1,5 +1,7 @@
 extends "res://scripts/main/state.gd"
 
+const OverviewView = preload("res://scripts/career_home_view.gd")
+
 var startup_controller := preload("res://scripts/main/startup.gd").new(self)
 var navigation_controller := preload("res://scripts/main/navigation.gd").new(self)
 var overview_controller := preload("res://scripts/main/overview.gd").new(self)
@@ -343,6 +345,11 @@ func _can_refresh_page() -> bool:
 
 func _cyber_reflow() -> void:
 	navigation_controller._cyber_reflow()
+
+func startup_layout_pending() -> bool:
+	if not is_instance_valid(page_container): return false
+	var home:=page_container.get_node_or_null("BrowserStartPage") as OverviewView
+	return is_instance_valid(home) and home.is_visible_in_tree() and home.first_paint_pending
 
 func _build_overview() -> void:
 	overview_controller._build_overview()

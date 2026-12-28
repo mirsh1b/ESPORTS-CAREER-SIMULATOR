@@ -180,6 +180,7 @@ static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool
 	_age_schema(data, profile, identity)
 	_apply_reference_birth(data,profile,identity)
 	ElitePotential.apply(data,id,keys,true,profile.has("debut_day") and not profile.has("generation_v2"))
+	calibrate_pro_specialty(profile,data,true)
 	_apply_scream_prime(profile,data,identity)
 	_record_peak(data)
 	_migrate_signature_progress(profile,data,identity)

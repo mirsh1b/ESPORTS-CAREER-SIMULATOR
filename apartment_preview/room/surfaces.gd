@@ -8,7 +8,7 @@ const PATH := "res://apartment_preview/room/surface/"
 # This is only for a fresh source checkout. PCK files retain Godot's own
 # imported-resource path. Jobs own their Image; textures and materials are
 # still created, cached and used only on the main thread.
-const EARLY := ["print","kerman","factory","board","hardware","poster","worktop","books"]
+const EARLY := ["print","poster","books"]
 
 class Sheet:
 	var path: String
@@ -74,12 +74,19 @@ func _image(id: String) -> Texture2D:
 	if _textures.has(id):
 		return _textures[id]
 	var path := PATH + id + ".webp"
+	if id=="starter_maple":path="res://apartment_preview/tiers/middle/finish/oak_plank.webp"
+	if id=="starter_photo":path="res://assets/pc_store/rig-1.webp"
 	if id=="keytops_dark":path="res://apartment_preview/tiers/middle/finish/keytops_dark.webp"
 	var texture: Texture2D
 	# A fresh unpack has no .ctex cache yet. Reading its source bytes also gives
 	# deterministic mipmaps before the editor first detects these as 3D assets.
 	# Exported builds use the engine's imported resource in the PCK.
-	if OS.has_feature("editor") and FileAccess.file_exists(path):
+	var packed := id.ends_with("_detail") or id.ends_with("_satin") or id in [
+		"weave","cotton","drape","plaid","linen","kerman","chair_twill","abs","case_powder",
+		"board","hardware","walnut","zinc","worktop","factory"]
+	if packed and ResourceLoader.exists(path):
+		texture = load(path) as Texture2D
+	if texture == null and OS.has_feature("editor") and FileAccess.file_exists(path):
 		var sheet := _early.get(id) as Sheet
 		if sheet==null:
 			sheet = Sheet.new(path)
@@ -209,6 +216,12 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.rim_tint=.52
 			n="abs_detail"
 			m.normal_scale=.35
+		"starter_maple":
+			m.albedo_texture=_image(id)
+			m.roughness=.57
+			m.metallic_specular=.26
+			n="walnut_detail"
+			m.normal_scale=.18
 		"starter_felt":
 			m.albedo_texture=_image("chair_twill")
 			m.roughness=.91
@@ -306,7 +319,10 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.roughness = .959
 			m.metallic_specular = .135
 			n = "weave"
-			m.normal_scale = 0.57 if id == "kerman" else 0.39
+			m.normal_scale = 0.64 if id == "kerman" else 0.54
+			m.rim_enabled = true
+			m.rim = .21
+			m.rim_tint = .85
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		"gauze":
 			m.albedo_texture = _image(id)
@@ -340,7 +356,11 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"tournament_sunset","starter_courtyard":
+		"starter_print":
+			m.albedo_texture=_image("starter_photo")
+			m.roughness=.82
+			m.texture_repeat=false
+		"tournament_sunset","starter_photo":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)
 			m.texture_repeat=false

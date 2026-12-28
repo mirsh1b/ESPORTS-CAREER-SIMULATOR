@@ -3,25 +3,6 @@ extends "../art/graphics.gd"
 func _init() -> void:
 	profile=&"high"
 
-func set_sky_phase(evening:bool) -> void:
-	var env:=world.environment
-	var sky:=env.sky.sky_material as ProceduralSkyMaterial
-	sky.sky_top_color=Color("050c22" if evening else "6482a5")
-	sky.sky_horizon_color=Color("22365c" if evening else "e3cfc5")
-	sky.ground_horizon_color=Color("192944" if evening else "b5beca")
-	env.fog_light_color=Color("1c3251" if evening else "9aa9bd")
-	env.ambient_light_color=Color("7386ac" if evening else "a7b3c5")
-	$DiffuseWinterSun.light_energy=.075 if evening else .45
-	for zone in daylight:
-		var w:Dictionary=specification.windows[zone]
-		daylight[zone].strength=(.092 if evening else .79)*(w.to-w.from)/1.49
-		daylight[zone].return_power=.042 if evening else .309
-		_transmission(zone)
-
-func _windows() -> void:
-	super._windows()
-	set_sky_phase(city.get("phase")==&"evening" if city.has_method("set_preview_phase") else true)
-
 func _feed(x:float,zone:String) -> void:
 	super._feed(x,zone)
 	if zone=="room":

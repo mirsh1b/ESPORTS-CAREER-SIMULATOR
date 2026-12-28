@@ -25,6 +25,7 @@ var main_confirmed_commit := ""
 var _confirmed: Dictionary = {}
 var _decoded: Dictionary = {}
 var _decoded_body := PackedByteArray()
+var _decoder: Thread
 var live_enabled := false
 
 func start_live() -> void:
@@ -73,6 +74,9 @@ func _poll_main(force: bool) -> void:
 	main_polling=true
 	main_last_poll_ms=now
 	var candidate: Dictionary=await _resolve_main(force)
+	# Only identical bytes (or the API's matching exact release) reuse this
+	# private object. A failed poll must clear availability even on a hit.
+	var unchanged:=not main_manifest.is_empty() and is_same(candidate,_confirmed)
 	if not candidate.is_empty():
 		var n:=int(candidate.get("stable_number",0))
 		var commit:=str(candidate["commit"])
@@ -90,22 +94,36 @@ func _poll_main(force: bool) -> void:
 	else:
 		main_failures=0
 		main_next_poll_ms=0
-	if main_manifest!=candidate:
+	if not unchanged and main_manifest!=candidate:
 		main_manifest=candidate.duplicate(true)
 		main_changed.emit(display_snapshot())
 	main_polling=false
 	main_checked.emit()
+
+static func _decode(body: PackedByteArray) -> Dictionary:
+	var parsed: Variant=JSON.parse_string(body.get_string_from_utf8())
+	return parsed if U.valid(parsed) else {}
 
 func _manifest(body: PackedByteArray) -> Dictionary:
 	# Reuse parsing and index validation only for an identical fresh response.
 	# A missing, failed, or changed response never falls back to stale bytes.
 	if body.is_empty(): return {}
 	if body==_decoded_body: return _decoded
-	var parsed: Variant=JSON.parse_string(body.get_string_from_utf8())
-	if not U.valid(parsed): return {}
+	# The live poll is single-flight, including when both the login form
+	# and the dashboard request the same release. Parse and check the full
+	# index without blocking input while typing a password.
+	_decoder=Thread.new()
+	if _decoder.start(_decode.bind(body))!=OK: _decoder=null
+	while _decoder!=null and _decoder.is_alive(): await get_tree().process_frame
+	var parsed: Dictionary=_decoder.wait_to_finish() if _decoder!=null else _decode(body)
+	_decoder=null
+	if parsed.is_empty(): return {}
 	_decoded_body=body.duplicate()
 	_decoded=parsed
 	return _decoded
+
+func _exit_tree() -> void:
+	if _decoder!=null: _decoder.wait_to_finish()
 
 func _resolve_main(force: bool) -> Dictionary:
 	var now:=Time.get_ticks_msec()
@@ -122,7 +140,7 @@ func _resolve_main(force: bool) -> Dictionary:
 		if tag.begins_with("nr-game-") and U.hex(sha,40) and latest.get("draft",true)==false and latest.get("prerelease",true)==false:
 			main_api_retry_ms=0
 			if _confirmed.get("commit")==sha: return _confirmed
-			var exact:=_manifest(await _request_body(U.BASE+"download/"+tag+"/manifest.json?"+nonce,1048576))
+			var exact:=await _manifest(await _request_body(U.BASE+"download/"+tag+"/manifest.json?"+nonce,1048576))
 			if exact.get("commit")==sha: return exact
 			# The API has named a newer release; do not silently substitute
 			# an older CDN redirect for this exact release.
@@ -130,7 +148,7 @@ func _resolve_main(force: bool) -> Dictionary:
 		main_api_retry_ms=Time.get_ticks_msec()+API_FAILURE_MS
 	# Cache-bust the mutable redirect, not the game payload. The immutable
 	# manifest still undergoes the same validation before use.
-	return _manifest(await _request_body(U.BASE+"latest/download/manifest.json?"+nonce,1048576))
+	return await _manifest(await _request_body(U.BASE+"latest/download/manifest.json?"+nonce,1048576))
 
 # Read-only channel metadata. This service owns its HTTP requests and never
 # touches the game's updater, authentication or active account.

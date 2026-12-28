@@ -219,7 +219,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 	# Compress sealed cold pages here, not during gameplay or snapshot copying.
 	# The prepared career owns only replacement branches; the live input stays unchanged.
 	_report_write("Упаковываем архивы и записываем изменения.")
-	var prepared := ColdArchive.prepare_for_write(career)
+	var prepared := ColdArchive.prepare_for_write(career,StreamCheckpoint.LARGE_ROWS)
 	var disk_career: Dictionary=DerivedData.checkpoint(prepared.get("career",career))
 	# Dot assignment can introduce StringName root keys. JSON already
 	# writes them as strings. Convert only on the private disk projection.

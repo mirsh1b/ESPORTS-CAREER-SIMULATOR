@@ -5,7 +5,9 @@ var tier:StringName
 var mono:=false
 
 func populate() -> void:
-	mono=preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk")==2
+	var desk:int=preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk",0)
+	if desk==1 and tier!=&"middle":return
+	mono=desk in [1,2]
 	match tier:
 		&"starter": _postcards()
 		&"middle": _arch()

@@ -73,8 +73,14 @@ func _initialize() -> void:
 		preferred[p["id"]] = Roles.preferred_ct("MIRAGE", str(plan["roles"][p["id"]]))
 	var signatures := {}
 	var effects := {}
+	# Each seat takes three bits. Skip the human seat so all four NPCs
+	# vary independently, regardless of the controller's lineup position.
+	var actor_slot := team.find_custom(func(member): return member["id"]=="you")
+	assert(actor_slot>=0)
+	var mask := (1 << (3*actor_slot))-1
 	for seed_value in range(4096):
-		var outcome := Negotiation.evaluate(team, plan["roles"], plan["ct"], preferred, {"seed": seed_value, "style": "BALANCED"})
+		var npc_seed := (seed_value & mask) | ((seed_value & ~mask) << 3)
+		var outcome := Negotiation.evaluate(team, plan["roles"], plan["ct"], preferred, {"seed": npc_seed, "style": "BALANCED"})
 		signatures[outcome["signature"]] = true
 		var vector := PackedStringArray()
 		for p in team:

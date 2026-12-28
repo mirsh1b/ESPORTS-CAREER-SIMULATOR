@@ -25,7 +25,7 @@ static func read_match(c: Dictionary, observer: String, event: String, as_of_day
 # Internal settlement-only snapshot. Authenticate and decode the ten rows
 # once, before projecting separate observer views. Never persist this value
 # or expose its operator lookup to the UI.
-static func _prepare_match(c: Dictionary,event: String,as_of_day: int) -> Dictionary:
+static func _prepare_match(c: Dictionary,event: String,as_of_day: int,score_targets: Dictionary={}) -> Dictionary:
 	if not event.is_valid_int() or int(event)<1 or str(int(event))!=event: return {}
 	var archive:=_dict(c.get("profile_match_archive"))
 	var card:=_dict(_dict(archive.get("maps")).get(event))
@@ -44,6 +44,11 @@ static func _prepare_match(c: Dictionary,event: String,as_of_day: int) -> Dictio
 	var accounts: Dictionary={}
 	var sides: Array[int]=[0,0]
 	var board_uids: Array[String]=[]
+	# Prior-match comparisons only read the current board's accounts.
+	# Authenticate the entire previous board, including unrelated opponents,
+	# but keep just their side for operator lookup and duplicate detection.
+	var scores_only:=not score_targets.is_empty()
+	var fields:=["rating","kills","headshots"] if scores_only else ["rating","kills","deaths","assists","damage","headshots"]
 	for raw in board:
 		if not raw is Dictionary: return {}
 		var id: Variant=raw.get("id")
@@ -59,21 +64,24 @@ static func _prepare_match(c: Dictionary,event: String,as_of_day: int) -> Dictio
 		if not _key(uid) or not _key(operator) or accounts.has(uid) or operators.has(operator): return {}
 		if not _key(stamp.get("nick")) or stamp["nick"]!=name: return {}
 		operators[operator]=uid
+		if scores_only and not score_targets.has(uid):
+			accounts[uid]={"team":int(team)}
+			continue
 		var role: Variant=raw.get("role","")
 		var visible: Dictionary={"name":name,"role":role if _key(role) else "","team":int(team)}
-		for key in ["rating","kills","deaths","assists","damage","headshots"]:
+		for key in fields:
 			var value: Variant=raw.get(key)
 			if (value is int or value is float) and is_finite(float(value)) and float(value)>=0.0: visible[key]=float(value)
 		var version:=Rating.recorded_version(raw)
 		if visible.has("rating") and version>0: visible["rating_model_version"]=version
 		else: visible.erase("rating")
 		accounts[uid]=visible
-		board_uids.append(uid)
+		if not scores_only: board_uids.append(uid)
 	if sides!=[5,5]: return {}
 	# Only teammates heard a team incident. No silence-based inference,
 	# no enemy replies, hidden effects, or private operator information.
 	var replies: Variant=archived.get("dialogue",[]) if not archived.is_empty() else _dict(archive.get("dialogue_by_match")).get(event,[])
-	if replies is Array:
+	if not scores_only and replies is Array:
 		for reply in replies:
 			if not reply is Array or reply.size()!=4: continue
 			if not _index(reply[0]) or not _index(reply[1]) or reply[0]==reply[1] or not _day(reply[2]): continue
@@ -113,8 +121,8 @@ static func _settlement_view(c: Dictionary,observer: String,event: String,as_of_
 # Private diary inference only needs scoreboard fields for actual teammates
 # who played with this observer again. Do not copy all ten accounts and
 # their dialogue into a temporary public view for every past encounter.
-static func _sample_teammates(c: Dictionary,observer: String,event: String,as_of_day: int,cache: Dictionary,targets: Dictionary) -> void:
-	if not cache.has(event): cache[event]=_prepare_match(c,event,as_of_day)
+static func _sample_teammates(c: Dictionary,observer: String,event: String,as_of_day: int,cache: Dictionary,targets: Dictionary,score_targets: Dictionary={}) -> void:
+	if not cache.has(event): cache[event]=_prepare_match(c,event,as_of_day,score_targets)
 	var prepared: Dictionary=cache[event]
 	if prepared.is_empty() or not _key(observer): return
 	var own: String=prepared["operators"].get(observer,"")

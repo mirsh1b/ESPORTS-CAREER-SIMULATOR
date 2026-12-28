@@ -99,7 +99,7 @@ static func remember_settled(c: Dictionary,event: String) -> bool:
 			# The projection is private to this observer and is reused for
 			# both their familiar teammate and communication observations.
 			var view:=_team_view(prepared,str(observer))
-			_compare_encounters(c,str(observer),event,prior_refs,int(day),archive,local,view,decoded,compact_rows)
+			_compare_encounters(c,str(observer),event,prior_refs,int(day),archive,local,view,decoded,compact_rows,prepared["accounts"])
 			if has_dialogue:
 				_remember_replies(c,local,str(observer),event,int(day),view)
 		local[BRANCH]=next
@@ -126,7 +126,7 @@ static func _sample_dates(days: Dictionary,first: int,past_end: int) -> Array:
 # Compare actual teammates against at least three earlier observations of
 # the same stable account. No operator comparison or hidden skill input.
 # A normal change of form or role can create the same weak clues.
-static func _compare_encounters(c: Dictionary,observer: String,event: String,old: Array,day: int,archive: Dictionary,local: Dictionary,current: Dictionary,decoded: Dictionary,compact_rows: Dictionary={}) -> void:
+static func _compare_encounters(c: Dictionary,observer: String,event: String,old: Array,day: int,archive: Dictionary,local: Dictionary,current: Dictionary,decoded: Dictionary,compact_rows: Dictionary={},score_targets: Dictionary={}) -> void:
 	if current.is_empty(): return
 	var targets: Dictionary={}
 	for uid in current["accounts"]:
@@ -180,7 +180,7 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 					break
 			if not overlap: continue
 		# Preserve reference order: the last shared match on a day wins.
-		Encounters._sample_teammates(c,observer,prior,day,decoded,targets)
+		Encounters._sample_teammates(c,observer,prior,day,decoded,targets,score_targets)
 	for uid in targets:
 		var retained: Dictionary=histories[uid] if histories.has(uid) else {"days":{},"events":{},"last_day":0}
 		if _newer_sample(retained,day): continue
@@ -207,7 +207,14 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 		retained_days[str(day)]=compact
 		retained_events[event]=compact
 		retained["last_day"]=maxi(int(retained.get("last_day",0)),day)
-		ledger[uid]=retained
+		# Imported dictionaries can mix numeric types and custom fields.
+		# Only compact diaries we created, always replacing the entire page
+		# so a pending save can keep reading the preceding version.
+		var own_book:=not ledger.has(uid) or ledger[uid] is DiaryPages.LiveDiary
+		if own_book and not ledger.is_typed() and uid is String and uid.begins_with(DiaryPages.PREFIX):
+			ledger[uid]=DiaryPages.compact_live(retained)
+		else:
+			ledger[uid]=retained
 		if samples.size()<3: continue
 		var ratings: Array=[]
 		var hs_rates: Array=[]

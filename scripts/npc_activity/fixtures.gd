@@ -171,12 +171,13 @@ static func pending_club_fixture(c: Dictionary,p: Dictionary,day: int) -> Dictio
 	return {}
 
 static func pending_amateur_maps(c: Dictionary,p: Dictionary,day: int) -> int:
-	var life: Dictionary=p.get("career_life",{})
+	var life: Dictionary=p.get("career_life",_EMPTY_READ)
 	if not str(life.get("club","")).is_empty(): return 0
-	var event: Dictionary=c.get("pro_career",{}).get("amateur_circuit",{}).get("event",{})
+	var event: Dictionary=c.get("pro_career",_EMPTY_READ).get("amateur_circuit",_EMPTY_READ).get("event",_EMPTY_READ)
+	if int(event.get("day",-2147483648))!=day: return 0
 	var id:=str(p.get("id",""))
-	var reserved: Dictionary=event.get("reserved",{})
-	if int(event.get("day",-2147483648))==day and reserved.has(id) and str(life.get("mix",""))==str(reserved[id]):
+	var reserved: Dictionary=event.get("reserved",_EMPTY_READ)
+	if reserved.has(id) and str(life.get("mix",""))==str(reserved[id]):
 		return 3 if int(event.get("round",0))==1 and int(event.get("final_bo",1))==3 else 1
 	return 0
 

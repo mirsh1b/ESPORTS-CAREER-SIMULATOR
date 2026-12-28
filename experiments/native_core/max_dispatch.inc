@@ -346,6 +346,7 @@ bool dm_route(void* rows,int n,void* args,Result& out){
         auto p=dict(array_at(rows,slot));
         auto& code=out[kept++];
         code=out[i];
+        if(division.staff.get(p))continue;
         // Both the priority pass and the ordinary second chance of camp
         // members must reach script. For everyone else a negative daily
         // draw needs no calendar scan. A win never proves availability.
@@ -424,7 +425,7 @@ bool duels(void* rows,int n,void* args,Result& out){
         out.push_back(-1);
         auto p=dict(array_at(rows,i));
         auto key=const_cast<void*>(a.id.get(p));
-        if(!text(key,a.name)||has(busy,key)||has(waiting,key)||a.human.get(p)||a.pro.get(p))continue;
+        if(!text(key,a.name)||has(busy,key)||has(waiting,key)||a.human.get(p)||a.pro.get(p)||faceit::ClubTier::staff.get(p))continue;
         auto h=faceit::hash_id(a.name),prefix=day_prefix(h,int(day));
         auto arrival=start+mix(due.apply(prefix))%60;
         auto expiry=arrival+5+mix(patience.apply(prefix))%8;

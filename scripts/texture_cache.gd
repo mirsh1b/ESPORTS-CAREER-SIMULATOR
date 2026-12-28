@@ -1,5 +1,6 @@
 extends RefCounted
-## A bounded LRU for immutable UI textures. The byte estimate includes a mip chain.
+## A bounded LRU for immutable UI textures. Assume a mip chain unless
+## the producer knows it created a single-level image.
 const MAX_ENTRIES := 160
 const MAX_BYTES := 64 * 1024 * 1024
 # Dictionary iteration follows insertion order. Remove/reinsert on a touch:
@@ -17,10 +18,11 @@ func _init(entry_limit: int=MAX_ENTRIES, byte_limit: int=MAX_BYTES) -> void:
 	_entry_limit=maxi(1,entry_limit)
 	_byte_limit=maxi(1,byte_limit)
 
-static func estimate(texture: Texture2D) -> int:
+static func estimate(texture: Texture2D, mipmaps: bool=true) -> int:
 	if texture == null:
 		return 0
-	return ceili(float(texture.get_width()) * float(texture.get_height()) * 4.0 * 4.0 / 3.0)
+	var base := texture.get_width() * texture.get_height() * 4
+	return ceili(base * 4.0 / 3.0) if mipmaps else base
 
 func lookup(key: String) -> Texture2D:
 	if not _entries.has(key):
@@ -50,10 +52,10 @@ func _remove(key: String) -> void:
 	else:
 		resident["keys"] = remaining
 
-func store(key: String, texture: Texture2D) -> Texture2D:
+func store(key: String, texture: Texture2D, mipmaps: bool=true) -> Texture2D:
 	if texture == null:
 		return null
-	var weight := estimate(texture)
+	var weight := estimate(texture,mipmaps)
 	var id := texture.get_instance_id()
 	_remove(key)
 	# Do not retain oversized resources solely because they were viewed once.

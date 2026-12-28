@@ -111,15 +111,18 @@ static func session_spans(c: Dictionary,id: String,day: int) -> Array:
 	return spans
 
 static func reserved(c: Dictionary,id: String,day: int,minute: int,background: bool=false) -> bool:
-	if Slots.reserved(c,id,day,minute,background): return true
-	var p: Dictionary=c.get("team_life",{}).get("plan",{})
+	var life: Dictionary=c.get("team_life",Slots.EMPTY)
+	if life.has("scrim_slots") and Slots.reserved(c,id,day,minute,background): return true
+	var p: Dictionary=life.get("plan",Slots.EMPTY)
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return false
 	if not p.has("by_person"):
 		for span in session_spans(c,id,day):
 			if background or (minute>=span.x and minute<span.y): return true
 		return false
-	var sessions: Array=p.get("sessions",[])
-	for index in p["by_person"].get(id,[]):
+	var indexes: Variant=p["by_person"].get(id,Slots.NONE)
+	if indexes.is_empty(): return false
+	var sessions: Array=p.get("sessions",Slots.NONE)
+	for index in indexes:
 		if int(index)<0 or int(index)>=sessions.size(): continue
 		var session: Dictionary=sessions[int(index)]
 		if bool(session.get("done",false)): continue
@@ -650,6 +653,10 @@ static func _settle_scrim(c: Dictionary,teams: Array,result: Dictionary,round_co
 		var person: Dictionary=c if id=="you" else A.owner(c,id)
 		if person.is_empty(): continue
 		var won: bool=bool(result["won"])==(int(row["team"])==0)
+		if professional:
+			var team: Dictionary=teams[int(row["team"])]
+			var source:="TRIAL" if team.get("trial_id")==id else "SCRIM"
+			Attr.ProGame.record(Attr.ensure(person,"you" if id=="you" else ""),str(team["tier"]),round_count,source)
 		Attr.practice(person,map_name,str(row["role"]),float(row["rating"]),id!="you","TEAM",round_count,day)
 		Roles.experience(Roles.player_data(c) if id=="you" else person,str(row["role"]),0.35)
 		Form.update(person,"MATCH",day,float(row["rating"]),won,round_count,id!="you")

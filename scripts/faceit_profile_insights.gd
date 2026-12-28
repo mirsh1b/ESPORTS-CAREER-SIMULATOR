@@ -7,7 +7,7 @@ const Finish = preload("res://scripts/faceit_profile_finish.gd")
 const MatchDate = preload("res://scripts/match_datetime.gd")
 const INK := Color("#f1f1f1")
 const MUTED := Color("#b3b3b3")
-const CYAN := Color("#8bc9ec")
+const CYAN := Color("#ed9a65")
 const GREEN := Color("#78dc9c")
 const RED := Color("#f18b91")
 var samples: Array = []
@@ -148,6 +148,12 @@ func _hover(index: int) -> void:
 	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if index>=0 and open_match.is_valid() else Control.CURSOR_ARROW
 	_notify_highlight()
 
+func select_match(index: int) -> void:
+	if index<0 or index>=samples.size() or not samples[index] is Dictionary: return
+	keyboard_index=index
+	_notify_highlight()
+	queue_redraw()
+
 func _activate(index: int) -> void:
 	if not open_match.is_valid() or index<0 or index>=samples.size() or not samples[index] is Dictionary: return
 	keyboard_index=index
@@ -163,7 +169,8 @@ func _gui_input(event: InputEvent) -> void:
 			keyboard_index=index
 			grab_focus()
 			accept_event()
-			_activate(index)
+			select_match(index)
+			if event.double_click: _activate(index)
 	elif event is InputEventKey and event.pressed and open_match.is_valid() and has_focus():
 		if event.keycode in [KEY_LEFT,KEY_RIGHT]:
 			var direction:=1 if event.keycode==KEY_RIGHT else -1
@@ -171,6 +178,8 @@ func _gui_input(event: InputEvent) -> void:
 			while index>=0 and index<samples.size() and not samples[index] is Dictionary:
 				index+=direction
 			if index>=0 and index<samples.size(): keyboard_index=index
+			hovered=-1
+			external_hover=-1
 			_notify_highlight()
 			accept_event()
 		elif event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] and not event.echo and keyboard_index>=0:
@@ -180,12 +189,13 @@ func _gui_input(event: InputEvent) -> void:
 func _draw() -> void:
 	if size.x<60 or size.y<45: return
 	var rect:=plot()
+	var axis_size:=28 if bool(get_meta("dossier_large_axes",false)) else CHART_FONT_SIZE
 	var font:=get_theme_default_font()
 	# Quiet plotting surface, reference line at 1.00 and readable half-point ticks.
 	draw_rect(rect,Color("#191919"))
 	var empty_caption:="Нет данных рейтинга" if russian else "No rating data"
 	if samples.is_empty():
-		draw_string(font,Vector2(rect.position.x,rect.get_center().y+6),empty_caption,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.position.x,rect.get_center().y+6),empty_caption,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,axis_size,MUTED)
 		return
 	for i in range(samples.size()):
 		if i%5!=0 and i!=samples.size()-1: continue
@@ -197,13 +207,13 @@ func _draw() -> void:
 		var value:=minf(high,float(tick)*tick_step)
 		var y:=rect.end.y-rect.size.y*value/high
 		draw_line(Vector2(rect.position.x,y),Vector2(rect.end.x,y),Color("#363636"),1.0)
-		draw_string(font,Vector2(1,y+4),"%.1f"%value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(1,y+4),"%.1f"%value,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 	var baseline:=rect.end.y-rect.size.y/high
 	for x in range(int(rect.position.x),int(rect.end.x),9):
 		draw_line(Vector2(x,baseline),Vector2(minf(x+4,rect.end.x),baseline),Color("#818181"),1.0)
 	# If the scale does not include 1.0 as a regular tick, label the benchmark.
 	if not is_equal_approx(fposmod(1.0,tick_step),0.0):
-		draw_string(font,Vector2(1,baseline+4),"1.0",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(1,baseline+4),"1.0",HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 	var found:=false
 	for i in range(samples.size()):
 		if rating_of(samples[i])<0.0: continue
@@ -250,18 +260,18 @@ func _draw() -> void:
 	if active>=0 and rating_of(samples[active])>=0.0:
 		var point:=_marker(active)
 		var value:="%.2f"%rating_of(samples[active])
-		var width:=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x+12.0
+		var width:=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size).x+12.0
 		var tag:=Rect2(clampf(point.x-width*0.5,rect.position.x,maxf(rect.position.x,rect.end.x-width)),maxf(0.0,point.y-36.0),width,26.0)
 		if point.y-36.0<0.0: tag.position.y=minf(rect.end.y-26.0,point.y+10.0)
 		var skin:=Finish.style(Color("#303030"),Color("#616161"),4)
 		draw_style_box(skin,tag)
-		draw_string(font,tag.position+Vector2(6,19),value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,INK)
+		draw_string(font,tag.position+Vector2(6,19),value,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,INK)
 	if not found:
-		draw_string(font,Vector2(rect.position.x+8,rect.get_center().y),empty_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.position.x+8,rect.get_center().y),empty_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 	if not samples.is_empty():
-		draw_string(font,Vector2(rect.position.x,rect.end.y+26),"Раньше" if russian else "Earlier",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.position.x,rect.end.y+26),"Раньше" if russian else "Earlier",HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 		var last: String="Последний матч" if russian else "Latest match"
-		draw_string(font,Vector2(rect.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x,rect.end.y+26),last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size).x,rect.end.y+26),last,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 
 func _get_tooltip(at_position: Vector2) -> String:
 	if samples.is_empty(): return ""
@@ -306,7 +316,7 @@ static func map_cards(parent: Control,profile: Dictionary,ru: bool) -> void:
 		var entries: Array=item["entries"]
 		var card:=PanelContainer.new()
 		card.name="ProfileMapCard_"+map_name
-		card.custom_minimum_size.x=182
+		card.custom_minimum_size.x=220
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var wr:=float(stats["winrate"])
 		var rating:=float(stats["rating"])
@@ -317,22 +327,38 @@ static func map_cards(parent: Control,profile: Dictionary,ru: bool) -> void:
 		skin.border_color=Color("#3e3e3e").lerp(tint,0.28)
 		card.add_theme_stylebox_override("panel",skin)
 		flow.add_child(card)
+		var fit_map:=func():
+			var physical:=preload("res://scripts/faceit_profile_dossier.gd").readable_width(flow)
+			card.custom_minimum_size.x=maxf(220.0,flow.size.x*.54) if physical<780 else 220.0
+		flow.resized.connect(fit_map)
+		fit_map.call_deferred()
 		var body:=VBoxContainer.new()
 		body.add_theme_constant_override("separation",7)
 		card.add_child(body)
-		var row:=HBoxContainer.new()
-		row.add_theme_constant_override("separation",7)
-		body.add_child(row)
-		var picture:=Art.view(Art.map_art(map_name),Vector2(62,43))
+		var cover:=PanelContainer.new()
+		cover.custom_minimum_size.y=67
+		cover.clip_contents=true
+		cover.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+		body.add_child(cover)
+		var picture:=Art.view(Art.map_art(map_name),Vector2(1,1))
 		picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		row.add_child(picture)
-		var info:=VBoxContainer.new()
-		info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		info.add_theme_constant_override("separation",2)
-		row.add_child(info)
-		var name_label:=Finish.small_label(info,map_name,INK,14)
+		picture.modulate=Color(.58,.57,.53)
+		cover.add_child(picture)
+		var overlay:=MarginContainer.new()
+		overlay.add_theme_constant_override("margin_left",12)
+		overlay.add_theme_constant_override("margin_right",12)
+		cover.add_child(overlay)
+		var meta:=HBoxContainer.new()
+		meta.alignment=BoxContainer.ALIGNMENT_CENTER
+		overlay.add_child(meta)
+		var name_label:=Finish.small_label(meta,map_name.capitalize(),INK,18)
+		name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		name_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		Finish.small_label(info,("Матчей: %d" if ru else "Matches: %d")%int(stats["count"]))
+		name_label.clip_text=true
+		var count:=int(stats["count"])
+		var meta_label:=Finish.small_label(meta,("Малая выборка · " if count<3 else "")+str(count)+" матч.",INK,12)
+		meta_label.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		meta_label.add_theme_stylebox_override("normal",preload("res://scripts/faceit_profile_dossier.gd").skin(Color("#161716e8"),Color.TRANSPARENT,6,3))
 		var metrics:=HBoxContainer.new()
 		metrics.add_theme_constant_override("separation",6)
 		body.add_child(metrics)
@@ -340,23 +366,8 @@ static func map_cards(parent: Control,profile: Dictionary,ru: bool) -> void:
 		_map_stat(metrics,"K/D","%.2f"%float(stats["kd"]) if bool(stats.get("kd_available",false)) else "—")
 		_map_stat(metrics,"RTG","%.2f"%rating if rating>=0.0 else "—",GREEN if rating>=1.0 else RED if rating>=0.0 else MUTED)
 		Finish.percent_meter(body,wr,tint)
-		var recent:=HBoxContainer.new()
-		recent.add_theme_constant_override("separation",3)
-		body.add_child(recent)
-		Finish.small_label(recent,"ФОРМА" if ru else "FORM",MUTED,10)
+		var form:=PackedStringArray()
 		for entry in entries.slice(maxi(0,entries.size()-5)):
 			var result: Variant=entry.get("won")
-			var known: bool=result is bool
-			var marker:=PanelContainer.new()
-			marker.custom_minimum_size=Vector2(17,17)
-			var marker_tint:=GREEN if known and bool(result) else RED if known else MUTED
-			var marker_skin:=Finish.style(Color("#292929").lerp(marker_tint,0.10),Color("#3e3e3e").lerp(marker_tint,0.35),3)
-			marker_skin.set_content_margin_all(1)
-			marker.add_theme_stylebox_override("panel",marker_skin)
-			recent.add_child(marker)
-			var result_label:=Finish.small_label(marker,("W" if bool(result) else "L") if known else "—",marker_tint,10)
-			result_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			result_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-			marker.tooltip_text=("Победа" if bool(result) else "Поражение") if ru and known else ("Win" if bool(result) else "Loss") if known else ("Нет результата" if ru else "Result unavailable")
-		if int(stats["count"])<3:
-			Finish.small_label(body,"Малая выборка" if ru else "Small sample",MUTED,10)
+			form.append(("W" if bool(result) else "L") if result is bool else "—")
+		card.tooltip_text="Последние результаты: "+", ".join(form)

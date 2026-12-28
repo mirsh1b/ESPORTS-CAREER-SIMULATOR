@@ -6,9 +6,14 @@ const BASE := Color("#101c30")
 const BLUE := Color("#609bff")
 const LIGHT := Color("#bffff6")
 
-func _init() -> void:
+# Retained canvas commands can be recorded independently once the viewport
+# has its final size. All layers share the same subpixel transform and seed.
+enum Layer { LIGHTS, STAGE, CROWD }
+var _layer: Layer
+
+func _init(layer: Layer) -> void:
+	_layer=layer
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	clip_contents = true
 	resized.connect(queue_redraw)
 
 func _rect(x: float, y: float, w: float, h: float, tint: Color) -> void:
@@ -133,16 +138,20 @@ func _audience(rng: RandomNumberGenerator) -> void:
 
 func _draw() -> void:
 	if size.x<5 or size.y<5: return
-	draw_rect(Rect2(Vector2.ZERO,size),BASE)
+	if _layer==Layer.LIGHTS: draw_rect(Rect2(Vector2.ZERO,size),BASE)
 	var scale_factor := minf(size.y/360.0,size.x/890.0)
 	# Anchor the stage at the right edge, keeping the crest undistorted.
 	var origin := Vector2(size.x-800*scale_factor,size.y-360*scale_factor)
 	draw_set_transform(origin,0,Vector2.ONE*scale_factor)
-	_ramp(0,0,804,360,Color("#101830"),Color("#204d94"),true)
-	_glow(Vector2(510,230),275,BLUE)
-	for side in [-1.0,1.0]: _rig(side)
-	for side in [-1.0,1.0]: _wings(side)
-	_screen()
+	if _layer==Layer.LIGHTS:
+		_ramp(0,0,804,360,Color("#101830"),Color("#204d94"),true)
+		_glow(Vector2(510,230),275,BLUE)
+		for side in [-1.0,1.0]: _rig(side)
+		return
+	if _layer==Layer.STAGE:
+		for side in [-1.0,1.0]: _wings(side)
+		_screen()
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 78326
 	_audience(rng)

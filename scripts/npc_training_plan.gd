@@ -36,6 +36,14 @@ static func observe(p: Dictionary,entry: Dictionary,day: int) -> void:
 	var build_ids:=not raw_ids is Dictionary
 	var recent: Array=[] if build_recent else raw_recent
 	var seen: Dictionary={} if build_ids else raw_ids
+	# A compact save can retain the recent window but omit the lifetime
+	# index. Restore its exact insertion order without replaying observations.
+	if build_ids and not build_recent and rows.size()>=32 and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_training_ids_v1"):
+		var rebuilt: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_training_ids_v1",rows)
+		if rebuilt is Dictionary:
+			seen=rebuilt
+			s["match_ids"]=seen
+			build_ids=false
 	# Rebuild legacy indexes in a single pass in original history order.
 	if build_recent or build_ids:
 		for previous in rows:
@@ -50,6 +58,9 @@ static func observe(p: Dictionary,entry: Dictionary,day: int) -> void:
 	var match_id := str(entry.get("profile_match_id",""))
 	if not match_id.is_empty() and match_id!="0" and seen.has(match_id): return
 	var match_row: Dictionary={"id":match_id,"day":day,"won":bool(entry["won"]),"rating":float(entry["rating"]),"k":int(entry.get("kills",0)),"d":int(entry.get("deaths",0)),"ow":int(entry.get("opening_win",0)),"ol":int(entry.get("opening_loss",0)),"opening_known":entry.has("opening_win") and entry.has("opening_loss")}
+	# Both windows and a pending save can retain this settled observation.
+	# The arrays remain private and mutable, the nine scalar fields are final.
+	match_row.make_read_only()
 	rows.append(match_row)
 	recent.append(match_row)
 	if not build_recent:

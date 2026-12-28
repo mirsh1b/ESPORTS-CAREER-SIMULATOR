@@ -191,6 +191,7 @@ static func replace(c: Dictionary, slot: int, day: int, reason: String = "") -> 
 		life["mixes"][mix_id]["roster"].erase(id)
 		life["mixes"][mix_id]["vacant_since"]=day
 	p["career_life"]["club"] = ""
+	Attributes.Nicknames.sync_club_category(p,"")
 	p["career_life"]["mix"] = ""
 	p["career_life"]["offer"] = {}
 	p["career_life"]["peak_elo"] = maxi(int(p["career_life"]["peak_elo"]), int(p["elo"]))
@@ -372,6 +373,7 @@ static func _restore_scream_prime(c: Dictionary,day: int,s: Dictionary) -> void:
 	p["public_return_extra_v1"]=true
 	var life: Dictionary=p.get("career_life",{}) if p.get("career_life",{}) is Dictionary else {}
 	life["club"]=""
+	Attributes.Nicknames.sync_club_category(p,"")
 	life["mix"]=""
 	life["offer"]={}
 	p["career_life"]=life
@@ -388,7 +390,7 @@ static func _restore_scream_prime(c: Dictionary,day: int,s: Dictionary) -> void:
 # Media and sports NPCs have careers outside Counter-Strike. Age-based
 # retirement from competitive esports must not remove them from casual play.
 static func _casual_public(person: Dictionary) -> bool:
-	return str(person.get("npc_category","")) in ["STREAMER","ATHLETE"] or bool(person.get("streamer_pack",false))
+	return str(person.get("pre_club_category",person.get("npc_category",""))) in ["STREAMER","ATHLETE"] or bool(person.get("streamer_pack",false))
 
 # A professional exit releases the roster position, not the person or account.
 static func retire_pro(c: Dictionary,p: Dictionary,day: int,reason: String="RETIREMENT",club_tag: String="") -> bool:
@@ -401,6 +403,7 @@ static func retire_pro(c: Dictionary,p: Dictionary,day: int,reason: String="RETI
 	if Special.is_identity(id): Special.team_left(p,day)
 	p["last_club"]=former
 	life["club"]=""
+	Attributes.Nicknames.sync_club_category(p,"")
 	life["offer"]={}
 	if p.get("academy_v1") is Dictionary:
 		load("res://scripts/club_academy.gd").finish(p,str(p["academy_v1"].get("club","")),day)
@@ -468,6 +471,7 @@ static func restore_public_careers(c: Dictionary,day: int) -> int:
 		p["public_return_extra_v1"]=true
 		var life: Dictionary=p.get("career_life",{})
 		life["club"]=""
+		Attributes.Nicknames.sync_club_category(p,"")
 		life["mix"]=""
 		life["offer"]={}
 		p["career_life"]=life

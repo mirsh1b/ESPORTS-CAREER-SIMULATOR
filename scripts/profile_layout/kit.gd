@@ -281,6 +281,7 @@ static func tab_bar(ui,verification: Variant=null) -> void:
 		button.set_meta("profile_tab",key)
 		if key=="CHEMISTRY": button.name="ProfileChemistry"
 		row.add_child(button)
+	if ui.faceit_workspace: preload("res://scripts/faceit_profile_dossier.gd").mast(ui,row,back)
 
 # Profile-only typography and stat strip. Use the existing theme font on every platform.
 static var _emphasis_font: FontVariation

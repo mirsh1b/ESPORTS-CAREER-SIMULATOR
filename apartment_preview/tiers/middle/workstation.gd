@@ -348,10 +348,9 @@ func _keyboard() -> void:
 
 
 func _mouse() -> void:
-	if gear.get("desk") not in [2,3]:
+	if gear.get("desk") not in [1,2,3]:
 		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
-		if gear.get("desk")!=1:
-			panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
+		panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
 	_moving_begin("Mouse")
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
 	var dark := Color("454a46")

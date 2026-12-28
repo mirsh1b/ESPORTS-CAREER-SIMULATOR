@@ -52,9 +52,10 @@ static func rookie_cup_special_chance(c: Dictionary,p: Dictionary) -> float:
 	var npc_category := str(p.get("npc_category","")).to_upper()
 	var occupation := str(p.get("npc_occupation","")).to_upper()
 	var performer_schedule := str(p.get("performer_schedule_profile","")).to_upper()
+	if npc_category=="PRO": return ROOKIE_PRO_CHANCE
 	if npc_category=="STREAMER" or bool(p.get("streamer_pack",false)) or occupation=="PERFORMER" or performer_schedule in ["SCREEN","MUSIC"]:
 		return ROOKIE_MEDIA_CHANCE
-	if npc_category in ["PRO","SEMI_PRO"]:
+	if npc_category=="SEMI_PRO":
 		return ROOKIE_PRO_CHANCE
 	var group := activity_group(c,p)
 	return ROOKIE_PRO_CHANCE if group in ["SEMI_PRO","T1","T2","T3"] else 0.0

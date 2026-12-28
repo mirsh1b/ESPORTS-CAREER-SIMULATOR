@@ -25,6 +25,13 @@ func _run() -> void:
 	assert(current_scene!=menu and current_scene!=null)
 	assert(current_scene.get("startup_complete")==true and saves.get("active_slot")==2)
 	assert(current_scene.get("career")["player_name"]=="ResumeProbe")
+	# The menu must retain input until every staged section is visible.
+	var home:=current_scene.find_child("BrowserStartPage",true,false) as Control
+	assert(is_instance_valid(home) and not home.get("first_paint_pending"))
+	for id in ["StartPageHero","StartCondition","StartSite_faceit","StartSite_mail","StartSite_pc-store"]:
+		var section:=home.find_child(id,true,false) as Control
+		assert(is_instance_valid(section) and section.is_visible_in_tree(),"Incomplete overview: "+id)
+	assert(current_scene.can_process())
 	print("PASS: launcher entered the saved career via the verified slot reader")
 	current_scene.set("clock_running",false)
 	assert(change_scene_to_packed(packed)==OK)

@@ -12,8 +12,8 @@ const SURFACES := {
 	"paint":         ["paint", "e6e3d6", .75, .75, .83, .438, .209, "d4d0c4"],
 	"door_paint":    ["paint", "f7ecd5", .65, .79, .81, .455, .229, "e6dac1"],
 	"enamel_mint":   ["paint", "abc9ba", .46, .67, .622, .238, .377, "9dbcae"],
-	"parquet":       ["batten", "e4effa", 1.472, 1.472, .957, .536, .238, "a57147"],
-	"linoleum":      ["lino", "f9f8f6", 1.44, 1.44, .993, .451, .150, "ab8c68"],
+	"parquet":       ["batten", "e4effa", 1.472, 1.472, .79, .61, .38, "a57147"],
+	"linoleum":      ["lino", "f9f8f6", 1.44, 1.44, .88, .49, .285, "ab8c68"],
 	"tile":          ["ceramic", "fffaf0", 1.20, 1.20, .887, .444, .409, "ded7c3"],
 	"tiles_wall":    ["ceramic", "b3d4c8", 1.20, 1.20, .935, .513, .384, "a1c1b4"],
 	"tiles_floor":   ["ceramic", "c7a472", .80, .80, .997, .561, .215, "b78d58"],
@@ -61,6 +61,10 @@ static func get_mat(key: String) -> StandardMaterial3D:
 			out.normal_scale = row[5]
 	else:
 		out.albedo_color = Color.html(row[7])
+	if key in ["cotton","curtain","rug"]:
+		out.rim_enabled = true
+		out.rim = .19
+		out.rim_tint = .85
 	_library[key] = out
 	return out
 
@@ -72,14 +76,6 @@ static func _texture(stem: String) -> Texture2D:
 	# Imported files (editor and export) or a clean project opened without import.
 	if ResourceLoader.exists(path):
 		tex = load(path) as Texture2D
-		# A fresh import may not have seen this programmatically assigned
-		# texture in a 3D material yet. Fill only missing mip chains.
-		if tex:
-			var data := tex.get_image()
-			if data and not data.is_empty() and not data.has_mipmaps():
-				if not data.is_compressed() or data.decompress() == OK:
-					if data.generate_mipmaps(stem.ends_with("_n")) == OK:
-						tex = ImageTexture.create_from_image(data)
 	elif FileAccess.file_exists(path):
 		var source := Image.load_from_file(path)
 		if source and not source.is_empty():

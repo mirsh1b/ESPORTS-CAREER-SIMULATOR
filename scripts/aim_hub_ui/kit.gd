@@ -160,6 +160,7 @@ static func action(parent: Control, title: String, callback: Callable, primary: 
 	var pressed := _flat(Color("#ec852d")) if primary else surface(ACTIVE,ORANGE,5)
 	var focus := surface(Color.TRANSPARENT,ORANGE,0)
 	focus.set_border_width_all(2)
+	b.begin_bulk_theme_override()
 	b.add_theme_stylebox_override("normal",normal)
 	b.add_theme_stylebox_override("hover",hover)
 	b.add_theme_stylebox_override("pressed",pressed)
@@ -172,12 +173,14 @@ static func action(parent: Control, title: String, callback: Callable, primary: 
 	for state in ["font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
 		b.add_theme_color_override(state,BG if primary else WHITE)
 	b.add_theme_color_override("font_disabled_color",Color("#8094ae"))
+	b.end_bulk_theme_override()
 	if callback.is_valid(): b.pressed.connect(callback)
 	parent.add_child(b)
 	return b
 
 # Common tab treatment, including the development workspace outside the arena.
 static func style_tab(button: Button, selected: bool) -> void:
+	button.begin_bulk_theme_override()
 	var normal := _flat(ACTIVE if selected else Color.TRANSPARENT,7,12,4)
 	if selected:
 		normal.border_color = ORANGE
@@ -194,6 +197,7 @@ static func style_tab(button: Button, selected: bool) -> void:
 	button.add_theme_color_override("font_focus_color",ORANGE if selected else WHITE)
 	button.add_theme_color_override("icon_normal_color",Color("#ffbc60") if selected else Color.WHITE)
 	button.add_theme_color_override("icon_hover_color",Color.WHITE)
+	button.end_bulk_theme_override()
 
 static func metric(parent: Control, caption: String, value: String, tint: Color = WHITE) -> void:
 	var frame := PanelContainer.new()

@@ -1,6 +1,7 @@
 extends RefCounted
+const Encounters=preload("res://scripts/career_encounter_pages.gd")
 
-# Preserve JSON.stringify(value, "", true, true) byte for byte. Split only
+# Preserve full-precision JSON of the portable world byte for byte. Split only
 # the outer containers of a settled world, never mutate or copy its contents.
 static func calculate(world: Dictionary) -> String:
 	var context:=HashingContext.new()
@@ -30,7 +31,7 @@ static func _ordered_keys(value: Dictionary) -> Array:
 		ordered.append(key)
 	return ordered
 
-static func _write(context: HashingContext,value: Variant,depth: int) -> bool:
+static func _write(context: HashingContext,value: Variant,depth: int,observers: bool=false) -> bool:
 	if depth>0 and value is Array:
 		if context.update("[".to_utf8_buffer())!=OK: return false
 		for i in value.size():
@@ -47,6 +48,10 @@ static func _write(context: HashingContext,value: Variant,depth: int) -> bool:
 			var key: Variant=keys[i]
 			var prefix:=("" if i==0 else ",")+JSON.stringify(str(key),"",true,true)+":"
 			if context.update(prefix.to_utf8_buffer())!=OK: return false
-			if not _write(context,value[key],depth-1): return false
+			# Hash facts, never process-specific object IDs. Expand only one
+			# observer at a time, outside the measured simulation interval.
+			var child: Variant=value[key]
+			if observers and child is Dictionary: child=Encounters.portable_local(child)
+			if not _write(context,child,depth-1,depth==3 and key==Encounters.FIELD): return false
 		return context.update("}".to_utf8_buffer())==OK
 	return context.update(JSON.stringify(value,"",true,true).to_utf8_buffer())==OK

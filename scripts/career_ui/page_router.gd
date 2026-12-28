@@ -68,7 +68,7 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 			Views.FaceitSeasonUI.build(ui)
 		"DARKNET":
 			ui.top_title.text = "ДАРКНЕТ"
-			load("res://scripts/darknet_ui.gd").open_site(ui)
+			Views.DarknetUI.open_site(ui)
 		"PC_STORE":
 			ui.top_title.text = "PC Store"
 			load("res://scripts/pc_store_page.gd").build(ui)

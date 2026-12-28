@@ -11,6 +11,9 @@ const Roles = preload("res://scripts/role_system.gd")
 const Plan = preload("res://scripts/club_role_plan.gd")
 const Vacancy = preload("res://scripts/club_scout_vacancy.gd")
 const Board = preload("res://scripts/club_scout_board.gd")
+const Accounts = preload("res://scripts/faceit_accounts.gd")
+const RosterLookup = preload("res://scripts/roster_lookup.gd")
+const T2_RANK_LIMIT := 100
 const TIERS := ["T3","T2","T1"]
 const DAYS := 56
 const OFFICIAL_WINDOW := 288
@@ -23,6 +26,27 @@ static func _number(x: Variant) -> bool:
 static func _integer(x: Variant) -> bool:
 	if x is int: return x>=-9007199254740991 and x<=9007199254740991
 	return x is float and is_finite(x) and absf(x)<=9007199254740991.0 and x==floorf(x)
+
+# One snapshot per scouting pass. Use the same Elo order and NPC accounts
+# as the global ladder, but always judge the human on the main account
+# whose match cards are checked below, even while playing on an alt.
+static func _top_faceit(c: Dictionary,main: Dictionary) -> Dictionary:
+	var entries: Array=[]
+	for p in Desk._list(c.get("faceit_players")):
+		if p is Dictionary and not p.get("faceit_no_account",false) and p.has("id") and _number(p.get("elo")):
+			entries.append(p)
+	if entries.is_empty(): return {}
+	var accounts:=Desk._dict(c.get("faceit_accounts"))
+	if not Desk._dict(accounts.get("npc")).is_empty():
+		entries.append_array(Accounts.npc_profiles(c))
+	if not main.is_empty() and main.get("owner")=="you":
+		var elo: Variant=c.get("elo") if accounts.get("active")=="main" else Desk._dict(main.get("data")).get("elo")
+		if _number(elo): entries.append({"id":"you","elo":elo})
+	entries.sort_custom(RosterLookup.precedes)
+	var top: Dictionary={}
+	for i in range(mini(T2_RANK_LIMIT,entries.size())):
+		top[entries[i].id]=true
+	return top
 
 # One bounded pass over the already settled official archive. The standard
 # identity validator rejects duplicate participants, broken scores and rows.
@@ -62,7 +86,13 @@ static func window(c: Dictionary,day: int,personal: bool=false) -> Dictionary:
 	var cards: Variant=archive.get("maps",{})
 	var stamps: Variant=archive.get("identity_by_match",{})
 	var main:=Desk.account(c)
-	return {"day":day,"official":pro,"personal":personal,"main":main,"cards":cards if cards is Dictionary else {},
+	var career:=Desk._dict(c.get("pro_career"))
+	var appearances:=Desk._dict(career.get("appearances"))
+	var played:=int(career.get("matches",0))>0
+	for division in TIERS:
+		if int(appearances.get(division,0))>0: played=true
+	return {"top_faceit":_top_faceit(c,main),"played_pro":played,
+		"day":day,"official":pro,"personal":personal,"main":main,"cards":cards if cards is Dictionary else {},
 		"stamps":stamps if stamps is Dictionary else {},"sides":{},"reports":{}}
 
 # Validate each hot FACEIT card once. Keep references to its own rows only
@@ -247,7 +277,10 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 			return int(a["order"])<int(b["order"]))
 		w["trace"]=samples
 	var fresh:=clampf(float(DAYS-(day-int(signals["last"])))/float(DAYS-14),0.0,1.0)
-	var summary:={"samples":ranked+official.size(),"pro":official.size(),"ranked":ranked,
+	# The recent evidence window may omit an experienced player's older maps.
+	var played:=bool(w.get("played_pro",false)) if id=="you" else int(Desk._dict(p.get("career_life")).get("pro_maps",0))>0
+	var t2_access: bool=not official.is_empty() or played or w.get("top_faceit",{}).has(id)
+	var summary:={"t2_access":t2_access,"samples":ranked+official.size(),"pro":official.size(),"ranked":ranked,
 		"signals":signals,
 		"mean":mean,"spread":spread,"trend":trend,"confidence":fresh*weight/(weight+8.0),
 		"opposition":context_sum/context_n if context_n>0.0 else 0.0,
@@ -316,6 +349,7 @@ static func ranked_trial(r: Dictionary,role: String,tier: int,day: int) -> bool:
 	if day-int(line.get("last",0))>14: return false
 	var avg:=float(r["role_sum"].get(role,0.0))/float(games)
 	if tier==0: return avg+0.000001>=1.08
+	if not r.get("t2_access",false): return false
 	var known:=int(line.get("opponents",0))
 	return line["days"].size()>=5 and avg+0.000001>=1.20 and known>=10 and float(line["opponent_sum"])>=2000.0*known
 

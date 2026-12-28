@@ -1,6 +1,8 @@
 extends Node3D
 ## True window-local lighting for both private upgraded apartments. The view
 ## is lit where the real glazing is, not by a camera rig or an exposure filter.
+const WindowLight := preload("res://apartment_preview/art/window_light.gd")
+var sky_phase := &"day"
 const Contract := preload("../spec.gd")
 const District := preload("city.gd")
 const ExteriorStreet := preload("res://apartment_preview/streets/common/street.gd")
@@ -44,6 +46,7 @@ func _ready() -> void:
 		city=District.new()
 		add_child(city)
 		city.call("build",str(profile),float(specification.outside_ground))
+		set_sky_phase(&"evening" if night else &"day")
 	_audio()
 	_windows()
 	_electric()
@@ -57,43 +60,26 @@ func _ready() -> void:
 func _environment() -> void:
 	world=WorldEnvironment.new()
 	world.name="NorthSky"
-	var sky:=Sky.new()
-	sky.radiance_size=Sky.RADIANCE_SIZE_256 if night and advanced else Sky.RADIANCE_SIZE_128
-	var colour:=ProceduralSkyMaterial.new()
-	colour.sky_top_color=Color.html("6482a5" if night else "88a4be")
-	colour.sky_horizon_color=Color.html("e3cfc5" if night else "e5ebee")
-	colour.sky_curve=.235 if night else .34
-	colour.ground_bottom_color=Color.html("465566" if night else "697585")
-	colour.ground_horizon_color=Color.html("b5beca" if night else "c3cfd6")
-	colour.sun_angle_max=3.
-	sky.sky_material=colour
 	var env:=Environment.new()
-	env.sky=sky
-	env.background_mode=Environment.BG_SKY
-	env.background_energy_multiplier=.845 if night else 1.0
-	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color=Color.html("a7b3c5" if night else "b7c5d0")
-	env.ambient_light_energy=.144 if night else .166
-	env.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode=Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure=1.054 if night else 1.008
-	env.tonemap_white=4.
+	WindowLight.install(env,night)
 	env.fog_enabled=true
 	env.fog_mode=Environment.FOG_MODE_DEPTH
 	env.fog_light_color=Color.html("9aa9bd" if night else "a0b1bc")
 	env.fog_depth_begin=39. if night else 17.
 	env.fog_depth_end=568. if night else 188.
 	env.fog_depth_curve=.94 if night else 1.09
-	env.fog_sky_affect=.22 if night else .12
+	env.adjustment_enabled=true
+	env.adjustment_saturation=.94
+	env.adjustment_contrast=1.037
 	if advanced:
 		env.ssao_enabled=true
-		env.ssao_radius=.145 if night else .169
+		env.ssao_radius=.265
 		env.ssao_intensity=1.46 if night else 1.53
 		env.ssao_power=1.32
 		env.ssao_detail=.51
 		env.ssao_horizon=.072
 		env.ssao_sharpness=.947
-		env.ssao_light_affect=.057
+		env.ssao_light_affect=.29
 		env.ssil_enabled=true
 		env.ssil_radius=.775 if night else .62
 		env.ssil_intensity=.69 if night else .58
@@ -110,11 +96,7 @@ func _environment() -> void:
 	add_child(world)
 	var sun:=DirectionalLight3D.new()
 	sun.name="DiffuseWinterSun"
-	sun.light_color=Color.html("d9e3ef" if night else "dce5ec")
-	sun.light_energy=.45 if night else .71
-	sun.light_specular=.222 if night else .185
-	sun.light_angular_distance=(3.06 if night else 2.71) if advanced else 1.31
-	sun.basis=Basis.looking_at((Vector3(.51,-.47,1.) if night else Vector3(-.38,-.65,1.)).normalized(),Vector3.UP)
+	sun.basis=Basis.looking_at((Vector3(.36,-.62,1.) if night else Vector3(-.38,-.65,1.)).normalized(),Vector3.UP)
 	sun.light_cull_mask=1
 	sun.shadow_enabled=true
 	sun.shadow_bias=.022
@@ -194,6 +176,14 @@ func _omni(parent:Node3D,label:String,point:Vector3,colour:Color,strength:float,
 	parent.add_child(l)
 	return l
 
+func set_sky_phase(mode:StringName) -> void:
+	sky_phase=mode
+	WindowLight.phase(world.environment,$DiffuseWinterSun,profile,mode)
+	for zone:String in daylight:
+		WindowLight.aperture(daylight[zone],mode)
+		_transmission(zone)
+		refresh_lighting(zone)
+
 func _windows() -> void:
 	for zone:String in ["room","kitchen"]:
 		var o:Dictionary=specification.windows[zone]
@@ -212,6 +202,7 @@ func _windows() -> void:
 		bounce.spot_attenuation=.39
 		bounce.spot_angle_attenuation=.62
 		daylight[zone]={"sky":sky,"wash":bounce,"strength":strength,"return_power":.309 if night else .382}
+		WindowLight.aperture(daylight[zone],sky_phase)
 		_transmission(zone)
 
 func _transmission(zone: String) -> void:
@@ -219,8 +210,9 @@ func _transmission(zone: String) -> void:
 	var x: float=1.-curtains[zone]
 	var aperture:=sin(float(windows[zone])*PI*.5)
 	var a:Dictionary=daylight[zone]
-	a.sky.light_energy=float(a.strength)*(.004+.996*pow(x,1.14)*(1.+.041*aperture))
-	a.wash.light_energy=a.return_power*pow(x,1.31)*(1.+.020*aperture)
+	var scale_factor:=1.82*float(WindowLight.POWER[sky_phase])
+	a.sky.light_energy=scale_factor*float(a.strength)*(.004+.996*pow(x,1.14)*(1.+.041*aperture))
+	a.wash.light_energy=scale_factor*a.return_power*pow(x,1.31)*(1.+.020*aperture)
 	a.wash.visible=a.wash.light_energy>.0001
 	_board()
 	if sounds and sounds.has_method("set_window"):
@@ -360,7 +352,7 @@ func _board() -> void:
 	var desk:Transform3D=specification.frames.desk
 	case_bounce.position=case_center+desk.basis*Vector3(.288,.098,.061)
 	case_bounce.basis=desk.basis*Basis.looking_at(Vector3(-.58,-.32,-.13).normalized(),Vector3.UP)
-	case_bounce.light_energy=.34*case_amount*pow(1.-float(curtains.room),1.32)
+	case_bounce.light_energy=.34*float(WindowLight.POWER[sky_phase])*case_amount*pow(1.-float(curtains.room),1.32)
 	case_bounce.visible=case_bounce.light_energy>.0001
 
 func _rocker(zone:String,at:Vector3,normal:Vector3) -> Dictionary:

@@ -4,10 +4,22 @@ const AccountsModule = preload("res://scripts/faceit_portal/accounts.gd")
 const Lobby = preload("res://scripts/faceit_portal/lobby.gd")
 
 static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=false, trend_chart=null, resolved: Dictionary={}) -> void:
-	var card := panel(ui,parent,"ПОСЛЕДНИЕ МАТЧИ")
+	var card := panel(ui,parent,"" if hud else "ПОСЛЕДНИЕ МАТЧИ")
 	if hud:
 		card.name="ProfileHudMatches"
 		ProfileHUD.shell(ui,card)
+		var top:=HBoxContainer.new()
+		card.add_child(top)
+		ProfileHUD.label(ui,top,"Последние матчи",19,ProfileHUD.WHITE,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var archive:=orange_button(ui,"Все матчи",func():
+			var tabs:=ui.page_container.find_child("ProfileFACEITViewTabs",true,false) as TabContainer
+			if tabs!=null and ui.active_page=="PROFILE" and ui.profile_id==str(profile["id"]) and tabs.get_tab_count()>2:
+				tabs.current_tab=2,false)
+		archive.name="ProfileDossierAllMatches"
+		archive.flat=true
+		archive.disabled=ui.match_busy or ui.activity_busy
+		top.add_child(archive)
+		preload("res://scripts/faceit_profile_dossier.gd").action_width(archive,116)
 		var heading:=HBoxContainer.new()
 		heading.add_theme_constant_override("separation",8)
 		card.add_child(heading)
@@ -25,7 +37,7 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 			var elo_head:=ProfileHUD.label(ui,heading,"Δ ELO",11,ProfileHUD.MUTED)
 			elo_head.custom_minimum_size.x=82
 			elo_head.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		ProfileHUD.label(ui,heading," ",11,ProfileHUD.MUTED).custom_minimum_size.x=20
+		ProfileHUD.label(ui,heading,"",11,ProfileHUD.MUTED).custom_minimum_size.x=7
 	var history: Array = profile.get("history",[])
 	if history.is_empty():
 		line(ui,card,"Сыграй матч, чтобы увидеть результаты.",12,MUTED)
@@ -46,23 +58,24 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 		var media:=VBoxContainer.new()
 		media.add_theme_constant_override("separation",3)
 		media.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		media.custom_minimum_size.x=108 if hud else 100
+		media.custom_minimum_size.x=46 if hud else 100
 		row.add_child(media)
 		var picture:=TextureRect.new()
 		picture.texture=Art.map_art(map_name) if map_name in Art.MAPS else null
-		picture.custom_minimum_size=Vector2(108,28) if hud else Vector2(100,26)
+		picture.custom_minimum_size=Vector2(46,34) if hud else Vector2(100,26)
 		picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 		picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		media.add_child(picture)
-		var result_chip:=PanelContainer.new()
-		var badge_skin:=ProfileFinish.style(Color("#1a252b").lerp(tint,0.10),Color("#39434e").lerp(tint,0.38),4)
-		badge_skin.set_content_margin_all(2)
-		result_chip.add_theme_stylebox_override("panel",badge_skin)
-		media.add_child(result_chip)
-		var outcome:=line(ui,result_chip,("ПОБЕДА" if won else "ПОРАЖЕНИЕ") if result_known else "—",10,tint,true)
-		outcome.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		outcome.autowrap_mode=TextServer.AUTOWRAP_OFF
-		outcome.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		if not hud:
+			var result_chip:=PanelContainer.new()
+			var badge_skin:=ProfileFinish.style(Color("#1a252b").lerp(tint,0.10),Color("#39434e").lerp(tint,0.38),4)
+			badge_skin.set_content_margin_all(2)
+			result_chip.add_theme_stylebox_override("panel",badge_skin)
+			media.add_child(result_chip)
+			var outcome:=line(ui,result_chip,("ПОБЕДА" if won else "ПОРАЖЕНИЕ") if result_known else "—",10,tint,true)
+			outcome.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			outcome.autowrap_mode=TextServer.AUTOWRAP_OFF
+			outcome.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var map_info:=VBoxContainer.new()
 		map_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		map_info.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -75,6 +88,9 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 		map_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		map_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 		map_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		if hud:
+			var outcome:=line(ui,title_row,("W" if won else "L") if result_known else "—",12,tint,true)
+			outcome.tooltip_text="Победа" if result_known and won else ("Поражение" if result_known else "Результат не сохранился")
 		var score_label:=line(ui,row if hud else title_row,score if not score.is_empty() else "—",18 if hud else 15,ProfileHUD.WHITE,true)
 		score_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 		score_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
@@ -106,7 +122,7 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 				change.autowrap_mode=TextServer.AUTOWRAP_OFF
 		detail["map"] = map_name
 		detail["score"] = score
-		MatchDetails.wrap(ui,card,row,profile,detail,i,70.0 if hud else 64.0,hud)
+		MatchDetails.wrap(ui,card,row,profile,detail,i,52.0 if hud else 64.0,hud)
 		if hud:
 			var hit:=card.get_child(card.get_child_count()-1) as Button
 			ProfileHUD.button(ui,hit)
@@ -117,12 +133,12 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 			match_style.set_border_width_all(0)
 			match_style.border_width_left=3
 			var selected_style:=match_style.duplicate() as StyleBoxFlat
-			selected_style.bg_color=Color("#203641")
-			selected_style.border_color=ProfileHUD.CYAN
+			selected_style.bg_color=Color("#332a23")
+			selected_style.border_color=Color("#ef9e69")
 			var hover_style:=selected_style.duplicate() as StyleBoxFlat
-			hover_style.bg_color=Color("#29434e")
+			hover_style.bg_color=Color("#362c25")
 			var pressed_style:=hover_style.duplicate() as StyleBoxFlat
-			pressed_style.bg_color=Color("#314c58")
+			pressed_style.bg_color=Color("#402e23")
 			hit.add_theme_stylebox_override("normal",match_style)
 			hit.add_theme_stylebox_override("hover",hover_style)
 			hit.add_theme_stylebox_override("pressed",pressed_style)
@@ -134,7 +150,7 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 					hit.add_theme_stylebox_override("normal",selected_style if index==chart_index else match_style)
 				trend_chart.match_highlighted.connect(select_row)
 				select_row.call(trend_chart.highlighted_index())
-	if str(profile["id"])=="you" and (not ui.faceit_workspace or ui.faceit_tab!="MATCHES"):
+	if not hud and str(profile["id"])=="you" and (not ui.faceit_workspace or ui.faceit_tab!="MATCHES"):
 		var route:=Callable(ui,"_set_faceit_tab").bind("MATCHES") if ui.faceit_workspace else Callable(ui,"_show_page").bind("STATS")
 		var more := orange_button(ui,"ВСЕ МАТЧИ",route,false)
 		more.disabled = ui.match_busy or ui.activity_busy
@@ -430,8 +446,8 @@ static func accounts(ui) -> void:
 static func avatars(ui) -> void:
 	AccountsModule.avatars(ui)
 
-static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String = "", club_name: String = "", verification: Variant=null) -> void:
-	Lobby.profile_banner(ui, profile, rank, club_tag, club_name, verification)
+static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String = "", club_name: String = "", verification: Variant=null,passport: Control=null) -> void:
+	Lobby.profile_banner(ui, profile, rank, club_tag, club_name, verification,passport)
 
 static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = null, with_sidebar: bool = false) -> VBoxContainer:
 	return Lobby.room_overview(ui, lobby, live, parent, with_sidebar)

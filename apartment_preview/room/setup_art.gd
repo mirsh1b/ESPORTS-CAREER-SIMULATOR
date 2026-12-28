@@ -1,6 +1,7 @@
 extends RefCounted
 ## Physical equipment shares the existing contact frame. Changing the trim
 ## or removing the number pad must never shift the W/A/S/D switches.
+const Starter:=preload("res://apartment_preview/room/starter_setup.gd")
 const Tournament:=preload("res://apartment_preview/room/tournament_setup.gd")
 const Mono:=preload("res://apartment_preview/room/mono_setup.gd")
 const Curved:=preload("res://apartment_preview/room/curved_display.gd")
@@ -48,7 +49,7 @@ static func screen(d,lv:int) -> void:
 	Mount.primary(d,p,size,lv)
 	if lv==1:
 		d._moving_begin("Wallpaper")
-		d.panel(p,R*width,-U*height,"starter_courtyard")
+		Starter.wallpaper(d,p,size)
 		d._moving_end()
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])
@@ -73,11 +74,11 @@ static func desk(d,lv:int) -> void:
 		return
 	var accent:Color=BLACK if lv==1 else ACCENTS[lv]
 	var top:=Vector3(0,.736,.3475)
-	var width:=1.42 if lv==1 else 1.50
-	d.box(top,Vector3(width,.038,.695),"walnut" if lv==1 else "case_powder",Color("664f45") if lv==1 else BLACK,.008)
-	if lv==1:_starter_desk(d,width)
+	var width:=1.65 if lv==1 else 1.50
+	if lv==1:Starter.top(d,top,width)
+	else:d.box(top,Vector3(width,.038,.695),"case_powder",BLACK,.008)
 	d.collider("BattleDesk",top,Vector3(width,.038,.695))
-	d.box(top+Vector3(0,.001,.347),Vector3(width-.017,.006,.003),trim(lv),accent,.001)
+	if lv!=1:d.box(top+Vector3(0,.001,.347),Vector3(width-.017,.006,.003),trim(lv),accent,.001)
 	for s:float in [-1.,1.]:
 		var x:=s*.675
 		d.box(Vector3(x,.022,.353),Vector3(.062,.04,.624),"metal",BLACK,.01)
@@ -109,22 +110,6 @@ static func desk(d,lv:int) -> void:
 		d.moving_parts["Underlight"]=glow
 	for i in 192:d.rng.randf()
 
-static func _starter_desk(d,width:float) -> void:
-	# A shallow upholstered screen clamped to the rear edge, behind the lamp and VESA arm.
-	var center:=Vector3(0,1.139,.008)
-	d.box(center,Vector3(width,.89,.018),"case_powder",Color("25272e"),.006)
-	for s:float in [-1.,1.]:
-		d.box(center+R*s*(width*.5-.006),Vector3(.013,.889,.026),"walnut",Color("7d5a41"),.004)
-		d.box(Vector3(s*.54,.712,.023),Vector3(.054,.072,.036),"metal",TITANIUM,.004)
-	for i in 3:
-		var w:=(width-.028)/3.
-		var p:=center+R*(i-1)*w+F*.014
-		d.box(p,Vector3(w-.003,.803,.012),"starter_felt",Color("5d616b"),.005)
-		d.panel(p+F*.0062,R*(w-.013),-U*.793,"starter_felt",Color("595963"),Rect2(0,0,3.8,6.6))
-	d.box(center+U*.407+F*.013,Vector3(width-.024,.009,.014),"metal",Color("44434a"),.003)
-	d.box(Vector3(0,.719,.69),Vector3(width-.022,.003,.008),"metal",Color("836649"),.001)
-	d.shade(Vector3(0,.0013,.345),width+.21,.91,.34)
-
 static func keyboard(d,lv:int,rows:Array) -> void:
 	if lv==2:
 		Mono.keyboard(d,rows)
@@ -137,7 +122,7 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 		d.shade(Vector3(-.035,.7557,.528),.466,.168,.52)
 	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
 	d.box(Vector3(shift,0,0),Vector3(width,.018,.157),"plastic",BLACK,.004)
-	var plate:=BLACK if lv==1 else accent
+	var plate:=Color("111218") if lv==1 else accent
 	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),trim(lv),plate)
 	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),trim(lv),plate)
 	if lv==1:
@@ -159,19 +144,21 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 		var key:String=switches.find_key(Vector2(row[0],row[1])) if Vector2(row[0],row[1]) in switches.values() else ""
 		if not key.is_empty():d._moving_begin(key)
 		var paint:=accent if not key.is_empty() or (w>.09 and lv!=1) else (TITANIUM if row[8] else BLACK)
-		d.box(Vector3(x,y,z),Vector3(w,.0105,depth),"plastic",paint,.0016)
+		d.box(Vector3(x,y,z),Vector3(w,.0105,depth),"plastic",BLACK if lv==1 else paint,.0016)
 		var region:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
-		var caps:="keytops_dark" if lv==1 and key.is_empty() else "keytops"
-		var tint:=accent if lv==1 and not key.is_empty() else Color.WHITE
+		var caps:="keytops_dark" if lv==1 else "keytops"
+		var tint:=Color("d47777") if lv==1 else Color.WHITE
 		d.panel(Vector3(x,y+.00533,z),R*(w-.0028),F*(depth-.0028),caps,tint,region)
-		if lv==3:
+		if lv==1:
+			d.box(Vector3(x,y-.0047,z+depth*.5),Vector3(w*.93,.0019,.001),"tournament_light",Color("ed1421"))
+		elif lv==3:
 			var light:=Color("ff5487").lerp(Color("ac91ff"),clampf(.5+x*2.,0.,1.))
 			d.box(Vector3(x,y-.0047,z+depth*.5),Vector3(w*.86,.001,.001),"tournament_light",light)
 		if not key.is_empty():d._moving_end()
 	d.pop()
 
 static func mouse(d,lv:int) -> void:
-	var col:Color=ACCENTS[lv]
+	var col:Color=Color("2e3036") if lv==1 else ACCENTS[lv]
 	for s:float in ([] if d.gear.get("desk") in [1,2,3] else [-1.,1.]):
 		d.box(Vector3(.308,.759,.529+s*.101),Vector3(.226,.002,.002),trim(lv),col)
 		d.box(Vector3(.308+s*.113,.759,.529),Vector3(.002,.002,.202),trim(lv),col)

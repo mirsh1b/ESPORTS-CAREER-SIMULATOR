@@ -2,6 +2,7 @@
 ## the interior envelope. X east, +Y up, north-facing glazing at z=0.
 ## The city is a separate module; this file never touches a career save.
 extends Node3D
+const Occlusion:=preload("res://apartment_preview/shell/occlusion.gd")
 const Craft:=preload("res://apartment_preview/kitchen/craft.gd")
 const Finishes:=preload("res://apartment_preview/tiers/high/finishes.gd")
 const Vent:=preload("res://apartment_preview/tiers/high/vent.gd")
@@ -39,6 +40,7 @@ func owns_exterior_windows()->bool:
 func _solid(id:String,at:Vector3,size:Vector3,material:String="hi_warm_wall",rounding:float=0.):
 	c.box(masonry,at,size,material,rounding)
 	c.collider(masonry,at,size,id)
+	Occlusion.add_wall(masonry,Transform3D(Basis.IDENTITY,at),size)
 
 func _north(a:float,b:float,bottom:float=0.,top:float=H):
 	if b<=a or top<=bottom:

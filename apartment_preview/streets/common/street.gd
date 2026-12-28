@@ -40,6 +40,7 @@ var _traffic: Node3D
 var _kit: Node3D
 var _district: Node3D
 var _sky_phase:=&""
+var _winter := preload("res://apartment_preview/streets/common/winter.gd").new()
 
 static func install(lighting:Node3D,id:StringName) -> Node3D:
 	if not MOUNTS.has(id):return null
@@ -89,6 +90,11 @@ func _ready() -> void:
 		_district.name="BusinessDistrict"
 		add_child(_district)
 		_prepare_surface(_district,false)
+	_winter.name = "Winter"
+	add_child(_winter)
+	var sky := get_parent().get_node("WinterSky" if tier_id==&"starter" else "NorthSky") as WorldEnvironment
+	_winter.build(tier_id, LEVELS[tier_id]-position.y, _geometry, sky)
+	_prepare_surface(_winter,false)
 	_day_rig()
 	_bind_near_shadows()
 	_kit=_mount_optional("kit_mount.gd","StreetKit")
@@ -96,7 +102,7 @@ func _ready() -> void:
 	if _kit:_prepare_surface(_kit,false)
 	if _traffic:
 		_prepare_surface(_traffic,false)
-		_traffic.call("set_evening",phase==&"evening")
+		_traffic.call("set_evening",phase!=&"day")
 
 func _mount_optional(script_name:String, node_name:String) -> Node3D:
 	var p:=BASE+"common/"+script_name
@@ -167,6 +173,7 @@ func _bind_near_shadows() -> void:
 			if (lamp.light_cull_mask&1)!=0:
 				lamp.set("shadow_caster_mask",int(lamp.get("shadow_caster_mask"))&~(LAYER|NEAR_SHADOW_LAYER))
 	_bounded_shadows=true
+	_street_key.shadow_enabled=phase not in [&"evening",&"night"]
 
 func _outside_light(n:String, aim:Vector3, watt:float, colour:String) -> DirectionalLight3D:
 	var l:=DirectionalLight3D.new()
@@ -192,31 +199,56 @@ func _day_rig() -> void:
 	if tier_id==&"starter":
 		_street_key=_outside_light("StreetKey",Vector3(-.26,-.64,-1.),1.10,"e3ebf2")
 		_street_fill=_outside_light("StreetCrossFill",Vector3(.934,-.304,-.193),.25,"c3d6e8")
-		_bind_lamp(_street_key,1.10,.86,"e3ebf2","c5d5e8")
-		_bind_lamp(_street_fill,.25,.19,"c3d6e8","bdccdf")
+		_bind_lamp(_street_key,1.38,.165,"ffe2c5","91abeb")
+		_bind_lamp(_street_fill,.35,.08,"c3d6e8","8195bf")
 	else:
 		_street_key=inherited_key
 		_street_fill=inherited_fill
-		_bind_lamp(inherited_key,1.14,.37 if _district else .94,"e5ebef","b4c6e4" if _district else "becce2")
-		_bind_lamp(inherited_fill,.232,.098 if _district else .166,"cdd9e0","afc0d0")
-	# High also adjusts the sky and transmitted light at the glazing.
+		_bind_lamp(inherited_key,1.28,.25 if _district else .16,"ffe4cd","8da4d7")
+		_bind_lamp(inherited_fill,.30,.082,"cdd9e0","8aa2c1")
+	# Apply the initial phase before reflections are captured.
 	set_preview_phase(phase)
 
+static func phase_at(minute: int) -> StringName:
+	var t := posmod(minute,1440)
+	if t < 360 or t >= 1320: return &"night"
+	if t < 480: return &"dawn"
+	if t < 1020: return &"day"
+	if t < 1140: return &"sunset"
+	return &"evening"
+
+func set_clock_minute(minute: int) -> bool:
+	return set_preview_phase(phase_at(minute))
+
 func set_preview_phase(mode:StringName) -> bool:
-	if mode!=&"day" and mode!=&"evening":return false
+	const FADE := {&"day":0., &"dawn":.58, &"sunset":.72, &"evening":1., &"night":1.}
+	if not FADE.has(mode):return false
 	if not is_inside_tree() or not can_process():return false
-	if _district and _sky_phase!=mode:
-		_sky_phase=mode
-		if _traffic:_traffic.call("set_evening",mode==&"evening")
-		_district.call("set_evening",mode==&"evening")
-		get_parent().call("set_sky_phase",mode==&"evening")
+	if _sky_phase==mode:return true
+	_sky_phase=mode
 	phase=mode
+	var fade: float = FADE[mode]
+	var lamps := mode != &"day"
+	if _traffic: _traffic.call("set_evening",lamps)
+	if _district:
+		_district.call("set_phase",lamps,fade)
+	if _bounded_shadows: _street_key.shadow_enabled = fade < 1.
+	sync_window_light()
+	_winter.set_phase(mode,fade)
 	for item:Dictionary in _lights:
 		var light:=item.node as DirectionalLight3D
 		if not is_instance_valid(light):continue
-		light.light_energy=float(item.day_energy if mode==&"day" else item.evening_energy)
-		light.light_color=item.day_colour if mode==&"day" else item.evening_colour
+		light.light_energy = lerpf(item.day_energy,item.evening_energy,fade)
+		light.light_color = item.day_colour.lerp(item.evening_colour,fade)
+		if mode == &"night": light.light_energy *= .49
+		if light == _street_key and lamps and fade < 1.:
+			light.light_color = Color("ff975f" if mode == &"sunset" else "ffc4b2")
 	return true
+
+func sync_window_light() -> void:
+	# The rig owns the unscaled window powers. Apply a phase once, including
+	# when the street enters the tree before the upgraded rooms build windows.
+	get_parent().call("set_sky_phase",phase)
 
 func descriptor() -> Dictionary:
 	return debug_status()
@@ -234,7 +266,7 @@ func debug_status() -> Dictionary:
 		"phase":phase,"native_render_permitted":draw,"process_permitted":can_process(),
 		"traffic_live":is_instance_valid(_traffic),"traffic_ticks":ticks,"kit_live":is_instance_valid(_kit),
 		"light_layer":LAYER,"physics":false,
-		"near_shadow_active":_bounded_shadows,"near_shadow_mask":NEAR_SHADOW_LAYER,
+		"near_shadow_active":_bounded_shadows and _street_key.shadow_enabled,"near_shadow_mask":NEAR_SHADOW_LAYER,
 		"near_shadow_chunks":_shadow_meshes.size() if _bounded_shadows else 0,
 		"near_shadow_triangles":_shadow_triangles if _bounded_shadows else 0,
 		"near_shadow_distance":float(SHADOW_REACH[tier_id]) if _bounded_shadows else 0.}

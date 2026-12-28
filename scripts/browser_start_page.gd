@@ -25,7 +25,8 @@ static func build(ui, parent: Control, startup: SceneTree=null) -> void:
 	var inset := parent.get_parent() as Control
 	if is_instance_valid(inset):
 		inset.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var home := Home.new(startup!=null)
+	# Keep only the static arena in the career, never live overview controls.
+	var home := Home.new(startup!=null,ui)
 	parent.add_child(home)
 	if startup!=null:
 		await home.build_sections(startup)
@@ -34,7 +35,7 @@ static func build(ui, parent: Control, startup: SceneTree=null) -> void:
 		if not _current(ui,home): return
 	var strip := ClockStyle.new()
 	home.add_child(strip)
-	strip.attach(ui)
+	await strip.attach(ui,startup)
 	if startup!=null:
 		await startup.process_frame
 		if not _current(ui,home): return

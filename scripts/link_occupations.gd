@@ -193,7 +193,7 @@ static func describe(person: Dictionary, ru: bool, club: String = "") -> Diction
 	var dota := Activity.dota_occupation(person)
 	if dota.is_empty() and explicit_kind in ["DOTA_PRO","DOTA_STREAMER"]: dota=explicit_kind
 	var background := ""
-	if not club.is_empty():
+	if not club.is_empty() or not str(person.get("career_life",{}).get("club","")).is_empty():
 		kind="CS_PRO"
 		background=exact
 	elif not dota.is_empty():

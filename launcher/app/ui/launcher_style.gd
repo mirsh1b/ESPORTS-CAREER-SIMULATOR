@@ -15,6 +15,9 @@ const ACCENT := Color("56f5c5")
 const BLUE := Color("74a8ff")
 const GREEN := Color("6bdf9f")
 const VIOLET := Color("c3a9ff")
+# Leave room for layout, drawing and input instead of spending a whole
+# display frame on every small group of controls.
+const BUILD_BUDGET_USEC := 3000
 
 static func make_theme() -> Theme:
 	var theme := Theme.new()

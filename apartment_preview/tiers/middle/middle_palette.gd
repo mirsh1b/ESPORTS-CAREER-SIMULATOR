@@ -8,18 +8,17 @@ var _textures: Dictionary = {}
 func _tex(id: String) -> Texture2D:
 	if _textures.has(id):return _textures[id]
 	var src := PATH+id+".webp"
-	var image := Image.new()
-	if FileAccess.file_exists(src):
-		if image.load_webp_from_buffer(FileAccess.get_file_as_bytes(src))==OK:
-			image.generate_mipmaps(id.ends_with("_n"))
-			var tx := ImageTexture.create_from_image(image)
-			tx.resource_name="Middle "+id
-			_textures[id]=tx
-			return tx
 	if ResourceLoader.exists(src):
 		var tx := load(src) as Texture2D
 		_textures[id]=tx
 		return tx
+	if FileAccess.file_exists(src):
+		var image := Image.load_from_file(src)
+		if image and not image.is_empty():
+			image.generate_mipmaps(id.ends_with("_n"))
+			var tx := ImageTexture.create_from_image(image)
+			_textures[id]=tx
+			return tx
 	_textures[id]=null
 	return null
 
@@ -68,7 +67,8 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular=.20
 		"floor_oak":
 			_skin(m,"oak_plank",.663,.58)
-			m.metallic_specular=.275
+			m.metallic_specular=.39
+			m.roughness=.82
 		"oak":
 			_skin(m,"oak_joinery",.653,.46)
 			m.metallic_specular=.293
@@ -82,6 +82,9 @@ func get_surface(id: String) -> StandardMaterial3D:
 			_skin(m,id,.873,.545)
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED
 			m.metallic_specular=.138
+			m.rim_enabled=true
+			m.rim=.21
+			m.rim_tint=.86
 		"quilt":
 			_skin(m,"quilt",.891,.669)
 			m.metallic_specular=.153

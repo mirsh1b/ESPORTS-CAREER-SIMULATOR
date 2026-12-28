@@ -39,8 +39,8 @@ func _initialize() -> void:
 	print("PASS: six unique training illustrations and cached career artwork")
 	# Career Home also draws the reserved Twitch tile. Require each known
 	# site by ID as well as a unique, cached drawing for the entire set.
-	const SITE_IDS := ["home","faceit","aim","cybershoke","cs-updates","messages","mail","team","market","skins","darknet","scene","settings","twitch"]
-	assert(SiteArt.SHAPES.size()==14 and SiteArt.SHAPES.has_all(SITE_IDS))
+	const SITE_IDS := ["home","faceit","aim","cybershoke","cs-updates","messages","mail","team","market","skins","darknet","scene","settings","twitch","scrims","case-rush","pc-store","housing"]
+	assert(SiteArt.SHAPES.size()==SITE_IDS.size() and SiteArt.SHAPES.has_all(SITE_IDS))
 	var site_hashes := {}
 	for site in SiteArt.SHAPES:
 		var icon := SiteArt.icon(site)
@@ -49,7 +49,7 @@ func _initialize() -> void:
 		var digest := icon.get_image().get_data().hex_encode().sha256_text()
 		assert(not site_hashes.has(digest),"Duplicate site artwork")
 		site_hashes[digest]=true
-	assert(site_hashes.size()==14)
+	assert(site_hashes.size()==SITE_IDS.size())
 	var mail_hashes := {}
 	for category in ["contract","network","medical","reward","message"]:
 		var icon := MailUI.letter_icon(category)
@@ -58,7 +58,7 @@ func _initialize() -> void:
 		var digest := icon.get_image().get_data().hex_encode().sha256_text()
 		assert(not mail_hashes.has(digest),"Duplicate mail artwork")
 		mail_hashes[digest]=true
-	print("PASS: 14 site badges and five mail category icons")
+	print("PASS: %d site badges and five mail category icons"%SITE_IDS.size())
 	var c := Data.fresh_career()
 	World.ensure_world(c)
 	var a := Art.avatar("npc_0000")

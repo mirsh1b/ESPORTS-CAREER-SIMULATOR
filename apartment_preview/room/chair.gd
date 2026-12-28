@@ -11,6 +11,7 @@ const THREAD := Color("938e79")
 
 var _travel:=SLIDE
 var _mono:=false
+var _starter:=false
 var _swivel: Node3D
 var _foam: Node3D
 var _wheels: Array[Node3D] = []
@@ -22,6 +23,8 @@ const BASE := Vector3(1.03,0,1.075)
 func populate() -> void:
 	var level:=int(Setup.read(root).get("chair",0))
 	_mono=level==2
+	_starter=level==1
+	if _starter:_travel=Vector3(.158,0,-.415)
 	if _mono:_travel=Vector3(.20,0,-.39)
 	_spider()
 	_flush("RunningGear")
@@ -48,7 +51,7 @@ func pose(weight: float) -> void:
 	root.rotation.y = PI*.5
 	# The seat swivels independently while the five-legged base rolls straight.
 	# Its foam and short pneumatic column take up 8 mm as weight settles.
-	_swivel.rotation.y = (1.64 if _mono else .197)*free
+	_swivel.rotation.y = (1.64 if _mono else (1.68 if _starter else .197))*free
 	_swivel.position.y = .008*smoothstep(.24,1.0,free)
 	# Upholstery settles 3.8 mm while the rigid seat frame and its
 	# collision/interaction anchors retain their original D positions.
@@ -111,7 +114,7 @@ func _spider() -> void:
 			SportSeat.Mono.spoke(self)
 		else:
 			cylinder(a,b,.029,"plastic",SHELL,12,.019)
-			tube([a+UP*.024,Vector3(0,.141,.129),b+UP*.015],.008,"rubber",DARK,6,3)
+			tube([a+UP*.024,Vector3(0,.141,.129),b+UP*.015],.008,"rubber",SportSeat.CRIMSON if _starter else DARK,6,3)
 			cylinder(Vector3(0,.055,.26),Vector3(0,.091,.26),.018,"plastic",DARK,12)
 		_caster(j,leg_yaw)
 		pop()

@@ -5,6 +5,11 @@ const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 # Form only appends events. Keep both arrays mutable and private to each owner.
 const NpcPages=preload("res://scripts/npc_history_pages.gd")
 const DIARIES := {"development":"history_v1","condition":"history"}
+const TRAINING_WINDOWS := ["matches","recent_matches"]
+const TRAINING_NUMBERS := ["day","rating","k","d","ow","ol"]
+const REPUTATION := "community_reputation_history"
+const REPUTATION_NUMBERS := ["day","before","after","delta"]
+enum RowKind { DIARY, TRAINING, REPUTATION_EVENT }
 
 # Only the disk owner submits freshly decoded, independent JSON profiles.
 # Always join even on a failed digest or a truncated later section. Workers
@@ -50,9 +55,52 @@ class Restore:
 		sample.make_read_only()
 		return sample
 
+	# Only the scalar record produced by TrainingPlan.observe is immutable.
+	# A read-only extension may still contain mutable arrays or dictionaries.
+	static func training_sample(row: Dictionary) -> bool:
+		if row.size()!=9 or not row.get("id") is String or not row.get("won") is bool or not row.get("opening_known") is bool: return false
+		for key in TRAINING_NUMBERS:
+			var value: Variant=row.get(key)
+			if not (value is int or value is float): return false
+		return true
+
+	static func _seal_training(training: Dictionary) -> void:
+		var matches: Variant=training.get("matches")
+		for field in TRAINING_WINDOWS:
+			var rows: Variant=training.get(field)
+			if not rows is Array or rows.is_read_only(): continue
+			var offset: int=matches.size()-rows.size() if field=="recent_matches" and matches is Array else -1
+			for i in rows.size():
+				var row: Variant=rows[i]
+				if not row is Dictionary or not training_sample(row): continue
+				row.make_read_only()
+				# JSON loses the link between the two windows. Reuse an exact
+				# suffix entry only, preserving types, order and late results.
+				if offset<0: continue
+				var original: Variant=matches[offset+i]
+				if original is Dictionary and original.is_read_only() and original==row and var_to_bytes(original)==var_to_bytes(row):
+					rows[i]=original
+
+	static func reputation_sample(row: Dictionary) -> bool:
+		if row.size()!=5 or not row.get("reason") is String: return false
+		for key in REPUTATION_NUMBERS:
+			var value: Variant=row.get(key)
+			if not (value is int or value is float): return false
+		return true
+
+	static func _seal_reputation(rows: Array) -> void:
+		if rows.is_read_only(): return
+		for row in rows:
+			if row is Dictionary and not row.is_read_only() and reputation_sample(row):
+				row.make_read_only()
+
 	# Only on the detached, parsed roster. Never freeze live caller-owned
 	# imports during a save, or affect the standalone JSON/NRZ readers.
 	static func seal_loaded(person: Dictionary) -> void:
+		var training: Variant=person.get("adaptive_training")
+		if training is Dictionary: _seal_training(training)
+		var reputation: Variant=person.get(REPUTATION)
+		if reputation is Array: _seal_reputation(reputation)
 		for key in DIARIES:
 			var parent: Variant=person.get(key)
 			if not parent is Dictionary: continue
@@ -101,13 +149,18 @@ class Restore:
 		for group in pending: WorkerThreadPool.wait_for_group_task_completion(group)
 		pending.clear()
 
-static func _copy_rows(rows: Array) -> Array:
+static func _copy_rows(rows: Array,kind: RowKind=RowKind.DIARY) -> Array:
 	var copy:=rows.duplicate()
-	if rows.size()>=64 and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"frozen_history_v1"):
+	if kind==RowKind.DIARY and rows.size()>=64 and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"frozen_history_v1"):
 		if ClassDB.class_call_static(&"NRNativeCoreV1",&"frozen_history_v1",rows)==true: return copy
 	for i in rows.size():
 		var row: Variant=rows[i]
-		if row is Dictionary and row.is_read_only() and row.get_typed_key_builtin()==TYPE_STRING: continue
+		if row is Dictionary and row.is_read_only():
+			if kind==RowKind.TRAINING:
+				if Restore.training_sample(row): continue
+			elif kind==RowKind.REPUTATION_EVENT:
+				if Restore.reputation_sample(row): continue
+			elif row.get_typed_key_builtin()==TYPE_STRING: continue
 		if row is Dictionary or row is Array: copy[i]=row.duplicate(true)
 	return copy
 
@@ -124,9 +177,28 @@ static func profile(person: Dictionary) -> Dictionary:
 		histories[key]=rows
 		source[key]=parent.duplicate()
 		source[key][field]=[]
+	var training: Variant=person.get("adaptive_training")
+	var windows: Dictionary={}
+	if training is Dictionary:
+		for field in TRAINING_WINDOWS:
+			var rows: Variant=training.get(field)
+			if not rows is Array or rows.is_empty(): continue
+			if windows.is_empty():
+				if histories.is_empty(): source=person.duplicate()
+				source["adaptive_training"]=training.duplicate()
+			windows[field]=rows
+			source["adaptive_training"][field]=[]
+	var reputation: Variant=person.get(REPUTATION)
+	var has_reputation: bool=reputation is Array and not reputation.is_empty()
+	if has_reputation:
+		if is_same(source,person): source=person.duplicate()
+		source[REPUTATION]=[]
 	var owned:=source.duplicate(true)
 	for key in histories:
 		owned[key][DIARIES[key]]=_copy_rows(histories[key])
+	for field in windows:
+		owned["adaptive_training"][field]=_copy_rows(windows[field],RowKind.TRAINING)
+	if has_reputation: owned[REPUTATION]=_copy_rows(reputation,RowKind.REPUTATION_EVENT)
 	return owned
 
 # Used only by the periodic writer, after joining the preceding write.
@@ -157,12 +229,17 @@ class Slice:
 static func _capture_slice(job: Slice) -> void:
 	var owned:=job.live.slice(0,0)
 	var hits:=0
+	# Consume the private slice in roster order. pop_back releases stale
+	# profiles as we go, including for typed arrays that cannot store null.
+	job.prior.reverse()
 	for i in job.live.size():
 		var person: Variant=job.live[i]
-		if i<job.prior.size() and person is Dictionary and job.prior[i] is Dictionary and person==job.prior[i]:
-			owned.append(job.prior[i])
+		var previous: Variant=job.prior.pop_back() if not job.prior.is_empty() else null
+		if person is Dictionary and previous is Dictionary and person==previous:
+			owned.append(previous)
 			hits+=1
 		else:
+			previous=null
 			var copy: Variant=_copy_person(person)
 			# Deep-copy the packed columns first: read-only page dictionaries do
 			# not make their PackedArrays immutable. This snapshot belongs only
@@ -186,7 +263,7 @@ static func capture(cache: Roster,players: Array,parallel: bool=true) -> Array:
 	for first in range(0,count,width):
 		var job:=Slice.new()
 		job.live=players.slice(first,first+width)
-		job.prior=cache.previous.slice(first,first+width)
+		job.prior=cache.previous.slice(first,mini(first+width,count))
 		jobs.append(job)
 	cache.previous=[]
 	for i in jobs.size():

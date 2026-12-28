@@ -18,7 +18,8 @@ func _initialize() -> void:
 		assert(float(d["potential"]) + 0.1 >= A.overall(d))
 		high += int(A.overall(d) >= 90.0)
 		sum_ovr += A.overall(d)
-	assert(counts == {"ORDINARY":900,"PROMISING":75,"TALENT":20,"PRODIGY":5})
+	# Five signature rookies, plus s1mple and the authored ScreaM profile.
+	assert(counts == {"ORDINARY":898,"PROMISING":75,"TALENT":21,"PRODIGY":6})
 	var visible := {"TALENT":0,"WORKER":0}
 	var normal_count := 0
 	var setback_count := 0
@@ -58,7 +59,7 @@ func _initialize() -> void:
 				break
 		if not tested:
 			assert(A.prospect_growth(sample,1440)>1.0)
-	assert(visible=={"TALENT":25,"WORKER":25})
+	assert(visible=={"TALENT":27,"WORKER":25})
 	assert(setback_count>0 and focused_count>0 and normal_count>0)
 	assert(A.prospect_label("TALENT","ru")=="Талант")
 	assert(A.prospect_label("WORKER","ru")=="Потенциальный талант")
@@ -149,7 +150,7 @@ func _initialize() -> void:
 		if profile["talent_class"]=="PRODIGY":
 			assert(profile.has("signature_style"))
 			signatures[profile["signature_style"]] = true
-	assert(unique_names.size()==W.POPULATION and signatures.size()==6)
+	assert(unique_names.size()==W.POPULATION and signatures.size()==7)
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(c))
 	W.ensure_world(saved)
 	for i in range(W.POPULATION):

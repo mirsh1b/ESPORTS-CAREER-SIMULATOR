@@ -4,6 +4,9 @@ const Archive = preload("res://scripts/stats_ui/archive.gd")
 const Ladder = preload("res://scripts/stats_ui/ladder.gd")
 const FaceitCore = preload("res://scripts/stats_ui/faceit_core.gd")
 const FaceitChrome = preload("res://scripts/stats_ui/faceit_stats_chrome.gd")
+# Load these scripts with the background StatsUI request, before the first tab click.
+const FaceitMaps = preload("res://scripts/stats_ui/faceit_maps.gd")
+const FaceitLast = preload("res://scripts/stats_ui/faceit_last_match.gd")
 
 const ArchiveTrend = Archive.ArchiveTrend
 const ArchiveColumns = Archive.ArchiveColumns
@@ -12,7 +15,7 @@ static func build_stats(ui) -> void:
 	var career: Dictionary = ui.career
 	var totals := Stats.safe_stats(career.get("stats_totals", {}))
 	if ui.faceit_workspace:
-		_build_faceit_stats(ui,career,totals)
+		_build_faceit_stats(ui,totals)
 		return
 	var n := int(totals["matches"])
 	var rounds := int(totals["rounds"])
@@ -90,23 +93,27 @@ static func build_stats(ui) -> void:
 		ui._card(last_page,"Нет полной таблицы последнего матча","Здесь появится статистика всех десяти игроков после матча с сохранённым отчётом.",0)
 	ui._finish_sections("SUMMARY")
 
-static func _build_faceit_stats(ui,c: Dictionary,totals: Dictionary) -> void:
+static func _build_faceit_stats(ui,totals: Dictionary) -> void:
 	FaceitChrome.mount(ui,totals)
 	var tabs: Array=[["SUMMARY","Обзор","Overview"],["DETAILS","Показатели","Performance"],["MAPS","Карты","Maps"],["RECORDS","Рекорды","Records"],["LAST","Последний матч","Last match"]]
 	var bar: HFlowContainer=ui._section_bar("PERSONAL_STATS",tabs,"SUMMARY")
 	FaceitChrome.tabs(ui,bar)
-	var summary: VBoxContainer=ui._section_content("SUMMARY")
-	var detail: VBoxContainer=ui._section_content("DETAILS")
-	var map_page: VBoxContainer=ui._section_content("MAPS")
-	var records: VBoxContainer=ui._section_content("RECORDS")
-	var last_page: VBoxContainer=ui._section_content("LAST")
-	FaceitCore.overview(ui,summary,c,totals)
-	FaceitCore.metrics(ui,detail,c,totals)
-	FaceitCore.records(ui,records,c,totals)
-	load("res://scripts/stats_ui/faceit_maps.gd").build(ui,map_page,c,totals)
-	load("res://scripts/stats_ui/faceit_last_match.gd").build(ui,last_page,c)
+	# Register every destination, including the saved one, before selecting it.
+	# A page refresh discards these sections together with the old account UI.
+	for item in tabs:
+		ui._section_content(item[0])
 	ui._finish_sections("SUMMARY")
 	FaceitChrome.finish(ui)
+
+static func build_faceit_section(ui,id: String,section: VBoxContainer) -> void:
+	var c: Dictionary=ui.career
+	var totals := Stats.safe_stats(c.get("stats_totals",{}))
+	match id:
+		"SUMMARY": FaceitCore.overview(ui,section,c,totals)
+		"DETAILS": FaceitCore.metrics(ui,section,c,totals)
+		"MAPS": FaceitMaps.build(ui,section,c,totals)
+		"RECORDS": FaceitCore.records(ui,section,c,totals)
+		"LAST": FaceitLast.build(ui,section,c)
 
 static func build_ladder(ui) -> void:
 	Ladder.build_ladder(ui)

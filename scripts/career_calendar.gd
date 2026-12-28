@@ -535,7 +535,7 @@ class DispatchIndex:
 
 # Only midnight advances salary, season and the independent NPC ladder.
 # Scheduled club matches use their published start minute; a busy or tired player is replaced.
-static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null, mix_prompt: Callable = Callable(), scrim_prompt: Callable = Callable()) -> void:
+static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null, mix_prompt: Callable = Callable(), scrim_prompt: Callable = Callable(), cover_prompt: Callable = Callable()) -> void:
 	# One cooperative writer per career. SaveManager refuses intermediate
 	# snapshots; independent identity checkpoints can still nest inside.
 	if tree!=null:
@@ -753,7 +753,10 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				elif Injuries.blocked(c,int(c.day)): absence="травма"
 				elif int(s.energy)<MATCH_ENERGY*initial_reserve: absence="не хватает энергии"
 				else: absence="слишком высокая усталость"
-			var amateur_played:=AmateurCircuit.advance(c,available,absence) if mix_due else 0
+			var choices:={}
+			if available and amateur_reserve>0 and cover_prompt.is_valid():
+				choices=await AmateurCircuit.captain_choices(c,cover_prompt)
+			var amateur_played:=AmateurCircuit.advance(c,available,absence,choices) if mix_due else 0
 			var amateur_us:=Time.get_ticks_usec()-amateur_started
 			if not profile.is_empty():
 				profile["club_evening_us"]=int(profile.get("club_evening_us",0))+club_us

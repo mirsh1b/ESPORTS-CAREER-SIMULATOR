@@ -53,35 +53,33 @@ static func rookie_lineup(players: Array) -> bool:
 static func lineup(c: Dictionary,entry: Dictionary,day: int,check_busy: bool=true) -> Array:
 	return _resolve(c,entry,day,check_busy,{}).get("players",[])
 
-# A stand-in plays only this series. Never edit the team's permanent roster,
-# lend another entrant, or let a stronger tier into a rookie bracket.
-static func _stand_in(c: Dictionary,e: Dictionary,out: Dictionary,live: Array,used: Dictionary) -> Dictionary:
-	var day:=int(e.day)
-	var level:=int(out.get("elo",650))
-	var tier:=GameData.tier_for_elo(level)
-	var busy:=Activity.faceit_busy_index(c)
-	var pool: Array=[]
-	var social: Dictionary=c.get("faceit_social",{})
-	var home: Array=c.get("pro_career",{}).get("amateur",{}).get("roster",[])
-	for p in c.get("faceit_players",[]):
-		var id:=str(p.get("id",""))
-		var elo:=int(p.get("elo",650))
-		if id in social.get("blocked",[]) or id in social.get("muted",[]): continue
-		if id in home or used.has(id) or busy.has(id) or not p.has("career_life") or bool(p.get("faceit_no_account",false)): continue
-		if absi(elo-level)>200 or GameData.tier_for_elo(elo)!=tier: continue
-		if not R.membership_reason(c,id).is_empty(): continue
-		var cost:=absi(elo-level)+(0 if p.get("preferred_role")==out.get("preferred_role") else 100)
-		pool.append({"id":id,"cost":cost,"person":p})
-	pool.sort_custom(func(x,y):return x.cost<y.cost if x.cost!=y.cost else x.id<y.id)
-	for candidate in pool:
-		var p: Dictionary=candidate.person
-		if Moderation.banned(c,candidate.id,day) or Activity.fixture_unavailable(c,p,day,TIME,live,true): continue
-		if Activity.cup_overlaps(p,day,TIME,100*Format.best_of(e)): continue
-		used[candidate.id]=true
-		return p
-	return {}
+const Cover=preload("res://scripts/amateur_cover.gd")
 
-static func _resolve(c: Dictionary,entry: Dictionary,day: int,check_busy: bool,e: Dictionary,used: Dictionary={}) -> Dictionary:
+static func _used(e:Dictionary)->Dictionary:
+	var used:={}
+	for team in e.teams:
+		for id in team.roster: used[id]=true
+	for previous in e.results:
+		for change in previous.get("changes",[]): used[change["in"]]=true
+	return used
+
+# Only the calendar yields. The actual match revalidates every chosen ID
+# against the same three-person shortlist before recording any results.
+static func captain_choices(c:Dictionary,prompt:Callable)->Dictionary:
+	var e:=current(c)
+	var index:=Format.human_index(e)
+	var choices:={}
+	if not prompt.is_valid() or index<0 or Ballot.captain(c)!="you" or player_reserve(c,int(c.day))==0: return choices
+	for slot in 4:
+		var side:=_resolve(c,e.teams[index],int(e.day),true,e,_used(e),choices)
+		if not side.has("offer"): break
+		var offer:Dictionary=side.offer
+		var selected:String=await prompt.call(offer)
+		choices[offer.out]=selected
+		if selected.is_empty() or not offer.candidates.any(func(row):return row.id==selected): break
+	return choices
+
+static func _resolve(c: Dictionary,entry: Dictionary,day: int,check_busy: bool,e: Dictionary,used: Dictionary={},choices: Dictionary={}) -> Dictionary:
 	var key:=str(entry.get("key",""))
 	var own:=key=="player"
 	var ids: Array=entry.get("roster",[])
@@ -121,8 +119,16 @@ static func _resolve(c: Dictionary,entry: Dictionary,day: int,check_busy: bool,e
 		if check_busy and why.is_empty(): why=Activity.Presence.fixture_block(c,p,day,TIME,live)
 		if not why.is_empty():
 			if e.is_empty(): return {"reason":nick+" — "+why}
-			var replacement:=_stand_in(c,e,p,live,used)
-			if replacement.is_empty(): return {"reason":nick+" — "+why+", нет замены"}
+			var offer:=Cover.offer(c,e,entry,p,why,live,used)
+			var manual:=own and Ballot.captain(c)=="you"
+			var failure:=nick+" — "+why
+			if manual and not choices.has(id): return {"offer":offer,"reason":failure+", замена не выбрана"}
+			if offer.candidates.is_empty(): return {"reason":failure+", нет замены"}
+			var selected:=str(choices[id] if manual else offer.candidates[0].id)
+			if selected.is_empty(): return {"reason":failure+", капитан отказался от замены"}
+			if not offer.candidates.any(func(row):return row.id==selected): return {"reason":failure+", замена недоступна"}
+			var replacement:=A.owner(c,selected)
+			used[selected]=true
 			changes.append({"out":id,"in":replacement.id,"note":"%s вместо %s (%s)"%[replacement.name,nick,why]})
 			p=replacement
 		result.append(p)
@@ -212,6 +218,7 @@ static func auto_schedule(c: Dictionary) -> bool:
 	var accepted:=eligible and teams.size()==4
 	if teams.size()==4:
 		s.event=create_event(teams,start)
+		s.event["rookie"]=s.archive.is_empty()
 		if accepted: Ballot.team(c)["recruitment_v1"]=true
 	Ballot.close(c,start,accepted)
 	return teams.size()==4
@@ -269,23 +276,22 @@ static func _settle(c: Dictionary,e: Dictionary,ia: int,ib: int,ours: Array,thei
 	rng.seed=seed
 	load("res://scripts/living_world.gd").social_match(ours.filter(func(p):return p["id"]!="you"),theirs.filter(func(p):return p["id"]!="you"),won,rng,c,day)
 
-static func _side(c: Dictionary,e: Dictionary,index: int,missed: String,used: Dictionary) -> Dictionary:
+static func _side(c: Dictionary,e: Dictionary,index: int,missed: String,used: Dictionary,choices: Dictionary) -> Dictionary:
 	if index<0: return {"reason":"нет участника после полуфинала"}
 	var team: Dictionary=e.teams[index]
 	if team.key=="player" and not missed.is_empty(): return {"reason":missed}
-	return _resolve(c,team,int(e.day),true,e,used)
+	return _resolve(c,team,int(e.day),true,e,used,choices)
 
-static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: bool,reason: String="") -> int:
+static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: bool,reason: String="",choices: Dictionary={}) -> int:
 	var day:=int(e["day"])
 	var human:=Format.human_index(e)
-	var used:={}
-	for team in e.teams:
-		for id in team.roster: used[id]=true
-	for previous in e.results:
-		for change in previous.get("changes",[]): used[change["in"]]=true
+	var used:=_used(e)
 	var missed:="" if allow_player else (reason if not reason.is_empty() else "вы пропустили матч")
-	var left:=_side(c,e,ia,missed,used)
-	var right:=_side(c,e,ib,missed,used)
+	var sides:={}
+	for index in ([ib,ia] if ib==human and human>=0 else [ia,ib]):
+		sides[index]=_side(c,e,index,missed,used,choices)
+	var left:Dictionary=sides[ia]
+	var right:Dictionary=sides[ib]
 	var ours: Array=left.get("players",[])
 	var theirs: Array=right.get("players",[])
 	var bo:=Format.best_of(e)
@@ -423,13 +429,13 @@ static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 
 # Called from the authoritative calendar at 18:00, even without the player.
 # An event cannot be re-run by opening the UI, saving or loading.
-static func advance(c: Dictionary,allow_player: bool,reason: String="") -> int:
+static func advance(c: Dictionary,allow_player: bool,reason: String="",choices: Dictionary={}) -> int:
 	var e:=current(c)
 	if e.is_empty() or int(e["day"])!=int(c["day"]): return 0
 	var before:=int(Data.state(c)["amateur"].get("matches",0))
 	if int(e["round"])==0:
-		var first:=_match(c,e,0,1,allow_player,reason)
-		var second:=_match(c,e,2,3,allow_player,reason)
+		var first:=_match(c,e,0,1,allow_player,reason,choices)
+		var second:=_match(c,e,2,3,allow_player,reason,choices)
 		e["finalists"]=[first,second]
 		e["round"]=1
 		e["day"]=Format.final_day(e)
@@ -441,7 +447,7 @@ static func advance(c: Dictionary,allow_player: bool,reason: String="") -> int:
 				Ballot.post(c,"Вышли в финал %s! %s. Оставьте время на всю серию."%[e.name,Format.fixture(e)]+note,e)
 			else: Ballot.post(c,"Выбыли из %s. Финал %s пройдёт без нас."%[e.name,Format.Dates.date_text(int(e.day))]+note,e)
 	else:
-		var winner:=_match(c,e,int(e["finalists"][0]),int(e["finalists"][1]),allow_player,reason)
+		var winner:=_match(c,e,int(e["finalists"][0]),int(e["finalists"][1]),allow_player,reason,choices)
 		var human:=Format.human_index(e)
 		finish(c,e,winner)
 		if human>=0 and human in e.finalists and R.active(c):

@@ -29,6 +29,11 @@ func fixture(extras:int=4) -> Dictionary:
 		if i>=4: p.career_life.mix=team.key
 	C.state(c).event=C.create_event(teams,c.day)
 	c.pro_career.amateur={"roster":teams[0].roster.slice(1),"name":"Пять","matches":0,"wins":0,"titles":0,"created":4,"recruitment_v1":true}
+	c.faceit_social={"friendship_v2":true,"friends":[],"shared_matches":{}}
+	for i in range(19,19+extras):
+		var id:String=c.faceit_players[i].id
+		c.faceit_social.friends.append(id)
+		for j in [4,9,14]: c.faceit_players[j].career_life.relations[id]=2
 	return c
 
 func _initialize()->void:
@@ -44,7 +49,13 @@ func _initialize()->void:
 	C.Activity.LifeTime.reserve(c.faceit_players[4],5,C.TIME,30,"DEATHMATCH")
 	c.faceit_players[19].elo=1000
 	C.Activity.LifeTime.reserve(c.faceit_players[20],5,C.TIME,30,"TRAINING")
-	assert(C.advance(c,true)==1)
+	var pick:=func(offer:Dictionary)->String:
+		assert(offer.candidates.size()==2)
+		return offer.candidates[1].id
+	var selection:=await C.captain_choices(c,pick)
+	assert(selection[own.id]==c.faceit_players[22].id)
+	assert(C.advance(c,true,"",selection)==1)
+	assert(e.results[0].maps[0].scoreboard.any(func(p):return p.id==selection[own.id] and int(p.team)==0))
 	var semi:Dictionary=e.results[0]
 	assert(semi.kind=="PLAYED" and semi.participants.size()==10 and semi.changes.size()==2)
 	assert(not own.id in semi.participants and not c.faceit_players[4].id in semi.participants)
@@ -84,4 +95,72 @@ func _initialize()->void:
 	assert(missed.kind=="FORFEIT" and missed.winner==2 and missed.reason.contains("энергии"))
 	assert(C.match_note({"kind":"FORFEIT"})=="Причина не записана")
 	print("PASS no cover, attendance, legacy receipts")
+	c=fixture(8)
+	e=C.current(c)
+	e.rookie=false
+	c.elo=2000
+	for i in range(4): c.faceit_players[i].elo=2000
+	c.faceit_players[0].elo=3000
+	# Average is 2200 despite the missing starter having 3000.
+	for i in range(19,27): c.faceit_players[i].elo=2200
+	c.faceit_players[19].elo=2401
+	c.faceit_players[20].elo=2400
+	c.faceit_social.friends=[c.faceit_players[19].id,c.faceit_players[20].id,c.faceit_players[21].id]
+	c.faceit_players[3].career_life.relations[c.faceit_players[22].id]=2
+	c.faceit_social.shared_matches[c.faceit_players[23].id]={"played":1}
+	c.faceit_social.blocked=[c.faceit_players[21].id]
+	C.Activity.LifeTime.reserve(c.faceit_players[0],5,C.TIME,30,"DEATHMATCH")
+	var shown:=[]
+	var select:=func(offer:Dictionary)->String:
+		assert(offer.avg==2200 and offer.limit==2400)
+		for player in offer.candidates: shown.append(player.id)
+		return offer.candidates.back().id
+	selection=await C.captain_choices(c,select)
+	assert(shown.size()==3 and c.faceit_players[20].id in shown and c.faceit_players[22].id in shown and c.faceit_players[23].id in shown)
+	assert(not c.faceit_players[19].id in shown and not c.faceit_players[21].id in shown and not c.faceit_players[24].id in shown)
+	c.faceit_players[20].elo=2401
+	assert(C.advance(c,true,"",selection)==0)
+	assert(e.results[0].kind=="FORFEIT" and e.results[0].reason.contains("замена недоступна"))
+	print("PASS team average ceiling, known contacts only, blocked and stale choice")
+	c=fixture()
+	e=C.current(c)
+	e.round=1
+	e.finalists=[0,2]
+	e.final_bo=1
+	C.reserve(e,e.finalists)
+	c.calendar={"minute":1079,"energy":100}
+	C.Activity.LifeTime.reserve(c.faceit_players[0],5,C.TIME,30,"DEATHMATCH")
+	var selected:=[]
+	var choose:=func(offer:Dictionary)->String:
+		assert(offer.candidates.size()==3)
+		selected.append(offer.candidates[1].id)
+		return selected.back()
+	await Calendar.advance(c,1,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),Callable(),choose)
+	assert(selected.size()==1)
+	assert(C.state(c).archive[0].results[0].changes[0]["in"]==selected[0])
+	print("PASS final kickoff uses the captain's second choice")
+	c=fixture(6)
+	e=C.current(c)
+	for i in [0,1]:
+		C.Activity.LifeTime.reserve(c.faceit_players[i],5,C.TIME,30,"AIM DUEL")
+	var picks:=[]
+	var repeat_pick:=func(offer:Dictionary)->String:
+		await process_frame
+		assert(offer.avg==627 and offer.limit==827 and offer.candidates.size()==3)
+		assert(offer.candidates.all(func(row):return row.id not in picks))
+		picks.append(offer.candidates.front().id)
+		return picks.back()
+	selection=await C.captain_choices(c,repeat_pick)
+	assert(picks.size()==2 and selection.size()==2)
+	assert(C.advance(c,true,"",selection)==1 and e.results[0].changes.size()==2)
+	print("PASS two captain decisions use the same registered five and distinct substitutes")
+	c=fixture()
+	e=C.current(c)
+	c.pro_career.amateur.origin_mix="mix_qa"
+	c.pro_career.amateur.captain=c.faceit_players[2].id
+	C.Activity.LifeTime.reserve(c.faceit_players[0],5,C.TIME,30,"DEATHMATCH")
+	selection=await C.captain_choices(c,repeat_pick)
+	assert(selection.is_empty() and picks.size()==2)
+	assert(C.advance(c,true)==1 and e.results[0].changes.size()==1)
+	print("PASS NPC captain handles a replacement without prompting the player")
 	quit()

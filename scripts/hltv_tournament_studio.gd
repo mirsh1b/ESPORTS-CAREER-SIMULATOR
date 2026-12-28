@@ -621,6 +621,7 @@ func _match_tile(p: Control,m: Dictionary) -> Button:
 	var id:=str(m.id)
 	var active:=id==current_match
 	var tip:="%s — %s  ·  %s  ·  %s %s  ·  %s"%[_team_label(m.a),_team_label(m.b),m.format,m.date,m.time,F.STATUS[m.status][0]]
+	if not str(m.get("note","")).is_empty(): tip+="\n"+str(m.note)
 	var tile:=Kit.btn(p,tip,0,0,0,0,_select_match.bind(id),Kit.SELECTED if active else INSET,BLUE if active else (GOLD if m.stage=="Финал" else EDGE),8)
 	tile.name=("Game_"+id).validate_node_name()
 	tile.custom_minimum_size.y=103
@@ -636,6 +637,7 @@ func _match_tile(p: Control,m: Dictionary) -> Button:
 		var points:=F.points(m,key)
 		var other:=F.points(m,"b" if key=="a" else "a")
 		var won: bool=m.status=="done" and points.is_valid_int() and other.is_valid_int() and int(points)>int(other)
+		if m.status=="technical" and points=="В": won=true
 		var row:=_team_row(box,str(m[key]))
 		_lbl(row,points,18,MINT if won else INK,true)
 	pass_clicks(margin)
@@ -689,6 +691,9 @@ func _selected_series(p: Control,e: Dictionary,m: Dictionary) -> void:
 	_lbl(header,str(m.stage)+"  ·  "+str(m.format),18,INK,true)
 	_lbl(header,str(m.date)+("   "+str(m.time) if m.status!="next" else ""),17,SKY,true)
 	_series_score(summary,m,true)
+	if not str(m.get("note","")).is_empty():
+		var detail:=_para(summary,str(m.note),17,GOLD if m.status=="technical" else SECOND)
+		detail.name="OpenCupNote"
 	if str(m.stage)=="Финал" and not str(e.champion).is_empty():
 		_para(summary,"Победитель   ·   "+_team_label(e.champion),19,GOLD)
 	var actions:=header
@@ -696,7 +701,9 @@ func _selected_series(p: Control,e: Dictionary,m: Dictionary) -> void:
 	var maps:=_v(row,6)
 	_wide(maps)
 	maps.alignment=BoxContainer.ALIGNMENT_CENTER
-	if m.maps.is_empty():
+	if m.status=="technical" and not str(m.get("note","")).is_empty():
+		_para(maps,"Матч не состоялся.",17,MUTED)
+	elif m.maps.is_empty():
 		_para(maps,"Результаты карт появятся по ходу серии." if m.status in ["next","live"] else "Нет сохранённых карт.",17,MUTED)
 	for i in m.maps.size():
 		var map: Dictionary=m.maps[i]

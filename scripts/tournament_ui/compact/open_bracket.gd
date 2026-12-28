@@ -154,4 +154,10 @@ static func _tile(ui,parent:Control,e:Dictionary,index:int,pair:Array,played:Dic
 		Stats.map_links(ui,foot,e,played)
 		var stats:=foot.find_child("OpenCircuitMapStats",false,false) as Button
 		if stats:stats.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	var note:=Circuit.match_note(played)
+	if not note.is_empty():
+		var detail:=U.label(box,note,15,U.GOLD if technical else U.BODY)
+		detail.name="OpenCupNote"
+		detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		detail.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	return card

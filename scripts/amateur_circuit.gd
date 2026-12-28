@@ -51,38 +51,82 @@ static func rookie_lineup(players: Array) -> bool:
 	return true
 
 static func lineup(c: Dictionary,entry: Dictionary,day: int,check_busy: bool=true) -> Array:
-	var key := str(entry.get("key",""))
-	var own := key=="player"
+	return _resolve(c,entry,day,check_busy,{}).get("players",[])
+
+# A stand-in plays only this series. Never edit the team's permanent roster,
+# lend another entrant, or let a stronger tier into a rookie bracket.
+static func _stand_in(c: Dictionary,e: Dictionary,out: Dictionary,live: Array,used: Dictionary) -> Dictionary:
+	var day:=int(e.day)
+	var level:=int(out.get("elo",650))
+	var tier:=GameData.tier_for_elo(level)
+	var busy:=Activity.faceit_busy_index(c)
+	var pool: Array=[]
+	var social: Dictionary=c.get("faceit_social",{})
+	var home: Array=c.get("pro_career",{}).get("amateur",{}).get("roster",[])
+	for p in c.get("faceit_players",[]):
+		var id:=str(p.get("id",""))
+		var elo:=int(p.get("elo",650))
+		if id in social.get("blocked",[]) or id in social.get("muted",[]): continue
+		if id in home or used.has(id) or busy.has(id) or not p.has("career_life") or bool(p.get("faceit_no_account",false)): continue
+		if absi(elo-level)>200 or GameData.tier_for_elo(elo)!=tier: continue
+		if not R.membership_reason(c,id).is_empty(): continue
+		var cost:=absi(elo-level)+(0 if p.get("preferred_role")==out.get("preferred_role") else 100)
+		pool.append({"id":id,"cost":cost,"person":p})
+	pool.sort_custom(func(x,y):return x.cost<y.cost if x.cost!=y.cost else x.id<y.id)
+	for candidate in pool:
+		var p: Dictionary=candidate.person
+		if Moderation.banned(c,candidate.id,day) or Activity.fixture_unavailable(c,p,day,TIME,live,true): continue
+		if Activity.cup_overlaps(p,day,TIME,100*Format.best_of(e)): continue
+		used[candidate.id]=true
+		return p
+	return {}
+
+static func _resolve(c: Dictionary,entry: Dictionary,day: int,check_busy: bool,e: Dictionary,used: Dictionary={}) -> Dictionary:
+	var key:=str(entry.get("key",""))
+	var own:=key=="player"
 	var ids: Array=entry.get("roster",[])
-	if ids.size()!=5: return []
+	var invalid:={"reason":"состав не совпадает с заявкой"}
+	if ids.size()!=5: return invalid
 	var a: Dictionary=c.get("pro_career",{}).get("amateur",{})
 	if own:
-		if not R.active(c) or not same(ids,["you"]+a.get("roster",[])): return []
+		if not R.active(c) or not same(ids,["you"]+a.get("roster",[])): return invalid
 	else:
 		var mix: Dictionary=c.get("living_world",{}).get("mixes",{}).get(key,{})
-		if mix.is_empty() or not same(ids,mix.get("roster",[])): return []
-	var world = load("res://scripts/faceit_world.gd")
+		if mix.is_empty() or not same(ids,mix.get("roster",[])): return invalid
+	var world=load("res://scripts/faceit_world.gd")
 	var live: Array=world.live_ids(c) if check_busy else []
-	var used := {}
+	var seen:={}
 	var result: Array=[]
+	var changes: Array=[]
 	for raw in ids:
-		var id := str(raw)
-		if used.has(id) or Staff.is_staff(id) or A.owner_id(id)!=id: return []
-		used[id]=true
+		var id:=str(raw)
+		if seen.has(id) or Staff.is_staff(id) or A.owner_id(id)!=id: return invalid
+		seen[id]=true
 		if id=="you":
-			if not own or Injuries.blocked(c,day): return []
+			if not own: return invalid
+			if Injuries.blocked(c,day): return {"reason":"вы травмированы"}
 			var player: Dictionary=world.player_profile(c)
 			player["elo"]=int(A.primary(c,"elo",650))
 			player["account_id"]="main"
 			result.append(player)
 			continue
 		var p:=A.owner(c,id)
-		if p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)) or Injuries.blocked(p,day) or Moderation.banned(c,id,day): return []
+		if p.is_empty(): return {"reason":"нет профиля участника"}
+		var nick:=str(p.get("name",id))
+		if p.has("retired_day") or bool(p.get("retired",false)): return {"reason":nick+" завершил карьеру"}
+		if Moderation.banned(c,id,day): return {"reason":nick+" — блокировка"}
 		var life: Dictionary=p.get("career_life",{})
-		if not str(life.get("club","")).is_empty() or str(life.get("mix",""))!=("" if own else key): return []
-		if check_busy and Activity.fixture_unavailable(c,p,day,TIME,live): return []
+		if not str(life.get("club","")).is_empty() or str(life.get("mix",""))!=("" if own else key): return {"reason":nick+" сменил команду"}
+		var why:="травма" if Injuries.blocked(p,day) else ""
+		if check_busy and why.is_empty(): why=Activity.Presence.fixture_block(c,p,day,TIME,live)
+		if not why.is_empty():
+			if e.is_empty(): return {"reason":nick+" — "+why}
+			var replacement:=_stand_in(c,e,p,live,used)
+			if replacement.is_empty(): return {"reason":nick+" — "+why+", нет замены"}
+			changes.append({"out":id,"in":replacement.id,"note":"%s вместо %s (%s)"%[replacement.name,nick,why]})
+			p=replacement
 		result.append(p)
-	return result
+	return {"players":result,"changes":changes}
 
 # Use the same club-style roles in league fixtures and official amateur cups.
 # Registration remains authoritative for membership; this is only a tactical plan.
@@ -101,6 +145,7 @@ static func _fixture_roles(c: Dictionary,entry: Dictionary,players: Array) -> Di
 	var key:=str(entry.get("key",""))
 	var record: Dictionary=c.get("pro_career",{}).get("amateur",{}) if key=="player" else c.get("living_world",{}).get("mixes",{}).get(key,{})
 	var human_role:=str(c.get("preferred_role","")) if key=="player" else ""
+	if players.any(func(p):return not p.id in entry.roster): record=record.duplicate()
 	return ClubRoles.stable_plan(players,record,human_role)
 
 # Draw from real, distinct fives. Prioritize a similar rating for the
@@ -126,10 +171,16 @@ static func field(c: Dictionary,start: int,with_player: bool) -> Array:
 		var players:=lineup(c,entry,start,false)
 		if players.size()!=5 or (rookie and not rookie_lineup(players)): continue
 		if players.any(func(p): return not Activity.work_status(p,start,TIME).is_empty()): continue
+		# Prefer a full starting five on both dates, without closing the
+		# bracket to a team that may need cover in the final.
+		var final_busy:=players.filter(func(p):return not Activity.work_status(p,start+1,TIME).is_empty()).size()
 		var draw:=posmod(("%s/cup/%d"%[key,start]).hash(),2147483647)
 		var gap:=floori(absf(average(players)-target)/100.0) if with_player else 0
-		pool.append({"team":entry,"gap":gap,"draw":draw})
-	pool.sort_custom(func(x,y):return x.gap<y.gap if x.gap!=y.gap else x.draw<y.draw)
+		pool.append({"team":entry,"gap":gap,"draw":draw,"final_busy":final_busy})
+	pool.sort_custom(func(x,y):
+		if x.gap!=y.gap: return x.gap<y.gap
+		if x.final_busy!=y.final_busy: return x.final_busy<y.final_busy
+		return x.draw<y.draw)
 	for row in pool:
 		if row.team.roster.any(func(id):return used.has(id)): continue
 		for id in row.team.roster: used[id]=true
@@ -218,14 +269,34 @@ static func _settle(c: Dictionary,e: Dictionary,ia: int,ib: int,ours: Array,thei
 	rng.seed=seed
 	load("res://scripts/living_world.gd").social_match(ours.filter(func(p):return p["id"]!="you"),theirs.filter(func(p):return p["id"]!="you"),won,rng,c,day)
 
-static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: bool) -> int:
+static func _side(c: Dictionary,e: Dictionary,index: int,missed: String,used: Dictionary) -> Dictionary:
+	if index<0: return {"reason":"нет участника после полуфинала"}
+	var team: Dictionary=e.teams[index]
+	if team.key=="player" and not missed.is_empty(): return {"reason":missed}
+	return _resolve(c,team,int(e.day),true,e,used)
+
+static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: bool,reason: String="") -> int:
 	var day:=int(e["day"])
 	var human:=Format.human_index(e)
-	var ours: Array=lineup(c,e["teams"][ia],day) if ia>=0 and (ia!=human or allow_player) else []
-	var theirs: Array=lineup(c,e["teams"][ib],day) if ib>=0 and (ib!=human or allow_player) else []
+	var used:={}
+	for team in e.teams:
+		for id in team.roster: used[id]=true
+	for previous in e.results:
+		for change in previous.get("changes",[]): used[change["in"]]=true
+	var missed:="" if allow_player else (reason if not reason.is_empty() else "вы пропустили матч")
+	var left:=_side(c,e,ia,missed,used)
+	var right:=_side(c,e,ib,missed,used)
+	var ours: Array=left.get("players",[])
+	var theirs: Array=right.get("players",[])
 	var bo:=Format.best_of(e)
 	var row: Dictionary={"day":day,"a":ia,"b":ib,"round":e["round"],"winner":-1,"kind":"FORFEIT","score":"","map":"","best_of":bo,"maps":[]}
 	if ours.size()==5 and theirs.size()==5:
+		var changes: Array=[]
+		for index in [ia,ib]:
+			for change in (left if index==ia else right).changes:
+				change["team"]=index
+				changes.append(change)
+		if not changes.is_empty(): row["changes"]=changes
 		var seed:=posmod(("%d/%d/%d/%d"%[int(e["start"]),int(e["round"]),ia,ib]).hash(),2147483647)
 		var order:=Format.map_order(MAPS,seed)
 		var wins_a:=0
@@ -269,10 +340,35 @@ static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: boo
 		row["map"]=str(row["maps"][0]["map"]) if bo==1 else ""
 		row["score"]=str(row["maps"][0]["score"]) if bo==1 else "%d:%d"%[wins_a,wins_b]
 		row["winner"]=ia if wins_a>wins_b else ib
-	elif ours.size()==5: row["winner"]=ia
-	elif theirs.size()==5: row["winner"]=ib
+	else:
+		var notes:=PackedStringArray()
+		for index in [ia,ib]:
+			var side: Dictionary=left if index==ia else right
+			if side.has("reason"):
+				var name:=str(e.teams[index].name) if index>=0 else "Финал"
+				notes.append(name+" — "+str(side.reason))
+		row["reason"]=" · ".join(notes)
+		if ours.size()==5: row["winner"]=ia
+		elif theirs.size()==5: row["winner"]=ib
 	e["results"].append(row)
 	return int(row["winner"])
+
+static func match_note(row: Dictionary) -> String:
+	if row.get("kind")=="FORFEIT":
+		return str(row.get("reason","Причина не записана"))
+	var notes:=PackedStringArray()
+	for change in row.get("changes",[]):
+		if change is Dictionary and change.has("note"): notes.append(str(change.note))
+	return "" if notes.is_empty() else "Замены · "+" · ".join(notes)
+
+static func result_notice(row: Dictionary,human: int) -> String:
+	var info:=match_note(row)
+	if info.is_empty(): return ""
+	if row.kind=="FORFEIT":
+		var outcome:="Техническая победа" if int(row.winner)==human else "Техническое поражение"
+		if int(row.winner)<0: outcome="Обе команды выбыли"
+		return " "+outcome+". "+info
+	return " "+info
 
 static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 	var s:=state(c)
@@ -294,7 +390,14 @@ static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 			if row["kind"]=="PLAYED" and champion in [int(row["a"]),int(row["b"])]:
 				for id in row.get("participants",[]): participants[id]=true
 		var team: Dictionary=e["teams"][champion]
-		for id in team["roster"]:
+		# One payout per registered slot. If the starter never played, the
+		# last stand-in who actually covered that slot receives its prize.
+		var cover:={}
+		for row in e.results:
+			for change in row.get("changes",[]):
+				if int(change.team)==champion: cover[change.out]=change["in"]
+		for starter in team["roster"]:
+			var id:=str(starter if participants.has(starter) else cover.get(starter,""))
 			if not participants.has(id): continue
 			if id=="you":
 				var pro:=Data.state(c)
@@ -320,28 +423,30 @@ static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 
 # Called from the authoritative calendar at 18:00, even without the player.
 # An event cannot be re-run by opening the UI, saving or loading.
-static func advance(c: Dictionary,allow_player: bool) -> int:
+static func advance(c: Dictionary,allow_player: bool,reason: String="") -> int:
 	var e:=current(c)
 	if e.is_empty() or int(e["day"])!=int(c["day"]): return 0
 	var before:=int(Data.state(c)["amateur"].get("matches",0))
 	if int(e["round"])==0:
-		var first:=_match(c,e,0,1,allow_player)
-		var second:=_match(c,e,2,3,allow_player)
+		var first:=_match(c,e,0,1,allow_player,reason)
+		var second:=_match(c,e,2,3,allow_player,reason)
 		e["finalists"]=[first,second]
 		e["round"]=1
 		e["day"]=Format.final_day(e)
 		reserve(e,e["finalists"])
 		var human:=Format.human_index(e)
 		if human>=0 and R.active(c):
+			var note:=result_notice(e.results[0 if human<2 else 1],human)
 			if human in e.finalists:
-				Ballot.post(c,"Вышли в финал %s! %s. Оставьте время на всю серию."%[e.name,Format.fixture(e)],e)
-			else: Ballot.post(c,"Выбыли из %s. Финал %s пройдёт без нас."%[e.name,Format.Dates.date_text(int(e.day))],e)
+				Ballot.post(c,"Вышли в финал %s! %s. Оставьте время на всю серию."%[e.name,Format.fixture(e)]+note,e)
+			else: Ballot.post(c,"Выбыли из %s. Финал %s пройдёт без нас."%[e.name,Format.Dates.date_text(int(e.day))]+note,e)
 	else:
-		var winner:=_match(c,e,int(e["finalists"][0]),int(e["finalists"][1]),allow_player)
+		var winner:=_match(c,e,int(e["finalists"][0]),int(e["finalists"][1]),allow_player,reason)
 		var human:=Format.human_index(e)
 		finish(c,e,winner)
 		if human>=0 and human in e.finalists and R.active(c):
 			var result: String="Победа в %s!"%e.name if winner==human else "Финал %s завершён."%e.name
+			result+=result_notice(e.results.back(),human)
 			if int(e.player_prize)>0: result+=" Твои призовые — $%d."%int(e.player_prize)
 			Ballot.post(c,result,e)
 	return maxi(0,int(Data.state(c)["amateur"].get("matches",0))-before)

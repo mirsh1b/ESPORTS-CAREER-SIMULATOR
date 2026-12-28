@@ -118,6 +118,7 @@ static func search(parent: Control, key: String, hint: String) -> LineEdit:
 	return field
 
 static func action(b: Button, primary: bool=false, icon_key: String="", width: int=0, flat: bool=false) -> Button:
+	b.begin_bulk_theme_override()
 	b.custom_minimum_size=Vector2(width,40)
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	b.alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -136,6 +137,7 @@ static func action(b: Button, primary: bool=false, icon_key: String="", width: i
 		if primary:
 			b.add_theme_color_override("icon_hover_color",tint)
 			b.add_theme_color_override("icon_pressed_color",tint)
+	b.end_bulk_theme_override()
 	return b
 
 # A filter only changes visible controls. No page rebuild or message-read

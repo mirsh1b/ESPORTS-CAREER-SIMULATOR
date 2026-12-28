@@ -31,14 +31,29 @@ const GREEN := Style.GREEN
 # validate their own inputs, including the full patch index and file hashes.
 var local_display_ok := false
 var remote_display_ok := false
-var local: Dictionary = {}:
+var remote_source: Dictionary = {}
+var _local: Dictionary = {}
+var local: Dictionary:
+	get: return _local
 	set(value):
-		local=value
+		remote_source={}
+		_local=value
 		local_display_ok=U.valid(value)
-var remote: Dictionary = {}:
+var _remote: Dictionary = {}
+var remote: Dictionary:
+	get: return _remote
 	set(value):
-		remote=value
+		remote_source={}
+		_remote=value
 		remote_display_ok=U.valid(value)
+
+# Only called with the private, fully validated worker snapshot. Retain the
+# identity of its source until either manifest is replaced.
+func accept_remote(source: Dictionary, snapshot: Dictionary) -> void:
+	_remote=snapshot
+	remote_display_ok=true
+	remote_source=source
+
 var account_release_info: ReleaseInfo
 var busy := false
 var online := false

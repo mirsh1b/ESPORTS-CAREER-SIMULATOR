@@ -63,6 +63,8 @@ static func mount(ui,totals: Dictionary) -> MarginContainer:
 	return header_margin
 
 static func _tab(button: Button,selected: bool) -> void:
+	if button.has_meta("stats_tab_selected") and bool(button.get_meta("stats_tab_selected"))==selected: return
+	button.set_meta("stats_tab_selected",selected)
 	D.exact(button)
 	button.custom_minimum_size=Vector2(D.px(maxf(110.0,D.BOLD.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+42)),D.px(36))
 	button.add_theme_font_override("font",D.BOLD if selected else D.REG)
@@ -91,27 +93,18 @@ static func tabs(ui,bar: HFlowContainer) -> void:
 	D.exact(bar)
 	bar.add_theme_constant_override("h_separation",D.px(5))
 	bar.add_theme_constant_override("v_separation",D.px(5))
-	for b: Button in ui.page_section_buttons.values():
-		D.exact(b)
-		b.pressed.connect(func(): _selected.call_deferred(ui))
-	_selected.call_deferred(ui)
 
-static func _selected(ui) -> void:
-	if not is_instance_valid(ui) or not is_instance_valid(ui.fixed_page_bar): return
-	var owner: Node=ui.fixed_page_bar.find_child("FaceitStatsHeader",false,false)
-	if not is_instance_valid(owner) or ui.section_key!="PERSONAL_STATS" or not ui.faceit_workspace: return
-	var selected: String=str(ui.section_preferences.get("PERSONAL_STATS","SUMMARY"))
+# Both the tab buttons and overview shortcuts come through section navigation.
+# Apply the final selection once, without re-styling on each visibility signal.
+static func select_section(ui,selected: String) -> void:
 	for key in ui.page_section_buttons:
 		_tab(ui.page_section_buttons[key],key==selected)
-	var subtitle:=owner.find_child("FaceitStatsSubtitle",true,false) as Label
+	var subtitle:=ui.fixed_page_bar.find_child("FaceitStatsSubtitle",true,false) as Label
 	if subtitle!=null: subtitle.text=str(CAPTIONS.get(selected,CAPTIONS.SUMMARY))
 
 static func finish(ui) -> void:
-	for section: Control in ui.page_sections.values():
-		section.visibility_changed.connect(func(): _selected.call_deferred(ui))
 	# Re-style after the existing navigation code rebuilds its real search,
 	# account and sidebar controls. No signals or permissions are replaced.
-	_selected.call_deferred(ui)
 	_chrome.call_deferred(ui)
 
 static func _chrome(ui) -> void:

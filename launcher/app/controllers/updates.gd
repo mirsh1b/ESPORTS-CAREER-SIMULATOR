@@ -108,16 +108,23 @@ func install_self(automatic: bool = false) -> bool:
 		return false
 	return true
 
-func _stable_release_allowed(m: Dictionary) -> bool:
+static func _stable_release_allowed(m: Dictionary, installed_manifest: Dictionary) -> bool:
 	if not State.U.windows_stable(m): return false
-	if not State.U.windows_stable(scene.local): return true
+	if not State.U.windows_stable(installed_manifest): return true
 	# A stale CDN redirect after restarting must not downgrade an install.
 	var incoming:=int(m["stable_number"])
-	var installed:=int(scene.local["stable_number"])
-	return incoming>installed or (incoming==installed and m["commit"]==scene.local["commit"])
+	var installed:=int(installed_manifest["stable_number"])
+	return incoming>installed or (incoming==installed and m["commit"]==installed_manifest["commit"])
 
 func _same_stable_release(m: Dictionary, approved: Dictionary) -> bool:
-	return _stable_release_allowed(m) and State.U.windows_stable(approved) and m["commit"]==approved["commit"] and m["files"]==approved["files"] and int(m["stable_number"])==int(approved["stable_number"])
+	return _stable_release_allowed(m,scene.local) and State.U.windows_stable(approved) and m["commit"]==approved["commit"] and m["files"]==approved["files"] and int(m["stable_number"])==int(approved["stable_number"])
+
+static func _checked_release(source: Dictionary, installed: Dictionary, stable: bool) -> Dictionary:
+	var snapshot:=source.duplicate(true)
+	if stable:
+		if not _stable_release_allowed(snapshot,installed): return {}
+	elif not State.U.valid(snapshot): return {}
+	return {"manifest":snapshot,"news":State.News.snapshot(snapshot)}
 
 func check_remote(force_channel: bool=false) -> bool:
 	if State.U.active_account.is_empty() or scene.busy or scene._game_running(): return false
@@ -128,12 +135,16 @@ func check_remote(force_channel: bool=false) -> bool:
 	scene.refresh()
 	var live := is_instance_valid(scene.account_release_info) and scene.account_release_info.live_enabled
 	var parsed: Variant = null
+	var source: Dictionary={}
+	var unchanged:=false
 	var missing := false
 	var reason := "Некорректный manifest.json"
 	if live:
-		# refresh_main returns a private deep snapshot, including the patch
-		# index. Do not serialize and parse it again on the UI thread.
-		parsed=await scene.account_release_info.refresh_main(force_channel)
+		# Always finish the live lookup. Failed polls publish an empty
+		# manifest. Reuse only the same source with the same installation.
+		await scene.account_release_info.refresh_display(force_channel)
+		source=scene.account_release_info.main_manifest
+		unchanged=not source.is_empty() and is_same(source,scene.remote_source)
 	else:
 		var result: Array=await scene.request_manifest(scene._release_base()+"latest/download/manifest.json","manifest.json")
 		missing=int(result[1])==404
@@ -143,23 +154,28 @@ func check_remote(force_channel: bool=false) -> bool:
 			reason="Ошибка TLS · проверь дату, время и сертификаты Windows; подробности в логах"
 		else:
 			reason=scene.transfer_error(int(result[0]),int(result[1]))
-	var ok := State.U.valid(parsed)
+		if parsed is Dictionary: source=parsed
+	var checked: Variant={}
+	if not unchanged and not source.is_empty():
+		var validate:=_checked_release.bind(source,scene.local,State.U.active_account in State.U.STABLE_ACCOUNTS)
+		checked=await scene.run_disk(validate)
+		# The disk worker can be occupied by an earlier operation or fail
+		# to start. Preserve all validation in the synchronous fallback.
+		if checked==null: checked=validate.call()
+	var ok: bool=unchanged or (checked is Dictionary and not checked.is_empty())
 	var show_result: bool = before_launch==scene.launch_serial and not scene._game_running()
 	if live and not ok: reason=scene.transfer_error(HTTPRequest.RESULT_CANT_CONNECT,0)
-	if ok and State.U.active_account in State.U.STABLE_ACCOUNTS:
-		ok=_stable_release_allowed(parsed)
 	if not ok:
 		if show_result: scene.report_download_error(reason)
 		else: scene.log_download(reason)
 	else:
-		scene.remote=parsed
+		if not unchanged: scene.accept_remote(source,checked.manifest)
 		if State.U.active_account in ["artem666","soul"] and not scene.pending_patch.is_empty() and scene.pending_patch.get("commit")!=scene.remote.get("commit"):
 			# Keep staged bytes; only drop the obsolete selection pointer.
 			scene.pending_patch={}
 			DirAccess.remove_absolute(State.U.state_path("pending-update.json"))
-		var feed := State.News.snapshot(scene.remote)
-		if feed!=scene.news_cache:
-			scene.news_cache=feed
+		if not unchanged and checked.news!=scene.news_cache:
+			scene.news_cache=checked.news
 			State.U.atomic_write(State.U.account_path("release-news.json"),scene.news_cache)
 		# A completed metadata check is not download progress. Never leave a
 		# stale percentage from a previous interrupted transfer on screen.

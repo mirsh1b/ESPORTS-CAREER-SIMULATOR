@@ -300,7 +300,12 @@ static func _bundled_map_photo(path: String) -> Texture2D:
 	var key := "map-photo:" + path
 	var cached := _texture_cache.lookup(key)
 	if cached != null: return cached
-	return _texture_cache.store(key,map_photo(path))
+	# map_photo creates single-level ImageTextures from JPEG, PNG and
+	# WebP. Counting a nonexistent mip chain for all five 1080p photos
+	# repeatedly evicted the ladder portraits. Imported textures keep the
+	# conservative estimate, without a GPU readback to query their pixels.
+	var photo:=map_photo(path)
+	return _texture_cache.store(key,photo,not photo is ImageTexture)
 
 static func _is_bundled_map_webp(path: String) -> bool:
 	if not path.ends_with(".webp"): return false

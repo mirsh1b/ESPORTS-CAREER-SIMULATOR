@@ -55,12 +55,12 @@ var _busy := false
 var _awaiting_size := false
 var first_paint_pending := false
 
-func _init(staged: bool=false) -> void:
+func _init(staged: bool=false, arena_owner: Node=null) -> void:
 	name = "BrowserStartPage"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_hero()
+	_build_hero(arena_owner)
 	if not staged: build_sections()
 
 func build_sections(startup: SceneTree=null) -> void:
@@ -88,7 +88,7 @@ func build_sections(startup: SceneTree=null) -> void:
 			# The scrims button's visibility is part of the layout spec.
 			if id!="scrims": _cards[id].button.hide()
 		visibility_changed.connect(_queue_initial_layout,CONNECT_ONE_SHOT)
-	else:
+	elif _sky.get_child_count()==0:
 		for part in Arena.Layer.values(): _add_arena_layer(part)
 	resized.connect(_layout)
 	_layout()
@@ -135,7 +135,7 @@ func _cta(parent: Node, title: String, id: String, glyph: String) -> Button:
 	_activation(b,id)
 	return b
 
-func _build_hero() -> void:
+func _build_hero(arena_owner: Node) -> void:
 	_hero = K.panel(self,Arena.BASE,K.EDGE,13)
 	_hero.name = "StartPageHero"
 	# One rounded mask for all artwork. The buttons sit above the drawing.
@@ -143,15 +143,24 @@ func _build_hero() -> void:
 	# The vector stadium is static but the renderer otherwise submits all
 	# its primitives every frame. Bake only that opaque layer at the actual
 	# display density. Text, controls, focus and time stay on the live canvas.
-	_artwork = SubViewport.new()
-	_artwork.disable_3d = true
-	_artwork.gui_disable_input = true
-	_artwork.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_hero.add_child(_artwork)
-	_sky = Control.new()
-	_sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sky.clip_contents = true
-	_artwork.add_child(_sky)
+	# A return from a site often has precisely the same pixel geometry.
+	# The career owns one dormant viewport, including its recorded layers.
+	# Standalone views (e.g. previews) retain their own viewport as before.
+	if arena_owner==null: arena_owner=_hero
+	_artwork=arena_owner.get_node_or_null("OverviewArena") as SubViewport
+	if _artwork==null:
+		_artwork = SubViewport.new()
+		_artwork.name = "OverviewArena"
+		_artwork.disable_3d = true
+		_artwork.gui_disable_input = true
+		_artwork.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		arena_owner.add_child(_artwork,false,Node.INTERNAL_MODE_BACK)
+		_sky = Control.new()
+		_sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_sky.clip_contents = true
+		_artwork.add_child(_sky)
+	else:
+		_sky = _artwork.get_child(0) as Control
 	_painting = K.texture(_hero,_artwork.get_texture())
 	_painting.stretch_mode = TextureRect.STRETCH_SCALE
 	_painting.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -310,25 +319,37 @@ func _ready() -> void:
 	_rasterize_arena()
 
 func _rasterize_arena() -> void:
-	if not is_inside_tree() or _sky.size.x < 5 or _sky.size.y < 5: return
+	if not is_inside_tree() or _hero.size.x < 5 or _hero.size.y < 5: return
+	# Sidebar and scrollbar layout can give the same hero several provisional
+	# sizes in one frame. Display the previous texture until they settle.
+	if not first_paint_pending and _sky.size.x>0:
+		_painting.position=Vector2.ZERO
+		_painting.size=_hero.size
+		if not get_tree().process_frame.is_connected(_commit_arena_size):
+			get_tree().process_frame.connect(_commit_arena_size,CONNECT_ONE_SHOT)
+		return
+	_commit_arena_size()
+
+func _commit_arena_size() -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	var transform_px := get_viewport().get_final_transform() * _hero.get_global_transform_with_canvas()
 	var density := transform_px.get_scale().abs()
 	if density.x <= 0 or density.y <= 0: return
 	# Keep the original subpixel phase. The rounded parent mask clips the
 	# fractional border; a texture texel corresponds to one display pixel.
 	var phase := transform_px.origin - transform_px.origin.floor()
-	var extent := Vector2i((phase + _sky.size*density).ceil())
+	var extent := Vector2i((phase + _hero.size*density).ceil())
 	var canvas := Transform2D(0.0,density,0.0,phase)
-	if _artwork.size == extent and _artwork.canvas_transform == canvas: return
-	_artwork.size = extent
-	_artwork.canvas_transform = canvas
 	_painting.position = -phase/density
 	_painting.size = Vector2(extent)/density
+	if _artwork.size == extent and _artwork.canvas_transform == canvas and _sky.size==_hero.size: return
+	_sky.size = _hero.size
+	_artwork.size = extent
+	_artwork.canvas_transform = canvas
 	if not first_paint_pending or _sky.get_child_count()==Arena.Layer.size():
 		_artwork.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _position_hero(w: float, h: float) -> void:
-	K.place(_sky,0,0,w,h)
 	_rasterize_arena()
 	var pad := clampf(w*0.04,18,53)
 	var wide := w > 970

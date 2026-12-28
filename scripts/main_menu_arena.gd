@@ -182,7 +182,7 @@ var _menu_routes: Array[Script]=[]
 var _route_pending:=""
 
 func _warm_menu_routes() -> void:
-	for path in ["player_portraits.gd","title_arena/settings_view.gd","career_birth_picker.gd","role_choice.gd"]:
+	for path in ["player_portraits.gd","title_arena/settings_view.gd","career_birth_picker.gd","role_choice.gd","career_loading_art.gd"]:
 		await get_tree().process_frame
 		if transitioning or _menu_closing: return
 		var resource_path: String="res://scripts/"+path
@@ -507,6 +507,11 @@ func _process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	_menu_closing=true
+	if _compile_thread!=null:
+		_preflight.cancel()
+		_compile_thread.wait_to_finish()
+		_compile_thread=null
 	if not _route_pending.is_empty():
 		ResourceLoader.load_threaded_get(_route_pending)
 		_route_pending=""
@@ -533,28 +538,39 @@ func _create_from_input() -> void:
 	var world_days := creation_world_days
 	if CreationBirth.resolved_day(creation_birth_date,Dates.career_start_day(world_days))==Dates.INVALID_DAY:
 		return
+	if not SaveManager.valid_name(nickname): return
 	var role_choice: Script=load("res://scripts/role_choice.gd")
-	var fresh: Dictionary = SaveManager.prepare_new_slot(slot,nickname,role_choice.selected(creation_role_picker,creation_role),creation_birth_date,world_days)
-	if fresh.is_empty():
-		status = "Не удалось создать карьеру. Проверьте имя и слот."
-		_show_view("CREATE")
-		return
-	fresh[portraits.FIELD] = creation_portrait
+	var role: String=role_choice.selected(creation_role_picker,creation_role)
+	var birth_date:=creation_birth_date
+	var portrait:=creation_portrait
 	transitioning = true
 	_begin_startup_capture()
 	_show_loading(nickname, true)
-	await get_tree().process_frame
-	await get_tree().process_frame
+	# Snapshot user choices before yielding. Preparing a fresh slot can
+	# compile the entire gameplay graph, so validate scripts first.
+	var dependencies: Array[Script]=[]
+	var dependency_errors := await _career_compile_cooperative(dependencies)
 	if _menu_closing: return
-	var dependency_errors := _career_compile_diagnostic(true)
 	if not dependency_errors.is_empty():
 		_load_failed("Не удалось скомпилировать модули карьеры. " + dependency_errors + _recent_script_error())
 		return
+	var fresh: Dictionary = SaveManager.prepare_new_slot(slot,nickname,role,birth_date,world_days)
+	if fresh.is_empty():
+		_stop_startup_capture()
+		transitioning=false
+		_hide_loading()
+		status = "Не удалось создать карьеру. Проверьте имя и слот."
+		_show_view("CREATE")
+		return
+	fresh[portraits.FIELD] = portrait
+	loading_stage.text=generation_progress.title
+	loading_counts.text=generation_progress.counts_text()
 	var world := load("res://scripts/faceit_world.gd") as Script
 	if world == null or not world.can_instantiate():
 		_load_failed("Не удалось загрузить модуль игрового мира." + _career_compile_diagnostic())
 		return
 	generation_task = load("res://scripts/world_generation_task.gd").new()
+	dependencies.clear()
 	if generation_task.start(world, fresh, world_days) != OK:
 		generation_task = null
 		_load_failed("Не удалось начать создание мира.")
@@ -810,10 +826,6 @@ func _show_career_startup_phase(step: int) -> void:
 	var titles:=["Чтение и восстановление сохранения…","Восстановление ролей…","Загрузка мира FACEIT…","Восстановление активных матчей…","Социальные связи и очереди…","Восстановление сезона FACEIT…","Профессиональные контракты…","Финансы и сообщения NPC…","Календарь турниров и история…","Подготовка интерфейса…","Построение главного экрана…"]
 	_loading_phase("startup_%d"%step,titles[step],"Время загрузки зависит от объёма данных карьеры.","Этап %d / %d"%[step+1,titles.size()])
 
-# Keep the existing preflight's exact validation coverage. Yield between
-# resources so the user sees measured file counts, not a fictional ETA.
-
-
 func _career_script_paths() -> PackedStringArray:
 	var paths := PackedStringArray()
 	var directory := DirAccess.open("res://scripts")
@@ -824,41 +836,87 @@ func _career_script_paths() -> PackedStringArray:
 	return paths
 
 
-func _career_dependency(file: String) -> Script:
-	var dependency := ResourceLoader.load("res://scripts/" + file, "Script") as Script
-	return dependency if dependency != null and dependency.can_instantiate() else null
+var _compile_thread: Thread
+var _preflight: CreationPreflight
 
+# Keep loaded scripts alive through the check so shared dependencies are
+# compiled once. Only the progress counter and cancellation cross threads.
+class CreationPreflight:
+	var _lock:=Mutex.new()
+	var _checked:=0
+	var _cancelled:=false
+	var failed:=PackedStringArray()
+
+	func cancel() -> void:
+		_lock.lock()
+		_cancelled=true
+		_lock.unlock()
+
+	func progress() -> int:
+		_lock.lock()
+		var count:=_checked
+		_lock.unlock()
+		return count
+
+	func check(file: String, keepalive: Array[Script]) -> bool:
+		var dependency:=ResourceLoader.load("res://scripts/"+file,"Script") as Script
+		if dependency==null or not dependency.can_instantiate(): failed.append(file)
+		else: keepalive.append(dependency)
+		_lock.lock()
+		_checked+=1
+		var proceed:=not _cancelled
+		_lock.unlock()
+		return proceed
+
+	func run(paths: PackedStringArray, keepalive: Array[Script]) -> bool:
+		for file in paths:
+			if not check(file,keepalive): return false
+		return true
+
+	func errors() -> String:
+		return "" if failed.is_empty() else "Не удалось загрузить: "+", ".join(failed)
 
 func _career_compile_cooperative(keepalive: Array[Script]) -> String:
-	var paths := _career_script_paths()
-	var failed:=PackedStringArray()
-	var checked:=0
-	var slice_started:=Time.get_ticks_msec()
-	_loading_phase("compile","Проверка игровых модулей…","Проверено файлов: 0 / %d"%paths.size())
+	loading_stage.text="Проверка игровых модулей…"
 	await get_tree().process_frame
-	await get_tree().process_frame
+	if _menu_closing: return ""
+	var paths:=_career_script_paths()
+	# Exported builds may expose only remapped scripts in DirAccess.
+	for file in ["game_data.gd","faceit_accounts.gd","faceit_world.gd","world_generation_task.gd"]:
+		if not paths.has(file): paths.append(file)
+	# Don't compete with a menu-initiated preload of the same script graph.
+	while _scene_requested and ResourceLoader.load_threaded_get_status(MainScene)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await get_tree().process_frame
+		if _menu_closing: return ""
+	_preflight=CreationPreflight.new()
+	if not OS.has_feature("web"):
+		_compile_thread=Thread.new()
+		if _compile_thread.start(_preflight.run.bind(paths,keepalive),Thread.PRIORITY_LOW)==OK:
+			while _compile_thread.is_alive():
+				loading_counts.text="Проверено файлов: %d / %d"%[_preflight.progress(),paths.size()]
+				await get_tree().process_frame
+				if _compile_thread==null: return ""
+			var result: Variant=_compile_thread.wait_to_finish()
+			_compile_thread=null
+			return _preflight.errors() if result==true else "Не удалось проверить игровые модули."
+		_compile_thread=null
+	# Single-threaded fallback retains the same validation coverage.
+	var started:=Time.get_ticks_usec()
 	for file in paths:
 		if _menu_closing: return ""
-		var dependency := _career_dependency(file)
-		if dependency == null: failed.append(file)
-		else: keepalive.append(dependency)
-		checked+=1
-		if Time.get_ticks_msec()-slice_started>=12:
-			_loading_phase("compile","Проверка игровых модулей…","Проверено файлов: %d / %d"%[checked,paths.size()])
+		_preflight.check(file,keepalive)
+		if Time.get_ticks_usec()-started>=4000:
+			loading_counts.text="Проверено файлов: %d / %d"%[_preflight.progress(),paths.size()]
 			await get_tree().process_frame
-			slice_started=Time.get_ticks_msec()
-	_loading_phase("compile","Проверка игровых модулей…","Проверено файлов: %d / %d"%[checked,paths.size()])
-	return "" if failed.is_empty() else "Check Godot output. Affected scripts: "+", ".join(failed)
+			started=Time.get_ticks_usec()
+	return _preflight.errors()
 
 
-func _career_compile_diagnostic(only_failures: bool = false) -> String:
-	var failed := PackedStringArray()
-	for file in _career_script_paths():
-		if _career_dependency(file) == null:
-			failed.append(file)
-	if failed.is_empty():
-		return "" if only_failures else "Check Godot output for the first SCRIPT ERROR."
-	return "Check Godot output. Affected scripts: " + ", ".join(failed)
+func _career_compile_diagnostic() -> String:
+	var probe:=CreationPreflight.new()
+	var scripts: Array[Script]=[]
+	probe.run(_career_script_paths(),scripts)
+	return "Проверьте первую ошибку сценария в журнале Godot." if probe.failed.is_empty() else probe.errors()
 
 
 func _begin_startup_capture() -> void:
@@ -933,6 +991,9 @@ func prepare_close() -> bool:
 	_menu_closing = true
 	transitioning = true
 	get_tree().root.gui_disable_input = true
+	if _compile_thread!=null: _preflight.cancel()
+	while _compile_thread!=null:
+		await get_tree().process_frame
 	if generation_task != null:
 		generation_task.request_cancel()
 		if is_instance_valid(loading_stage): loading_stage.text = "Отмена создания мира…"

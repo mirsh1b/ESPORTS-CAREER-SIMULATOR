@@ -8,6 +8,7 @@ const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const DISPLAY = preload("res://assets/ui/title_arena/fonts/barlow/BarlowCondensed_700Bold_Italic.ttf")
 const MANROPE = preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
 const SEARCH_ICON = preload("res://assets/faceit/ui/ladder_search.svg")
+static var _leader_shader: Shader
 const LEADER_TINT = """shader_type canvas_item;
 uniform vec2 extent = vec2(520.0,160.0);
 void fragment() {
@@ -55,9 +56,11 @@ static func skin(fill: Color,border: Color=LINE,radius: float=5.0,padding: float
 static func label(text: String,px: int=14,tint: Color=PAPER,strong: bool=false,align: int=HORIZONTAL_ALIGNMENT_LEFT,font: Font=null) -> Label:
 	var l:=Label.new()
 	exact(l); l.text=text
+	l.begin_bulk_theme_override()
 	l.add_theme_font_override("font",font if font!=null else (BOLD if strong else FONT))
 	l.add_theme_font_size_override("font_size",roundi(u(px)))
 	l.add_theme_color_override("font_color",tint)
+	l.end_bulk_theme_override()
 	l.horizontal_alignment=align; l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	l.autowrap_mode=TextServer.AUTOWRAP_OFF; l.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	l.clip_text=true; l.tooltip_text=text; l.mouse_filter=Control.MOUSE_FILTER_PASS
@@ -79,6 +82,7 @@ static func spacer(parent: Control,height: int) -> void:
 static func button(parent: Control,text: String,callback: Callable,name_: String,width: float,height: float=32,kind: String="normal") -> Button:
 	var b:=Button.new(); exact(b); b.name=name_;b.text=text;b.tooltip_text=text
 	b.custom_minimum_size=Vector2(u(width),u(height));b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	b.begin_bulk_theme_override()
 	b.add_theme_font_override("font",BOLD if kind in ["accent","outline","selected"] else FONT)
 	b.add_theme_font_size_override("font_size",roundi(u(14)))
 	var fill:=Color("#22262b");var edge:=LINE;var ink:=PAPER
@@ -93,6 +97,7 @@ static func button(parent: Control,text: String,callback: Callable,name_: String
 	b.add_theme_stylebox_override("focus",skin(Color.TRANSPARENT,AMBER,5,0))
 	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]: b.add_theme_color_override(state,ink)
 	b.add_theme_color_override("font_disabled_color",Color("#737b87"));b.clip_text=true;b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.end_bulk_theme_override()
 	b.pressed.connect(callback); parent.add_child(b); return b
 
 static func text_in(p: Control,text: String,px: int,x: float,y: float,w: float,h: float,tint: Color=PAPER,strong: bool=false,align: int=HORIZONTAL_ALIGNMENT_LEFT,font: Font=null) -> Label:
@@ -166,7 +171,13 @@ static func leaders(parent: Control,ui,rankings: Array,own_rank: int,width: floa
 		card.name="LadderOwnCard" if i==3 else "LadderLeader%d"%(i+1);root.add_child(card);cards.append(card)
 		if i==0:
 			var gradient:=ColorRect.new();gradient.name="LeaderTint";gradient.mouse_filter=Control.MOUSE_FILTER_IGNORE
-			var shader:=Shader.new();shader.code=LEADER_TINT;var material:=ShaderMaterial.new();material.shader=shader;gradient.material=material
+			# Share the program across visits. The extent belongs to this card.
+			if _leader_shader==null:
+				_leader_shader=Shader.new()
+				_leader_shader.code=LEADER_TINT
+			var material:=ShaderMaterial.new()
+			material.shader=_leader_shader
+			gradient.material=material
 			place(gradient,card,1,1,u(470),u(145)-2)
 			var accent:=ColorRect.new();accent.color=ORANGE;accent.mouse_filter=Control.MOUSE_FILTER_IGNORE;place(accent,card,0,0,u(4),u(145))
 	if rankings.is_empty(): own_rank=0
@@ -306,8 +317,16 @@ static func table(parent: Control,ui,rows: Array,context: Dictionary) -> void:
 	var bands:Array[Dictionary]=[]
 	for i in range(rows.size()):bands.append(table_row(canvas,ui,rows[i][0],int(rows[i][1]),i,context))
 	var empty:=text_in(canvas,"Игроки не найдены. Проверьте поиск и фильтр.",16,0,u(95),u(800),u(40),MUTED,true,HORIZONTAL_ALIGNMENT_CENTER);empty.visible=rows.is_empty()
+	# Both resize signals and the initial deferred fit often have the same
+	# width. Only the scrollbar allowance also depends on the outer width.
+	var fitted_width:=[-1.0]
 	var adjust:=func():
-		var w:=maxf(canvas.size.x,u(1180));var sum:=0.0
+		var needs_scroll:=scroll.size.x+1.0<canvas.custom_minimum_size.x
+		scroll.custom_minimum_size.y=u(480)+(u(14) if needs_scroll else 0.0)
+		var w:=maxf(canvas.size.x,u(1180))
+		if fitted_width[0]==w: return
+		fitted_width[0]=w
+		var sum:=0.0
 		for weight in WEIGHTS:sum+=weight
 		place(head,canvas,0,0,w,u(36));empty.size.x=w
 		var x:=0.0
@@ -322,7 +341,6 @@ static func table(parent: Control,ui,rows: Array,context: Dictionary) -> void:
 				if j==1:
 					var nw:=maxf(u(40),cw-u(96));d.profile.size.x=nw;d.meta.size.x=nw;d.arrow.position.x=cw-u(23)
 				x+=cw
-		var needs_scroll:=scroll.size.x+1.0<canvas.custom_minimum_size.x;scroll.custom_minimum_size.y=u(480)+(u(14) if needs_scroll else 0.0)
 	canvas.resized.connect(adjust);scroll.resized.connect(adjust);adjust.call_deferred()
 
 static func build(ui,rankings: Array,indices: Array[int],season_ranks: Dictionary,direct: bool,own_rank: int) -> void:

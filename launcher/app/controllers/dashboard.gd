@@ -19,7 +19,7 @@ func _has_cuda_payload() -> bool:
 	return scene.remote.get("native_cuda")==true
 
 func update_available() -> bool:
-	return _can_update(scene.online and State.U.valid(scene.remote))
+	return _can_update(scene.online and scene.remote_display_ok)
 
 func _can_update(remote_ok: bool) -> bool:
 	return remote_ok and scene.remote.get("commit")!=scene.local.get("commit") and scene.pinned_commit.is_empty()

@@ -100,7 +100,9 @@ func _ready() -> void:
 	text(banner,"ESPORTS CAREER",Rect2(42,82,475,88),69).add_theme_font_override("font",Style.DISPLAY)
 	text(banner,"SIMULATOR",Rect2(42,140,450,86),69,ACCENT).add_theme_font_override("font",Style.DISPLAY)
 	text(banner,"От первого матча до мировой сцены",Rect2(46,240,480,34),18)
+	# Always yield once: the parent subscribes to constructed after add_child.
 	if staged: await get_tree().process_frame
+	var started:=Time.get_ticks_usec()
 	text(left,"Выбери аккаунт",Rect2(46,373,540,42),27)
 	refresh_versions=Button.new()
 	refresh_versions.text="Обновить версии"
@@ -112,13 +114,19 @@ func _ready() -> void:
 	refresh_versions.pressed.connect(_refresh_versions)
 	refresh_versions.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	left.add_child(refresh_versions)
-	if staged: await get_tree().process_frame
+	if staged and Time.get_ticks_usec()-started>=Style.BUILD_BUDGET_USEC:
+		await get_tree().process_frame
+		started=Time.get_ticks_usec()
 	_account_row(left,"demon2","Основной канал",Rect2(46,441,798,100),ACCENT)
 	_account_row(left,"artem666","Стабильная версия",Rect2(46,555,798,100),Style.BLUE)
-	if staged: await get_tree().process_frame
+	if staged and Time.get_ticks_usec()-started>=Style.BUILD_BUDGET_USEC:
+		await get_tree().process_frame
+		started=Time.get_ticks_usec()
 	_account_row(left,"soul","Стабильная версия",Rect2(46,669,798,100),Style.VIOLET)
 	text(left,"Лаунчер проверяет обновления автоматически каждые 5 секунд.",Rect2(46,783,798,42),17,MUTED)
-	if staged: await get_tree().process_frame
+	if staged and Time.get_ticks_usec()-started>=Style.BUILD_BUDGET_USEC:
+		await get_tree().process_frame
+		started=Time.get_ticks_usec()
 	var right := card(self,Rect2(960,40,644,848),"111b2b","283a51",14)
 	var crest := TextureRect.new()
 	crest.texture=Style.CREST
@@ -145,12 +153,14 @@ func _ready() -> void:
 	remember_login.position=Vector2(329,431)
 	remember_login.size=Vector2(269,38)
 	remember_login.add_theme_font_size_override("font_size",17)
-	remember_login.button_pressed=Remember.supported()
-	remember_login.disabled=not Remember.supported()
+	var supported:=Remember.supported()
+	remember_login.button_pressed=supported
+	remember_login.disabled=not supported
 	remember_login.tooltip_text="Автоматический вход после перезапуска. Данные защищены Windows DPAPI."
-	if not Remember.supported(): remember_login.tooltip_text="Автовход доступен в Windows. Логин сохраняется отдельно."
+	if not supported: remember_login.tooltip_text="Автовход доступен в Windows. Логин сохраняется отдельно."
 	right.add_child(remember_login)
-	if staged: await get_tree().process_frame
+	if staged and Time.get_ticks_usec()-started>=Style.BUILD_BUDGET_USEC:
+		await get_tree().process_frame
 	submit=Button.new()
 	submit.text="Войти  →"
 	submit.position=Vector2(46,496)
@@ -198,7 +208,7 @@ func _ready() -> void:
 		var saved_account:=str(saved_session.get("account",""))
 		if saved_account in Auth.ACCOUNTS:
 			login.text=saved_account
-			remember_login.button_pressed=Remember.supported() and not str(saved_session.get("protected","")).is_empty()
+			remember_login.button_pressed=supported and not str(saved_session.get("protected","")).is_empty()
 	_focus_login.call_deferred()
 	_sync_selection()
 	if not is_instance_valid(release_info):
@@ -296,9 +306,13 @@ func _choose_account(account: String) -> void:
 
 func _sync_selection() -> void:
 	if not is_instance_valid(login): return
+	var current:=login.text.strip_edges().to_lower()
 	for account in account_buttons:
 		var b: Button=account_buttons[account]
-		var selected: bool=login.text.strip_edges().to_lower()==account
+		var selected: bool=current==account
+		# Typing a partial login rarely changes the highlighted account.
+		if selected==bool(b.get_meta("account_highlight",false)): continue
+		b.set_meta("account_highlight",selected)
 		var tint := ACCENT if account=="demon2" else (Style.VIOLET if account=="soul" else Style.BLUE)
 		var normal := skin("10332e" if selected and account=="demon2" else ("192a45" if selected else "0d1626"),tint.to_html(false) if selected else "2c415b",12)
 		if selected: normal.set_border_width_all(2)

@@ -25,7 +25,8 @@ static func build(ui, parent: Control, startup: SceneTree=null) -> void:
 	var inset := parent.get_parent() as Control
 	if is_instance_valid(inset):
 		inset.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var home := Home.new(startup!=null)
+	# Keep only the static arena in the career, never live overview controls.
+	var home := Home.new(startup!=null,ui)
 	parent.add_child(home)
 	if startup!=null:
 		await home.build_sections(startup)

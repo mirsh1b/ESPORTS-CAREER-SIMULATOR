@@ -327,7 +327,7 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		"CYBERSHOKE":
 			_set_background(ui, Views.DMUI.BG, Views.DMUI.platform_theme())
 		"DARKNET":
-			var site = load("res://scripts/darknet_ui.gd")
+			var site = Views.DarknetUI
 			_set_background(ui, site.BG, site.platform_theme())
 		"HOUSING","PC_STORE":
 			_set_background(ui, Color("#101722"))

@@ -8,6 +8,24 @@ var scene: State
 func _init(parent_scene: State) -> void:
 	scene = parent_scene
 
+# Only run after authentication. The active account is fixed for the lifetime
+# of this launcher process. No node is accessed from the worker.
+static func read_account() -> Dictionary:
+	if State.U.active_account in State.U.STABLE_ACCOUNTS:
+		if DirAccess.make_dir_recursive_absolute(State.U.root())!=OK or DirAccess.make_dir_recursive_absolute(State.U.account_path(""))!=OK:
+			return {}
+	var installed:=State.U.installed()
+	var pending:=State.U.read(State.U.state_path("pending-update.json"))
+	if not State.U.valid(pending) or not pending.has("patch_chunks") or pending.get("commit")==installed.get("commit"):
+		pending={}
+	return {
+		"installed":installed,
+		"pending":pending,
+		"news":State.News.snapshot(State.U.read(State.U.account_path("release-news.json"))),
+		"settings":State.U.read(State.U.account_path("settings.json")),
+		"migrate":State.U.migration_needed()
+	}
+
 func _init_network() -> void:
 	scene.http=HTTPRequest.new()
 	scene.http.use_threads=true

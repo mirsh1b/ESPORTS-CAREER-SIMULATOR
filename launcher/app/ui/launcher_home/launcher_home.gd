@@ -37,7 +37,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fill(self, Rect2(0,0,1648,928), INK)
 	_header()
+	# Give the parent time to connect constructed before a fast build ends.
 	if staged: await get_tree().process_frame
+	var started:=Time.get_ticks_usec()
 	home = Control.new()
 	home.name = "Home"
 	add_child(home)
@@ -45,17 +47,18 @@ func _ready() -> void:
 	home.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for section: Callable in [_hero,_transfer,_career,_versions,_news,_footer]:
 		section.call()
-		if staged: await get_tree().process_frame
+		if staged and Time.get_ticks_usec()-started>=Style.BUILD_BUDGET_USEC:
+			await get_tree().process_frame
+			started=Time.get_ticks_usec()
 	refs.DiscardPatch.visibility_changed.connect(_layout_auxiliary)
 	refs.TransferEta.visibility_changed.connect(_layout_auxiliary)
 	refs.TransferEta.hide()
 	refs.CareerFaceitLevelBadge.hide()
 	set_career_layout(false)
 	set_active_tab(0)
-	var started:=Time.get_ticks_usec()
 	for b in _buttons:
 		_align_button(b)
-		if staged and Time.get_ticks_usec()-started>=4000:
+		if staged and Time.get_ticks_usec()-started>=Style.BUILD_BUDGET_USEC:
 			await get_tree().process_frame
 			started=Time.get_ticks_usec()
 	constructed.emit()

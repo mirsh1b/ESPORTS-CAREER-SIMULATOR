@@ -1,6 +1,7 @@
 extends SceneTree
 
 const U = preload("res://updater.gd")
+const Driver = preload("res://tests/test_driver.gd")
 
 class Fixture:
 	extends "res://account_release_info.gd"
@@ -44,4 +45,33 @@ func run() -> void:
 	service.body=JSON.stringify(release).to_utf8_buffer()
 	assert((await service.refresh_main(true)).is_empty())
 	print("PASS: live release freshness, isolated snapshots, index validation and downgrade rejection")
+	if OS.has_environment("NR_LAUNCHER_TEST") and OS.has_feature("editor"):
+		await check_dashboard(service,body)
 	quit()
+
+func check_dashboard(service: Fixture, body: PackedByteArray) -> void:
+	var app:=Driver.new()
+	root.add_child(app)
+	if not is_instance_valid(app.play): await app.dashboard_ready
+	app.account_release_info=service
+	service.live_enabled=true
+	service.body=body
+	service.main_api_retry_ms=Time.get_ticks_msec()+60000
+	var requests:=service.requests
+	assert(await app.check_remote(true))
+	var first:=app.remote
+	assert(not is_same(first,service.main_manifest) and first==service.main_manifest)
+	assert(await app.check_remote(true))
+	assert(service.requests==requests+2 and is_same(first,app.remote))
+	# Replacing the install must invalidate the previous approval even if
+	# the new response is byte-identical.
+	app.local=first.duplicate(true)
+	assert(await app.check_remote(true))
+	assert(not is_same(first,app.remote))
+	service.body=PackedByteArray()
+	assert(not await app.check_remote(true))
+	assert(not app.online and app.remote.is_empty() and not app.remote_display_ok)
+	service.body=body
+	assert(await app.check_remote(true))
+	assert(app.online and app.remote_display_ok)
+	print("PASS: fresh dashboard polls, validated snapshot reuse, replacement and offline recovery")

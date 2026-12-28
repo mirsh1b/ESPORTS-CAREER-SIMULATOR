@@ -190,6 +190,7 @@ func _badge(text_value: String, background: Color, foreground: Color) -> PanelCo
 func _button(text_value: String, callback: Callable, accent: bool) -> Button:
 	var button := Button.new()
 	button.text = scene._t(text_value)
+	button.begin_bulk_theme_override()
 	if accent: button.add_theme_font_override("font",State.InterfaceUI.TextReadability.BOLD)
 	button.custom_minimum_size = Vector2(0, 31)
 	if not State.CyberDesign.is_hltv(scene.active_page) or button.text.length()>32:
@@ -198,14 +199,18 @@ func _button(text_value: String, callback: Callable, accent: bool) -> Button:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_font_size_override("font_size", State.InterfaceUI.TextReadability.CONTROL_TEXT)
 	button.tooltip_text = button.text
-	button.add_theme_color_override("font_disabled_color", State.MUTED)
-	button.add_theme_stylebox_override("disabled", _make_style(State.PANEL_ALT, State.LINE, 8))
-	button.add_theme_color_override("font_color", State.BG if accent else State.TEXT)
-	button.add_theme_color_override("font_hover_color", State.BG if accent else State.ACCENT)
-	button.add_theme_color_override("font_pressed_color", State.BG if accent else State.ACCENT)
-	button.add_theme_stylebox_override("normal", _make_style(State.ACCENT if accent else State.PANEL_ALT, State.ACCENT if accent else State.LINE, 8))
-	button.add_theme_stylebox_override("hover", _make_style(Color(0.84, 1.0, 0.40, 1.0) if accent else Color(0.10, 0.13, 0.16, 1.0), State.ACCENT if accent else State.LINE, 8))
-	button.add_theme_stylebox_override("pressed", _make_style(State.ACCENT if accent else State.PANEL, State.ACCENT if accent else State.LINE, 8))
+	# FACEIT supplies all these states itself. Avoid allocating four
+	# disposable styles per button before applying the platform skin.
+	if not scene.faceit_workspace:
+		button.add_theme_color_override("font_disabled_color", State.MUTED)
+		button.add_theme_stylebox_override("disabled", _make_style(State.PANEL_ALT, State.LINE, 8))
+		button.add_theme_color_override("font_color", State.BG if accent else State.TEXT)
+		button.add_theme_color_override("font_hover_color", State.BG if accent else State.ACCENT)
+		button.add_theme_color_override("font_pressed_color", State.BG if accent else State.ACCENT)
+		button.add_theme_stylebox_override("normal", _make_style(State.ACCENT if accent else State.PANEL_ALT, State.ACCENT if accent else State.LINE, 8))
+		button.add_theme_stylebox_override("hover", _make_style(Color(0.84, 1.0, 0.40, 1.0) if accent else Color(0.10, 0.13, 0.16, 1.0), State.ACCENT if accent else State.LINE, 8))
+		button.add_theme_stylebox_override("pressed", _make_style(State.ACCENT if accent else State.PANEL, State.ACCENT if accent else State.LINE, 8))
+	button.end_bulk_theme_override()
 	if scene.faceit_workspace:
 		State.FaceitPortal.decorate_button(scene,button,accent)
 	elif State.CyberDesign.enabled(scene.active_page):
@@ -220,6 +225,7 @@ func _button(text_value: String, callback: Callable, accent: bool) -> Button:
 func _label(text_value: String, size: int, color: Color, strong: bool) -> Label:
 	var label := Label.new()
 	label.text = scene._t(text_value)
+	label.begin_bulk_theme_override()
 	label.add_theme_font_size_override("font_size", State.InterfaceUI.compact_font(size))
 	var ink := color
 	if scene.faceit_workspace:
@@ -238,6 +244,7 @@ func _label(text_value: String, size: int, color: Color, strong: bool) -> Label:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if label.text.length() > 32 else TextServer.AUTOWRAP_OFF
 	if strong:
 		label.add_theme_font_override("font", State.InterfaceUI.strong_font(State.InterfaceUI.make_theme().default_font))
+	label.end_bulk_theme_override()
 	return label
 
 func _make_style(background: Color, border: Color, radius: int) -> StyleBoxFlat:

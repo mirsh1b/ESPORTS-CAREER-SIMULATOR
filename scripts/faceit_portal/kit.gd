@@ -59,6 +59,7 @@ static func panel(ui, parent: Control, heading: String = "", minimum: float = 0.
 	return content
 
 static func decorate_button(_ui, button: Button, selected: bool) -> void:
+	button.begin_bulk_theme_override()
 	var normal := _native_surface(Color("#ff712e") if selected else Color("#242831"),Color("#ff915a") if selected else Color("#393f4a"))
 	button.add_theme_stylebox_override("normal",normal)
 	button.add_theme_stylebox_override("hover",_native_surface(Color("#ff905a") if selected else Color("#30333b"),ORANGE))
@@ -71,12 +72,14 @@ static func decorate_button(_ui, button: Button, selected: bool) -> void:
 	button.custom_minimum_size.y = UISizes.BUTTON_HEIGHT
 	button.add_theme_stylebox_override("disabled",_native_surface(Color("#1b1e24"),Color("#30343e")))
 	button.add_theme_color_override("font_disabled_color",Color("#949ba7"))
+	button.end_bulk_theme_override()
 	SharedSkin.SurfaceDetails.action(button,ORANGE)
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 
 static func orange_button(ui, title: String, action: Callable, selected: bool = true) -> Button:
 	var button: Button = ui._button(title,action,false)
-	decorate_button(ui,button,selected)
+	# The shared button builder already applied the idle FACEIT skin.
+	if selected or not ui.faceit_workspace: decorate_button(ui,button,selected)
 	return button
 
 static func header(ui) -> void:

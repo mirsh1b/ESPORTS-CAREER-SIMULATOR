@@ -2,6 +2,7 @@ extends RefCounted
 
 # Embedded trading site. The profile window keeps the compact split layout.
 const State = preload("res://scripts/skin_market_ui/state.gd")
+static var _model_ink: ShaderMaterial
 const INTER = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const MODELS := ["Все предметы","AK-47","M4A1-S","M4A4","AWP","Desert Eagle","USP-S","Glock-18","Ножи","Перчатки"]
@@ -106,6 +107,7 @@ func button(parent: Control,caption: String,callback: Callable) -> Button:
 	return b
 
 func style(b: Button,normal: StyleBoxFlat,ink: Color=INK,hover: Color=LIME) -> void:
+	b.begin_bulk_theme_override()
 	b.add_theme_stylebox_override("normal",normal)
 	var over:=normal.duplicate() as StyleBoxFlat
 	var primary:=normal.bg_color==LIME
@@ -120,6 +122,7 @@ func style(b: Button,normal: StyleBoxFlat,ink: Color=INK,hover: Color=LIME) -> v
 	b.add_theme_color_override("font_hover_color",hover)
 	b.add_theme_color_override("font_pressed_color",hover)
 	b.add_theme_color_override("font_focus_color",ink)
+	b.end_bulk_theme_override()
 	b.add_theme_color_override("icon_normal_color",ink)
 	b.add_theme_color_override("icon_hover_color",hover)
 
@@ -209,13 +212,11 @@ func setup(banner: PanelContainer,nav: HFlowContainer,center: VBoxContainer,memo
 				if category(item)==n and str(item.name).ends_with(ART[n]):
 					scene._show_art(art,item.id)
 					break
-			var mono:=ShaderMaterial.new()
-			if n==1:
-				mono.shader=Shader.new()
-				mono.shader.code="shader_type canvas_item; void fragment(){ COLOR.rgb=vec3(dot(COLOR.rgb,vec3(0.35,0.5,0.15))*1.65); }"
-			else: mono.shader=model_buttons[1].get_meta("mono")
-			b.set_meta("mono",mono.shader)
-			art.material=mono
+			if _model_ink==null:
+				_model_ink=ShaderMaterial.new()
+				_model_ink.shader=Shader.new()
+				_model_ink.shader.code="shader_type canvas_item; void fragment(){ COLOR.rgb=vec3(dot(COLOR.rgb,vec3(0.35,0.5,0.15))*1.65); }"
+			art.material=_model_ink
 		else: art.self_modulate=LIME
 		text(content,MODELS[n],15,MUTED).size_flags_horizontal=EXPAND
 		model_counts.append(text(content,"",13,MUTED))

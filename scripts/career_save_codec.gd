@@ -187,13 +187,33 @@ class TableQueue:
 	const FIELD_BYTES:=160*1024*1024
 	var field_bytes:=0
 	var retry_fields:=false
-	var limit:=4 if OS.get_processor_count()>=8 else 3
+	var limit:=3
+	var batches_since_sample:=0
 	var link:=false
 	var lazy:=false
 	var background:=false
 	var field_limit:=2
 	var chemistry: ChemistryRestore
 	var fields: Array[FieldJob]=[]
+	const MIB:=1024*1024
+
+	# Windows reports a commit limit (including paging space) as "available".
+	# Use current physical headroom for scheduling. A low budget only changes
+	# parallelism; the reader still verifies and restores the entire checkpoint.
+	func set_budget(memory: Dictionary, processors: int) -> int:
+		var free:=int(memory.get("free",-1))
+		if free<0: free=int(memory.get("available",-1))
+		limit=clampi(processors-2,2,10)
+		if not background or free<4096*MIB:
+			limit=mini(limit,3)
+			field_limit=2
+		elif free<8192*MIB:
+			limit=mini(limit,5)
+			field_limit=3
+		else:
+			# Leave room for roster rows when a slow archive is still running.
+			field_limit=mini(limit-1,6)
+		return free
 
 	func schedule(key: String,bytes: PackedByteArray,parse: Callable) -> void:
 		var job:=FieldJob.new()
@@ -240,8 +260,22 @@ class TableQueue:
 		if job.task>=0 and WorkerThreadPool.wait_for_task_completion(job.task)!=OK: return false
 		return job.ok and merge(job.key,job.rows,batches,on_players)
 
-	func push(key: String,bytes: PackedByteArray,batches: Dictionary,on_players: Callable,parse: Callable) -> bool:
-		if pending.size()>=limit and not consume(batches,on_players): return false
+	func push(key: String,bytes: PackedByteArray,batches: Dictionary,on_players: Callable,parse: Callable,result: Dictionary) -> bool:
+		# Field and roster jobs use the same pool. Count only outstanding
+		# work, not completed fields awaiting their ordered merge.
+		batches_since_sample+=1
+		if batches_since_sample>=16:
+			set_budget(OS.get_memory_info(),OS.get_processor_count())
+			batches_since_sample=0
+			# A long roster may span a drop in available memory. Resolve
+			# earlier fields before adding another row to the smaller pool.
+			while fields.size()>field_limit:
+				if not join_field(result): return false
+		var slots:=limit
+		for field in fields:
+			if field.task>=0 and not WorkerThreadPool.is_task_completed(field.task): slots-=1
+		while pending.size()>=maxi(1,slots):
+			if not consume(batches,on_players): return false
 		var job:=TableBatch.new()
 		job.key=key
 		job.link=link and key==Rows.KNOWLEDGE
@@ -352,10 +386,9 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		queue.link=rehydrate==Derived.relink_knowledge
 		queue.lazy=queue.link and on_players.get_object().compact
 		queue.background=defer_fields and (queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
-		if queue.background and int(OS.get_memory_info().get("available",0))>=4*1024*1024*1024:
-			queue.field_limit=10 if OS.get_processor_count()>=10 else 4
-			if queue.lazy: queue.chemistry=on_players.get_object().chemistry
-			queue.limit=mini(10,OS.get_processor_count()-2)
+		queue.set_budget(OS.get_memory_info(),OS.get_processor_count())
+		if queue.background and queue.lazy and queue.field_limit>2:
+			queue.chemistry=on_players.get_object().chemistry
 	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident,queue)
 	if queue!=null: queue.discard()
 	# Parser returns on *every* malformed shape; don't leave a bounded worker
@@ -450,7 +483,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					prefix.append_array(part.slice(split+1))
 				# Keep oversized rows serial and preserve the original order at seams.
 				if queue!=null and batch.size()<=TableQueue.MAX_BYTES:
-					if not queue.push(current_key,batch,batches,on_players,_parse_owned): return {}
+					if not queue.push(current_key,batch,batches,on_players,_parse_owned,result): return {}
 				else:
 					if queue!=null and not queue.flush(batches,on_players): return {}
 					if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only,on_players,link): return {}
@@ -487,14 +520,17 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				# A small compressed block can expand to several MiB. Keep
 				# the reader feeding roster jobs while a worker decodes it.
 				defer=defer and part.size()<=128*1024*1024 and (part.size()>=1024*1024 or (part.size()>=8192 and current_key in Blocks.FIELDS and Blocks.marked(part)))
-				if defer and int(OS.get_memory_info().get("available",0))>=1536*1024*1024:
+				if defer:
+					var free:=queue.set_budget(OS.get_memory_info(),OS.get_processor_count())
+					defer=free>=1536*TableQueue.MIB
+					# If memory fell during a field, drain excess jobs before
+					# even the synchronous fallback allocates its decoded data.
 					while queue.fields.size()>=queue.field_limit or queue.field_bytes+part.size()>TableQueue.FIELD_BYTES:
 						if not queue.join_field(result): return {}
+				if defer:
 					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry if not seen.has(current_key) else null))
 					# _take_fragment reserves this position. join_field replaces
 					# the placeholder only after checking the exact single key.
-				else:
-					defer=false
 				var section: Dictionary={current_key:null} if defer else (_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident,queue!=null))
 				if section.is_empty() and literals!=null and literals.leaf_count()>0:
 					# Even when an unusual nested frame looked like a field seam,

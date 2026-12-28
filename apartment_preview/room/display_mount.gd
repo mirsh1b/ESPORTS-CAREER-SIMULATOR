@@ -9,11 +9,20 @@ const SIDE_HEIGHT:=[0.,.464,.487,.527,.598]
 const STARTER_DEPTH:=.303
 
 static func bezel(lv:int) -> float:
-	return .014 if lv==1 else .009-.0015*lv
+	return .009 if lv==1 else .009-.0015*lv
 
 static func chassis(d,p:Vector3,w:float,h:float,lv:int) -> void:
 	var edge:=bezel(lv)
-	d.box(p-F*.009,Vector3(w+edge*2.,h+edge*2.,.017),"metal",FRAME,.003)
+	d.box(p-F*.009,Vector3(w+edge*2.,h+edge*2.,.017),"starter_satin" if lv==1 else "metal",FRAME,.003)
+	if lv==1:
+		for s:float in [-1.,1.]:
+			d.box(p+R*s*(w*.5+.002),Vector3(.004,h+.005,.002),"rubber",Color("101118"),.0008)
+			d.box(p+U*s*(h*.5+.001),Vector3(w,.002,.001),"rubber",Color("101118"))
+			for j in 18:
+				d.box(p+Vector3(s*(.046+.006*j),.102,-.019),Vector3(.003,.012,.003),"rubber",Color("15171b"),.001)
+		for i in 5:
+			d.box(p+Vector3(w*.44-i*.012,-h*.5-.009,-.005),Vector3(.007,.002,.005),"starter_satin",ALLOY,.00085)
+		d.box(p-U*(h*.5+.009),Vector3(w+.014,.008,.01),"starter_satin",FRAME,.002)
 	d.box(p-F*.026,Vector3(w*.67,h*.68,.024),"plastic",FRAME,.011)
 	d.box(p-F*.047,Vector3(.108,.108,.023),"metal",ALLOY,.005)
 	d.box(p-U*(h*.5+.0045),Vector3(w+edge*2.,.009,.008),"metal",RUBBER,.002)
@@ -58,11 +67,11 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 		# Soft fill from the front of the LCD follows the same power switch.
 		light.light_energy=.16
 		var spill:=OmniLight3D.new()
-		spill.position=d._place.basis*(F*.63+U*.21-R*.08)
+		spill.position=d._place.basis*(F*.68+U*.18-R*.08)
 		spill.light_color=Color("b8d5ff")
-		spill.light_energy=.56
+		spill.light_energy=.49
 		spill.omni_attenuation=1.1
-		spill.omni_range=1.39
+		spill.omni_range=1.57
 		spill.light_specular=.19
 		spill.light_size=.26
 		light.add_child(spill)

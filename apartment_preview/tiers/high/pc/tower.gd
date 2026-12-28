@@ -62,10 +62,21 @@ func _chassis() -> void:
 		box(Vector3(.529,y,.602),Vector3(.419,.030,.020),EDGE,COAL,.003)
 	for x in [.328,.732]:
 		box(Vector3(x,1.016,.602),Vector3(.022,.423,.020),FRAMES,COAL,.0032)
-	for x in [.398,.432,.466,.500,.534,.568,.602,.636]:
-		box(Vector3(x,1.252,.481),Vector3(.016,.006,.177),EDGE,BLACK,.002)
-		for j in 8:
-			box(Vector3(x,1.255,.414+j*.0191),Vector3(.009,.0014,.010),FRAMES,STEEL,.0013)
+	if equipment.get("case")==1:
+		# A removable dust filter covering the two top exhausts.
+		box(Vector3(.532,1.2514,.478),Vector3(.269,.002,.171),RUBBER,BLACK,.0009)
+		for x in [.469,.595]:
+			cylinder(Vector3(x,1.252,.478),Vector3(x,1.253,.478),.06,RUBBER,Color("111218"),48)
+			ring(Vector3(x,1.253,.478),UP,.061,.0011,EDGE,RAIL,48,6)
+		for i in 32:
+			box(Vector3(.407+.008*i,1.254,.478),Vector3(.004,.002,.158),FRAMES,COAL,.0008)
+		for z in [.396,.56]:
+			box(Vector3(.532,1.254,z),Vector3(.264,.003,.006),EDGE,BLACK,.001)
+	else:
+		for x in [.398,.432,.466,.500,.534,.568,.602,.636]:
+			box(Vector3(x,1.252,.481),Vector3(.016,.006,.177),EDGE,BLACK,.002)
+			for j in 8:
+				box(Vector3(x,1.255,.414+j*.0191),Vector3(.009,.0014,.010),FRAMES,STEEL,.0013)
 	for y in [.831,1.193]:
 		for z in [.376,.592]:
 			_screw(Vector3(.335,y,z),Vector3.LEFT,.0031)
@@ -136,12 +147,24 @@ func _tournament_front() -> void:
 
 func _starter_front() -> void:
 	# Two folded shells leave the physical switch, latch and glass rail clear.
-	var white:=Color("d4d7dc")
+	var white:=Color("c4c9d0")
 	var fascia:=Vector3(.74,1.017,.479)
 	box(fascia,Vector3(.025,.456,.249),FRAMES,BLACK,.005)
-	box(Vector3(.752,.953,.479),Vector3(.006,.294,.246),FRAMES,white,.002)
-	box(Vector3(.743,1.121,.478),Vector3(.025,.043,.245),FRAMES,BLACK,.002)
-	box(Vector3(.752,1.188,.479),Vector3(.008,.088,.246),FRAMES,white,.002)
+	# Return folds around a recessed intake, separate top drive bay and I/O rail.
+	box(Vector3(.754,.964,.479),Vector3(.007,.268,.205),FRAMES,white,.0034)
+	box(Vector3(.754,1.19,.479),Vector3(.008,.088,.212),FRAMES,white,.0038)
+	box(Vector3(.754,1.121,.478),Vector3(.005,.039,.218),FRAMES,BLACK,.002)
+	for side:float in [-1.,1.]:
+		var z:=.479+side*.115
+		box(Vector3(.753,1.012,z),Vector3(.003,.394,.021),RUBBER,Color("101218"))
+		for i in 35:
+			box(Vector3(.755,.841+i*.0073,z),Vector3(.005,.002,.017),EDGE,COAL,.0007)
+		box(Vector3(.754,.964,z+side*.009),Vector3(.011,.274,.006),FRAMES,white,.002)
+	box(Vector3(.758,1.172,.479),Vector3(.001,.002,.195),RUBBER,BLACK)
+	box(Vector3(.758,1.195,.479),Vector3(.001,.002,.16),EDGE,RAIL)
+	box(Vector3(.759,1.183,.416),Vector3(.002,.005,.021),FRAMES,STEEL,.001)
+	for i in 5:
+		box(Vector3(.754,.803+.0048*i,.479),Vector3(.005,.002,.218),EDGE,RAIL,.0007)
 	for z in [.414,.445]:
 		box(Vector3(.756,1.121,z),Vector3(.002,.009,.021),EDGE,STEEL,.001)
 		box(Vector3(.758,1.121,z),Vector3(.002,.006,.018),RUBBER,BLACK)
@@ -150,18 +173,23 @@ func _starter_front() -> void:
 		for i in 26:
 			box(Vector3(.732,.831+i*.014,z),Vector3(.012,.006,.007),RUBBER,BLACK)
 	_switch()
-	box(Vector3(.757,.853,.476),Vector3(.002,.003,.055),"lcd_led",STEEL)
-	# A red diffuser behind the black punched PSU shroud. Use broad slots so
-	# the grille remains legible from the other side of the room.
-	var glow:=Color("ad0b10")
-	box(Vector3(.526,.859,.6088),Vector3(.34,.051,.003),"tournament_light",Color("620409"),.001)
-	for j in 3:
-		for i in 23:
-			var x:=.368+.014*i+.004*(j%2)
-			box(Vector3(x,.843+j*.016,.6108),Vector3(.010,.009,.001),RUBBER,BLACK,.0004)
-	for y in [.831,.887]:
-		box(Vector3(.525,y,.61),Vector3(.349,.002,.003),"tournament_light",glow,.0008)
+	box(Vector3(.7575,.853,.476),Vector3(.002,.003,.038),"case_led",WHITE_INK)
+	var glow:=Color("ae0a13")
+	panel(Vector3(.526,.859,.6093),RIGHT*.34,-UP*.058,"starter_vent")
+	for y in [.827,.891]:
+		box(Vector3(.525,y,.61),Vector3(.349,.004,.003),EDGE,BLACK,.001)
+	for x in [.345,.706]:
+		_screw(Vector3(x,.859,.61),FRONT,.0034)
 	ring(Vector3(.356,1.145,.454),RIGHT,.053,.003,"tournament_light",glow,48,7)
+	# Visible CPU fan guard and the braided power harness behind the glass.
+	ring(Vector3(.464,1.109,.523),FRONT,.049,.0015,EDGE,STEEL,48,6)
+	ring(Vector3(.464,1.109,.524),FRONT,.046,.0011,"tournament_light",glow,48,6)
+	for i in 6:
+		var x:=.598+i*.005
+		tube([Vector3(x,1.022,.514),Vector3(x,1.035,.535),Vector3(x+.012,1.028,.556),
+			Vector3(x+.02,.977,.557),Vector3(x+.027,.951,.516)],.00225,"pc_cable",Color("821722") if i%3==0 else BLACK,7,5)
+	for h in [.989,1.005]:
+		box(Vector3(.628,h,.556),Vector3(.037,.004,.007),EDGE,COAL,.001)
 	# Inset USB sockets, two jack barrels, folded seams and side-panel fasteners.
 	for z in [.414,.445]:
 		box(Vector3(.759,1.12,z),Vector3(.001,.002,.013),FRAMES,Color("346a9a"))
@@ -184,11 +212,16 @@ func _starter_front() -> void:
 		cylinder(end,end+UP*.007,.004,RUBBER,BLACK,8)
 	cylinder(neck-UP*.012,neck+UP*.016,.007,EDGE,STEEL,16)
 	push(neck+UP*.025,Basis(UP,-.68))
-	box(Vector3.ZERO,Vector3(.026,.029,.074),"plastic",BLACK,.006)
+	box(Vector3.ZERO,Vector3(.026,.031,.087),"starter_satin",BLACK,.012)
+	box(RIGHT*.011,Vector3(.004,.025,.079),RUBBER,Color("13161a"),.0018)
+	for s:float in [-1.,1.]:
+		for i in 5:
+			box(Vector3(.0132,0,s*(.021+i*.004)),Vector3(.0006,.013,.0014),EDGE,RAIL)
+	ring(RIGHT*.016,RIGHT,.013,.0014,RUBBER,COAL,28,6)
 	cylinder(RIGHT*.012,RIGHT*.019,.012,EDGE,RAIL,24)
-	cylinder(RIGHT*.019,RIGHT*.02,.009,"black_glass",Color("252636"),24)
+	cylinder(RIGHT*.019,RIGHT*.02,.009,"starter_phone",Color("252636"),24)
 	ring(RIGHT*.02,RIGHT,.008,.00075,EDGE,STEEL,24,6)
-	ellipsoid(RIGHT*.02,Vector3(.003,.006,.006),"black_glass",Color("263456"),18,8)
+	ellipsoid(RIGHT*.02,Vector3(.003,.006,.006),"starter_phone",Color("263456"),18,8)
 	cylinder(Vector3(.013,0,.026),Vector3(.014,0,.026),.0014,"case_led",WHITE_INK,10)
 	pop()
 	tube([neck,foot+UP*.015,foot-RIGHT*.053,Vector3(.304,.807,.473)],.0018,RUBBER,BLACK,7,5)
@@ -400,9 +433,9 @@ func _upgrades() -> void:
 					fill.name="CaseGlow"
 					fill.position=Vector3(.512,1.014,.588)
 					fill.light_color=Color("ff1610")
-					fill.light_energy=.53
-					fill.omni_range=.255
-					fill.light_specular=.18
+					fill.light_energy=.78
+					fill.omni_range=.314
+					fill.light_specular=.085
 					root.add_child(fill)
 				if lv!=4:continue
 				for y:float in [.901,1.036]:

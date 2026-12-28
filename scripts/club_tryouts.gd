@@ -6,6 +6,17 @@ const Contacts=preload("res://scripts/faceit_npc_contacts.gd")
 const Accounts=preload("res://scripts/faceit_accounts.gd")
 const Injuries=preload("res://scripts/player_injuries.gd")
 const MAPS=3
+const REFERRAL_MAPS:=5
+const REFERRAL_RATING:=1.15
+
+# Use the applicant's performance alongside this particular teammate.
+# Older shared histories may have a total but no separate rated count.
+static func referral_form(games: Dictionary) -> bool:
+	var played:=int(games.get("played",0))
+	var rated:=int(games.get("our_rated",played))
+	if rated<REFERRAL_MAPS or rated>played: return false
+	var total:=float(games.get("our_rating_sum",0.0))
+	return is_finite(total) and total+0.000001>=REFERRAL_RATING*rated
 
 # Only a teammate with recent first-hand experience can vouch for a player.
 # A referral changes priority, never the scouting threshold or the payroll.
@@ -31,7 +42,7 @@ static func recommend_human(c: Dictionary,b: Dictionary) -> Dictionary:
 		var games: Dictionary=social.get("shared_matches",{}).get(id,{})
 		var n:=int(games.get("played",0))
 		if games.get("recent",[]).is_empty() or int(c.day)-int(games.recent.back().get("day",0))>28: continue
-		if n<2 or int(games.get("conflicts",0))*3>=n or float(games.get("our_rating_sum",0))<1.05*n: continue
+		if not referral_form(games) or int(games.get("conflicts",0))*3>=n: continue
 		if int(games.get("wins",0))*2<n: continue
 		var person:=Accounts.owner(c,id)
 		if person.is_empty() or "you" in Contacts.social(person).get("blocked",[]): continue

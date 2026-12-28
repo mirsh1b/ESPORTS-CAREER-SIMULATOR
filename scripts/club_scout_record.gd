@@ -14,6 +14,7 @@ const PACKS:="club_scout_samples_v1"
 const PAUSES:="club_scout_pauses_v1"
 const ROLE_NAMES:=Vacancy.ROLES
 const SOURCES:={"CLUB_SCOUT":"Клубный отбор","T3_SCOUT":"Отбор T3","NETWORK":"Рекомендация одноклубника","TRIAL":"Три карты просмотра"}
+const FAILED_TRIAL_DAYS:=30
 const CLOSED:=["DECLINED","EXPIRED","FAILED","OTHER"]
 const TITLES:={"FOLLOW":"Ждут новые карты","RENEW":"Проверка состава","CLOSED":"Отбор закрыт",
 	"WATCH":"Наблюдение","SHORT":"Короткий список","CHECK":"Рассмотрен","BUDGET":"Не согласован бюджет",
@@ -211,7 +212,8 @@ static func mark(s: Dictionary,tag: String,kind: String,day: int) -> void:
 	# Honour its refusal without manufacturing a retrospective report.
 	if kind in CLOSED:
 		if not s.get(PAUSES) is Dictionary: s[PAUSES]={}
-		s[PAUSES][tag]={"day":day,"retry":day+(14 if kind=="DECLINED" else 7)}
+		var delay:=FAILED_TRIAL_DAYS if kind=="FAILED" else (14 if kind=="DECLINED" else 7)
+		s[PAUSES][tag]={"day":day,"retry":day+delay}
 	elif s.get(PAUSES) is Dictionary:
 		s[PAUSES].erase(tag)
 	if fit.is_empty(): return
@@ -300,6 +302,13 @@ static func dismiss_all(s: Dictionary,day: int,chosen: String="") -> void:
 		var tag:=str(entry.get("tag",""))
 		if not tag.is_empty() and tag!=chosen: mark(s,tag,"DECLINED" if chosen.is_empty() else "OTHER",day)
 
+# Old notes can still carry the previous seven-day deadline. Keep the
+# displayed date and eligibility in sync without rewriting saved history.
+static func _retry_day(fit: Dictionary) -> int:
+	var retry:=int(fit.get("retry",0))
+	if fit.get("stage")!="FAILED": return retry
+	return maxi(retry,int(fit.get("stage_day",fit.get("day",0)))+FAILED_TRIAL_DAYS)
+
 static func can_review(s: Dictionary,tag: String,day: int,latest: int) -> bool:
 	if tag==_dict(s.get("contract")).get("tag") or tag==_dict(s.get("trial")).get("tag"): return false
 	if tag==_dict(_dict(s.get("loan")).get("parent")).get("tag"): return false
@@ -313,7 +322,7 @@ static func can_review(s: Dictionary,tag: String,day: int,latest: int) -> bool:
 	if old.get("stage") in CLOSED:
 		# Qualification fast tracks and a friendly referral cannot undo a
 		# refusal. The next comparison needs games played AFTER that event.
-		return day>=int(old.get("retry",0)) and latest>int(old.get("stage_day",old["day"]))
+		return day>=_retry_day(old) and latest>int(old.get("stage_day",old["day"]))
 	return true
 
 static func stale(c: Dictionary,tag: String,fit: Dictionary) -> String:
@@ -418,7 +427,8 @@ static func status(c: Dictionary,tag: String,fit: Dictionary) -> Dictionary:
 	if phase=="CLOSED": return _status(phase,"%s. %s"%[date(at),str(fit.get("closure","Клуб завершил отбор."))])
 	if phase in CLOSED:
 		var result:="%s: %s."%[date(at),TITLES[phase]]
-		if day<int(fit.get("retry",0)): result+=" Новый отбор возможен не раньше %s."%date(int(fit["retry"]))
+		var retry:=_retry_day(fit)
+		if day<retry: result+=" Новый отбор возможен не раньше %s."%date(retry)
 		result+=" Для повторной оценки нужны карты на заявленной роли после %s."%date(at)
 		return _status(phase,result)
 	if phase in ["SIGNED","TRIAL","OFFER","INVITE"]:

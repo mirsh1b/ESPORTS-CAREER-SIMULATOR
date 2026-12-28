@@ -1,5 +1,7 @@
 extends "res://scripts/pro_career/common.gd"
 
+const Tryouts=preload("res://scripts/club_tryouts.gd")
+
 static func _scout_player(c: Dictionary) -> Dictionary:
 	var p:=Roles.player_data(c)
 	# An empty inventory or an active alternate is not the main account.
@@ -107,7 +109,7 @@ static func scout(c: Dictionary) -> void:
 			fit["source"]="T3_SCOUT" if i==0 else "CLUB_SCOUT"
 			Review.remember(s,tag,fit,ctx["window"])
 			if not bool(fit.get("approved",false)): continue
-			var referral:=preload("res://scripts/club_tryouts.gd").recommend_human(c,ctx.clubs[tag])
+			var referral:=Tryouts.recommend_human(c,ctx.clubs[tag])
 			if not referral.is_empty():
 				fit["referral"]=referral
 			shortlist[tag]=fit
@@ -152,8 +154,10 @@ static func scout(c: Dictionary) -> void:
 # A genuine club teammate can get a qualified or nearly qualified player a
 # three-map trial. Financial and competitive requirements remain intact.
 static func recommended_trial(c: Dictionary,sponsor: String) -> bool:
-	if Accounts.active_id(c)!="main" or not Accounts.signed_in(c) or not Network.sponsor_ready(c,Rules.social(c),sponsor):
-		return false
+	if Accounts.active_id(c)!="main" or not Accounts.signed_in(c): return false
+	var social:=Rules.social(c)
+	if not Network.sponsor_ready(c,social,sponsor): return false
+	if not Tryouts.referral_form(social.get("shared_matches",{}).get(sponsor,{})): return false
 	var s := state(c)
 	var day := int(c["day"])
 	if not s["trial"].is_empty() or not s["loan"].is_empty() or s["invitations"].size()+s["offers"].size()>=3:

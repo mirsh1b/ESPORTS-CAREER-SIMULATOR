@@ -123,7 +123,7 @@ func _run() -> void:
 	for b in Market.state(c).clubs.values():
 		if b.tier!=0 or b.roster.is_empty(): continue
 		var member_id: String=b.roster[0].id
-		social.shared_matches[member_id]={"played":3,"wins":2,"our_rating_sum":3.5,"recent":[{"day":c.day}]}
+		social.shared_matches[member_id]={"played":5,"wins":3,"our_rating_sum":5.75,"recent":[{"day":c.day}]}
 	s["next_scout"]=c["day"]
 	Pro.scout(c)
 	assert(s["invitations"].size() >= 2)

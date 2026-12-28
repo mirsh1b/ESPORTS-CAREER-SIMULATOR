@@ -207,12 +207,12 @@ class TableQueue:
 		if not background or free<4096*MIB:
 			limit=mini(limit,3)
 			field_limit=2
-		elif free<8192*MIB:
+		elif free<6144*MIB:
 			limit=mini(limit,5)
 			field_limit=3
 		else:
 			# Leave room for roster rows when a slow archive is still running.
-			field_limit=mini(limit-1,6)
+			field_limit=limit-1
 		return free
 
 	func schedule(key: String,bytes: PackedByteArray,parse: Callable) -> void:

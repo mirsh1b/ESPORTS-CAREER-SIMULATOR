@@ -14,8 +14,13 @@ func _worker_budget() -> void:
 	queue.background=true
 	var memory:={"available":64000*mib,"free":12000*mib}
 	queue.set_budget(memory,12)
-	assert(queue.limit==10 and queue.field_limit<queue.limit)
-	memory.free=6000*mib
+	assert(queue.limit==10 and queue.field_limit==9)
+	# A large archive may still be decoding when the roster begins.
+	# Keep one row slot free all the way down to the physical reserve.
+	memory.free=6144*mib
+	queue.set_budget(memory,12)
+	assert(queue.limit==10 and queue.field_limit==9)
+	memory.free=6144*mib-1
 	queue.set_budget(memory,12)
 	assert(queue.limit==5 and queue.field_limit==3)
 	memory.free=1200*mib

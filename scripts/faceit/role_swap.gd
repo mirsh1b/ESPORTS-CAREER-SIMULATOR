@@ -3,7 +3,9 @@ extends RefCounted
 const S = preload("res://scripts/faceit_ui/report_style.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const Roles = preload("res://scripts/role_system.gd")
-const DIALOG_SIZE := Vector2i(700,540)
+const World = preload("res://scripts/faceit_world.gd")
+const Levels = preload("res://scripts/faceit_level_badge.gd")
+const DIALOG_SIZE := Vector2i(760,658)
 const ROLE_NAMES := {"AWP":"AWP","RIFLER":"Рифлер","IGL":"Капитан","SUPPORT":"Поддержка","ENTRY":"Энтри"}
 const REQUESTS := {"AWP":"Уступишь мне AWP?","RIFLER":"Дашь сыграть рифлером?","IGL":"Можно я буду коллить?","SUPPORT":"Возьму поддержку?","ENTRY":"Можно я пойду первым?"}
 
@@ -31,6 +33,7 @@ static func offer(ui: Control) -> Dictionary:
 	var preview := Roles.assign(team.duplicate(true),next,ui.insist_role,ui.requested_ct,ui.pending_lobby.map,ui.negotiation_context)
 	if preview.roles!=expected: return {}
 	return {"id":other.id,"nick":other.name,"current":current,"next":next,"roles":expected,
+		"elo":int(other.get("elo",0)),
 		"my_from":mine.role_skills[current],"my_to":mine.role_skills[next],
 		"their_from":other.role_skills[next],"their_to":other.role_skills[current],
 		"matches":int(other.get("role_matches",{}).get(current,0)),
@@ -61,6 +64,46 @@ static func _row(parent: Control, nick: String, current: String, next: String, b
 		S.label(cell,ROLE_NAMES[current if side==0 else next],17,S.MUTED if side==0 else S.WHITE,true)
 		S.spacer(cell)
 		S.label(cell,"%.1f" % (before if side==0 else after),18,S.MUTED if side==0 else S.WHITE,true)
+
+static func _metric(row: Control, caption: String, value: String, hint: String) -> void:
+	var cell := S.box(row,false,3)
+	cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	cell.mouse_filter=Control.MOUSE_FILTER_PASS
+	cell.tooltip_text=hint
+	S.label(cell,caption,14,S.MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var number := S.label(cell,value,22,S.WHITE,true)
+	number.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	number.name="Value"
+
+static func _recent(body: Control, profile: Dictionary, stats: Dictionary) -> void:
+	var count := int(stats.count)
+	var panel := S.box(S.panel(body,Color("14161b"),10,16,14,S.EDGE),false,12)
+	var header := S.box(panel,true,6)
+	var title := "ПОСЛЕДНИЕ 20 МАТЧЕЙ" if count==20 else "УЧТЕНО МАТЧЕЙ  ·  %d ИЗ 20" % count
+	if count==0: title="Нет статистики за последние 20 матчей"
+	S.label(header,title,15,S.MUTED,true).name="RoleSwapSample"
+	if count==0: return
+	var history: Array=profile.history
+	var last := history.slice(maxi(0,history.size()-5))
+	if count==stats.sample_size and last.all(func(entry): return entry is Dictionary and entry.get("won") is bool):
+		S.spacer(header)
+		S.label(header,"Форма",15,S.MUTED)
+		var form := S.box(header,true,4)
+		form.name="RoleSwapForm"
+		for i in last.size():
+			var won: bool=last[i].won
+			var chip := S.panel(form,Color("17352f") if won else Color("402429"),5,6,3)
+			chip.mouse_filter=Control.MOUSE_FILTER_PASS
+			chip.tooltip_text=("Последний матч · " if i==last.size()-1 else "")+("Победа" if won else "Поражение")
+			S.glyph(chip,"check" if won else "close",S.GREEN if won else S.D.RED,17).mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var row := S.box(panel,true,6)
+	row.name="RoleSwapStats"
+	_metric(row,"K/D","%.2f"%stats.kd if stats.kd_available else "—","Убийства за одну смерть")
+	_metric(row,"Ср. убийств","%.1f"%stats.avg_kills,"Среднее число убийств за матч")
+	_metric(row,"ADR","%.1f"%stats.adr if stats.adr>=0 else "—","Средний урон за раунд")
+	_metric(row,"K/R","%.2f"%stats.kr if stats.kr_available else "—","Убийства за раунд")
+	_metric(row,"Рейтинг","%.2f"%stats.rating if stats.rating>=0 else "—","Средний рейтинг за матч")
+	_metric(row,"Победы","%.1f%%"%stats.winrate,"Доля выигранных матчей")
 
 static func open(ui: Control, parent: Control) -> void:
 	if not is_instance_valid(parent) or not parent.is_visible_in_tree() or parent.is_queued_for_deletion(): return
@@ -117,9 +160,24 @@ static func open(ui: Control, parent: Control) -> void:
 	speaker.add_child(portrait)
 	var info := S.box(speaker,false,4)
 	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	info.add_child(S.D.label(data.nick,17,S.ORANGE,true))
+	var nick := S.D.label(data.nick,20,S.ORANGE,true)
+	nick.mouse_filter=Control.MOUSE_FILTER_PASS
+	info.add_child(nick)
 	S.label(info,REQUESTS[data.current],29,S.WHITE,true)
+	# Live snapshots omit history. Resolve this public account, never the owner's main.
+	var profile := World.profile(ui.career,data.id)
+	var stats := World.stats(profile)
+	var elo := int(data.elo) if data.elo>0 else int(profile.get("elo",0))
+	if elo>0:
+		var rank := S.box(speaker,true,9)
+		rank.add_child(Levels.make(elo,true,46))
+		var rating := S.box(rank,false,0)
+		rating.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		S.label(rating,"%d ELO"%elo,21,S.WHITE,true).name="RoleSwapElo"
+		if int(profile.get("matches",-1))>=int(stats.count):
+			S.label(rating,"Матчей · %d"%int(profile.matches),15,S.MUTED).name="RoleSwapTotal"
 	S.label(body,_reason(data),19,S.WHITE,false,true)
+	_recent(body,profile,stats)
 	var table := S.box(S.panel(body,S.RAISED,10,18,14,S.EDGE),false,5)
 	var headers := S.box(table,true,0)
 	S.label(headers,"ИГРОК",14,S.MUTED,true)
@@ -142,5 +200,5 @@ static func open(ui: Control, parent: Control) -> void:
 	for button in [keep,swap]:
 		button.custom_minimum_size.y=56
 		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	dialog.popup_centered(DIALOG_SIZE)
+	dialog.popup_centered(DIALOG_SIZE-Vector2i(0,84 if stats.count==0 else 0))
 	keep.grab_focus.call_deferred()

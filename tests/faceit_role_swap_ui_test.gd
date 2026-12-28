@@ -48,20 +48,32 @@ func _run() -> void:
 	assert(lobby.ours.size()==5)
 	var team: Array=lobby.ours
 	var speaker_id := "npc_900370"
-	for i in 100:
-		if Rules.visible_chat(game.career,[{"id":speaker_id,"name":"Probe"}],"Probe:"): break
-		speaker_id="qa_swap_%d"%i
+	for candidate in game.career.faceit_players:
+		if not World.profile(game.career,speaker_id).is_empty() and Rules.visible_chat(game.career,[{"id":speaker_id,"name":"Probe"}],"Probe:"): break
+		speaker_id=candidate.id
+	var account := World.Accounts.owner(game.career,speaker_id)
+	var nick: String=World.profile(game.career,speaker_id).name
+	# Only the isolated test profile receives a controlled match history.
+	var history: Array=account.history
+	account.matches=412
+	account.elo=2262
+	history.clear()
+	history.append({"kills":87,"deaths":1,"won":true})
+	for i in 20:
+		history.append({"kills":18,"deaths":15,"won":i%5 in [0,2,4],"rounds":20,"damage":1650,"rating":1.14})
 	for i in 5:
 		var p: Dictionary=team[i]
 		p.id=["you",speaker_id,"qa_entry","qa_support","qa_igl"][i]
 		p.preferred_role=["AWP","AWP","ENTRY","SUPPORT","IGL"][i]
 		p.requested_role=p.preferred_role
-		p.name=["RoleProbe","Frame Tamer","Kest2","FreeZe","kyxsan"][i]
+		p.name=["RoleProbe",nick,"Kest2","FreeZe","kyxsan"][i]
 		p.development={}
 		p.role_skills={"AWP":60.0,"RIFLER":58.0,"ENTRY":62.0,"SUPPORT":60.0,"IGL":58.0}
 	team[0].role_skills.merge({"AWP":90.078,"RIFLER":77.696},true)
 	team[1].role_skills.merge({"AWP":84.848,"RIFLER":55.137},true)
 	team[1].role_matches={"AWP":340}
+	team[1].elo=2262
+	team[1].erase("history")
 	game.career.preferred_role="AWP"
 	game.career.role_skills=team[0].role_skills.duplicate()
 	game.pending_lobby=lobby
@@ -83,8 +95,14 @@ func _run() -> void:
 	for size in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(2560,1440)]:
 		root.size=size
 		await _frames()
+		if size.x==1280:
+			history.clear()
+			account.matches=0
+			team[1].role_matches.AWP=1
+			history.append({"kills":12,"deaths":0,"won":true})
+		if size.x==2560: history.clear()
 		if size.x==1280: team[1].name="ОченьДлинныйНикНапарникаДляПроверкиГраниц"
-		else: team[1].name="Frame Tamer"
+		else: team[1].name=nick
 		game.negotiation_context={"seed":16,"style":"BALANCED"}
 		game._refresh_role_preview()
 		var expected := Swap.offer(game)
@@ -92,6 +110,24 @@ func _run() -> void:
 		await _frames()
 		var dialog := game.find_child("RoleSwapDialog",true,false) as Window
 		assert(dialog!=null and dialog.visible)
+		assert(dialog.find_child("RoleSwapElo",true,false).text=="2262 ELO")
+		assert(dialog.find_child("FaceitLevelBadge",true,false).texture==Swap.Levels.texture(2262))
+		var stats := dialog.find_child("RoleSwapStats",true,false)
+		var total := dialog.find_child("RoleSwapTotal",true,false)
+		var form := dialog.find_child("RoleSwapForm",true,false)
+		var sample: String=dialog.find_child("RoleSwapSample",true,false).text
+		if size.x==2560:
+			assert(stats==null and form==null and sample.contains("Нет статистики"))
+		else:
+			var values: Array=stats.get_children().map(func(cell): return cell.get_node("Value").text)
+			if size.x==1920:
+				assert(total.text=="Матчей · 412")
+				assert(values==["1.20","18.0","82.5","0.90","1.14","60.0%"])
+				assert(form.get_child_count()==5 and sample.contains("20 МАТЧЕЙ"))
+			else:
+				assert(total==null)
+				assert(values==["—","12.0","—","—","—","100.0%"])
+				assert(form.get_child_count()==1 and sample.contains("1 ИЗ 20"))
 		if DisplayServer.get_name()=="headless":
 			# popup_centered clamps to the dummy backend's 1x1 screen.
 			dialog.size=Swap.DIALOG_SIZE

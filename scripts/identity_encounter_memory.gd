@@ -207,7 +207,14 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 		retained_days[str(day)]=compact
 		retained_events[event]=compact
 		retained["last_day"]=maxi(int(retained.get("last_day",0)),day)
-		ledger[uid]=retained
+		# Imported dictionaries can mix numeric types and custom fields.
+		# Only compact diaries we created, always replacing the entire page
+		# so a pending save can keep reading the preceding version.
+		var own_book:=not ledger.has(uid) or ledger[uid] is DiaryPages.LiveDiary
+		if own_book and not ledger.is_typed() and uid is String and uid.begins_with(DiaryPages.PREFIX):
+			ledger[uid]=DiaryPages.compact_live(retained)
+		else:
+			ledger[uid]=retained
 		if samples.size()<3: continue
 		var ratings: Array=[]
 		var hs_rates: Array=[]

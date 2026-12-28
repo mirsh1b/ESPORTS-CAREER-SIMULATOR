@@ -31,6 +31,19 @@ class Diary:
 	func append_to(out: PackedInt32Array) -> void:
 		out.append_array(_page.slice(_start,_start+_page[_start]))
 
+# Live observations use integers for every number except rating. Loaded
+# diaries keep the JSON reader's floats, even after play resumes.
+class LiveDiary extends Diary:
+	pass
+
+# Only called for new, locally authored books and their replacements. Keep
+# hot, long-running partnerships editable to bound the work per settlement.
+static func compact_live(book: Dictionary) -> Variant:
+	if book.events.size()>16: return book
+	var words:=PackedInt32Array()
+	if not _pack(words,book): return book
+	return LiveDiary.new(words)
+
 static func _integer(x: Variant,maximum: int) -> bool:
 	return (x is int or x is float) and x>=0 and x<=maximum and int(x)==x
 
@@ -134,7 +147,9 @@ static func encode(ledger: Dictionary,literal: Dictionary,legacy: Callable) -> V
 			words.resize(start)
 			literal[uid]=legacy.call(expand(entry))
 	if first!=null:
-		if offset==first._page.size(): return [TAG,names,first._wire.duplicate(),literal]
+		if offset==first._page.size():
+			var ascii: PackedByteArray=first._wire[1]
+			return [TAG,names,[first._wire[0],ascii.get_string_from_ascii()],literal]
 		words=first._page.slice(0,offset)
 	if names.is_empty(): return literal
 	return [TAG,names,Block.encode(words.to_byte_array()),literal]
@@ -150,7 +165,9 @@ static func decode(table: Array,materialize: bool,lazy: bool) -> Variant:
 	var words:=bytes.to_int32_array()
 	var wire: Array=[]
 	if materialize and lazy:
-		wire=[int(table[2][0]),table[2][1]]
+		# Block.decode already verified canonical base64. Retain one byte
+		# per character between saves, without keeping the parsed String.
+		wire=[int(table[2][0]),table[2][1].to_ascii_buffer()]
 		wire.make_read_only()
 	var result: Dictionary={}
 	var offset:=0
@@ -191,6 +208,7 @@ static func decode(table: Array,materialize: bool,lazy: bool) -> Variant:
 
 static func expand(value: Variant) -> Variant:
 	if not value is Diary: return value
+	var live:=value is LiveDiary
 	var data: PackedInt32Array=value._page
 	var start: int=value._start
 	var events: Dictionary={}
@@ -203,21 +221,22 @@ static func expand(value: Variant) -> Variant:
 		var score:=data[i+2]
 		var code:=score&511
 		var role_map:=(score>>10)&31
-		var row: Dictionary={"day":float(day)}
+		var row: Dictionary={"day":day if live else float(day)}
 		if stamp&NAMED: row["event"]=key
 		var kills:=(score>>15)&127
 		if kills!=127:
-			row["headshots"]=float(score>>22)
-			row["kills"]=float(kills)
+			row["headshots"]=(score>>22) if live else float(score>>22)
+			row["kills"]=kills if live else float(kills)
 		row["map"]=MAPS[floori(role_map/5.0)]
 		row["rating"]=code*0.01 if score&512 else code/100.0
-		row["rating_model_version"]=2.0
+		row["rating_model_version"]=2 if live else 2.0
 		row["role"]=ROLES[role_map%5]
 		if id!=-1: events[key]=row
 		if id==-1 or stamp&LINK: days[str(day)]=row
-	events.sort()
-	days.sort()
-	return {"last_day":float(data[start+1]),"events":events,"days":days}
+	if not live:
+		events.sort()
+		days.sort()
+	return {"last_day":data[start+1] if live else float(data[start+1]),"events":events,"days":days}
 
 static func portable_local(local: Dictionary) -> Dictionary:
 	var ledger: Variant=local.get(BRANCH)

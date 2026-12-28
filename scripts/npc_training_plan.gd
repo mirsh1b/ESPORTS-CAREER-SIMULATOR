@@ -58,6 +58,9 @@ static func observe(p: Dictionary,entry: Dictionary,day: int) -> void:
 	var match_id := str(entry.get("profile_match_id",""))
 	if not match_id.is_empty() and match_id!="0" and seen.has(match_id): return
 	var match_row: Dictionary={"id":match_id,"day":day,"won":bool(entry["won"]),"rating":float(entry["rating"]),"k":int(entry.get("kills",0)),"d":int(entry.get("deaths",0)),"ow":int(entry.get("opening_win",0)),"ol":int(entry.get("opening_loss",0)),"opening_known":entry.has("opening_win") and entry.has("opening_loss")}
+	# Both windows and a pending save can retain this settled observation.
+	# The arrays remain private and mutable, the nine scalar fields are final.
+	match_row.make_read_only()
 	rows.append(match_row)
 	recent.append(match_row)
 	if not build_recent:

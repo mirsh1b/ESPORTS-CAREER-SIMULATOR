@@ -562,6 +562,7 @@ static func _sync_life(c: Dictionary, s: Dictionary, day: int, known_players: Di
 			continue
 		var old := str(data.get("club",""))
 		var next := str(assigned.get(id,""))
+		Nicknames.sync_club_category(p,next)
 		data["club_role"]=str(assigned_roles.get(id,""))
 		# category() and role allocation also run without a career argument.
 		if next.is_empty():

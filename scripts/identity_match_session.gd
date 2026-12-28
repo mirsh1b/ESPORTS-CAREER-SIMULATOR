@@ -85,8 +85,7 @@ static func _chat_profile(c: Dictionary,profile: Dictionary,row: Dictionary) -> 
 			if deal.get("id")==operator and int(deal.get("signed_day",day+1))<=day and day<int(deal.get("end",day)):
 				active_club=true
 				break
-	# The roster's historical s1mple reference is categorized STREAMER.
-	# Treat this known professional veteran as a peer, not a fan.
+	# Recognize professional peers even if an old account snapshot predates signing.
 	var pro := category in ["PRO","VETERAN"] or active_club or ChatPersona.is_peer(original)
 	var publicly_known := false
 	var named_public := false

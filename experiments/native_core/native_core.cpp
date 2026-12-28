@@ -494,6 +494,17 @@ void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVa
 #include "career_json.inc"
 #include "career_tables.inc"
 #include "age_noop.inc"
+#ifdef _WIN32
+// Godot 4.8 reports the total commit limit as "available" on Windows.
+// The process can run out of commit even with many free physical pages.
+void call_commit_free(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*,GDExtensionInt,GDExtensionVariantPtr ret,GDExtensionCallError*error){
+    error->error=GDEXTENSION_CALL_OK;
+    MEMORYSTATUSEX status{};
+    status.dwLength=sizeof(status);
+    int64_t bytes=GlobalMemoryStatusEx(&status)?static_cast<int64_t>(status.ullAvailPageFile):-1;
+    destroy(ret);from_type(INT)(ret,&bytes);
+}
+#endif
 void call_cuda_probe(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     if(argc==0){
@@ -666,7 +677,15 @@ void init(void*,GDExtensionInitializationLevel level){
     }
     Name probe("cuda_driver_probe");
     mi.name=probe.ptr();mi.call_func=call_cuda_probe;mi.argument_count=0;mi.arguments_info=nullptr;mi.arguments_metadata=nullptr;
-    register_method(library,class_name.ptr(),&mi);dtor(STR)(hint.ptr());
+    register_method(library,class_name.ptr(),&mi);
+#ifdef _WIN32
+    Name commit("commit_free_bytes_v1");
+    auto bytes=prop(INT,out);
+    mi.name=commit.ptr();mi.call_func=call_commit_free;mi.return_value_info=&bytes;
+    mi.return_value_metadata=GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64;
+    register_method(library,class_name.ptr(),&mi);
+#endif
+    dtor(STR)(hint.ptr());
 }
 void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_batch::release_stats();nr_calendar::close();age_noop::release();presence::release();nr_batch::DispatchKey::release();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
 }

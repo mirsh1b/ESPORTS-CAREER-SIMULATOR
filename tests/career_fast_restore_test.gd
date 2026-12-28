@@ -8,6 +8,13 @@ const Native=preload("res://scripts/career_native_archive_read.gd")
 func _initialize() -> void:
 	_run.call_deferred()
 
+class FallingBudget extends Save.Codec.LoadBudget:
+	var samples:=0
+
+	func remaining() -> int:
+		samples+=1
+		return RESERVE*8 if samples<12 else RESERVE-1
+
 func _worker_budget() -> void:
 	var queue:=Save.Codec.TableQueue.new()
 	var mib:=1024*1024
@@ -31,6 +38,14 @@ func _worker_budget() -> void:
 	assert(queue.limit==4 and queue.field_limit<queue.limit)
 	queue.set_budget({},4)
 	assert(queue.limit==2)
+	queue.budget=Save.Codec.LoadBudget.new()
+	if OS.get_name()=="Windows" and ClassDB.class_exists(Native.CORE):
+		assert(queue.budget.supported and queue.budget.remaining()>=0)
+	queue.budget.commit_free=2048*mib
+	assert(queue.set_budget({"free":12000*mib,"available":64000*mib},12)==2048*mib)
+	assert(queue.limit==3 and queue.field_limit==2)
+	queue.budget.commit_free=-1
+	assert(queue.set_budget({"free":12000*mib},12)==12000*mib)
 	print("PASS restore queue follows physical memory and processor limits")
 
 func _fragments() -> void:
@@ -88,6 +103,20 @@ func _ambiguous_boundary(manager: Node,path: String) -> void:
 	file.store_64(total)
 	file.store_buffer(ctx.finish().hex_encode().to_ascii_buffer())
 	file.close()
+	# Exhaust commit while a large read is underway. No speculative replay,
+	# ordinary JSON fallback or switch to an older, readable slot is allowed.
+	var before:=FileAccess.get_sha256(path)
+	var backup:=FileAccess.open(path+".bak",FileAccess.WRITE)
+	backup.store_string('{"player_name":"Старая копия","elo":801}')
+	backup.close()
+	var older:=FileAccess.get_sha256(path+".bak")
+	var budget:=FallingBudget.new()
+	var declined: Dictionary=manager._prepare_primary_load(path,true,true,budget)
+	assert(declined.is_empty() and budget.exhausted and budget.samples==12)
+	assert(manager.load_progress().stage=="low_memory")
+	assert(before==FileAccess.get_sha256(path) and older==FileAccess.get_sha256(path+".bak"))
+	DirAccess.remove_absolute(path+".bak")
+	print("PASS low commit stops the reader, preserves both files and allows retry")
 	var got: Dictionary=manager._prepare_primary_load(path,true)
 	assert(got.get("digest")==FileAccess.get_sha256(path))
 	assert(got.data.a.b==42 and got.data.z.length()==16*1024*1024 and got.data.faceit_players[0].id=="npc_1")

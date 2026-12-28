@@ -725,8 +725,9 @@ func slot_preview_is_expensive(slot: int) -> bool:
 # Normal primary loads do a single full JSON decode on the existing disk
 # worker. The original source is validated before/after reading. Recovery
 # paths retain their existing priority, verification and repair behavior.
-func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=false) -> Dictionary:
+func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=false,budget: Codec.LoadBudget=null) -> Dictionary:
 	var started := Time.get_ticks_msec()
+	if budget==null: budget=Codec.LoadBudget.new()
 	var signature:=_slot_signature(path)
 	var candidates: Array[String]=[]
 	if _temp_is_newer(path): candidates.append(path+".tmp")
@@ -744,7 +745,13 @@ func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=f
 		histories.compact=compact_history
 		histories.live=live
 		if compact_history: histories.chemistry=ChemistryRestore.new()
-		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit,candidate==path)
+		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit,candidate==path,budget)
+		if budget.exhausted:
+			# This is not a damaged checkpoint. Join outstanding profile
+			# workers and leave all recovery candidates untouched.
+			histories.finish({})
+			_report_load("low_memory")
+			return {}
 		if compact_history: MatchIdentities.compact_owned(opened.get("data",{}))
 		histories.finish(opened.get("data",{}))
 		if live:
@@ -798,6 +805,7 @@ func open_slot_for_load(slot: int,loading_scene: String="") -> bool:
 		return false
 	while _slot_scan_thread.is_alive(): await get_tree().process_frame
 	var result: Variant=_slot_scan_thread.wait_to_finish()
+	if load_progress().get("stage")=="low_memory": return false
 	_report_load("done")
 	if not result is Dictionary or result.is_empty(): return false
 	var prepared: Dictionary=result

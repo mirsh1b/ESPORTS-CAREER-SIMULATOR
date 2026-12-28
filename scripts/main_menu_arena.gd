@@ -681,6 +681,8 @@ func _open_slot(slot: int) -> void:
 		transitioning = false
 		_hide_loading()
 		status = "Не удалось загрузить этот слот. Исходные файлы сохранены."
+		if SaveManager.load_progress().get("stage")=="low_memory":
+			status = "Для загрузки карьеры не хватает виртуальной памяти. Закройте лишние приложения и повторите попытку. Сохранение не изменено."
 		_show_view("SLOTS")
 		return
 	transitioning = false

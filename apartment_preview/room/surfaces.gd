@@ -35,6 +35,7 @@ var _textures: Dictionary = {}
 var _early: Dictionary = {}
 
 const LIGHT_SHADERS:={
+	"starter_keys":preload("res://apartment_preview/room/starter_keys.gdshader"),
 	"setup_rgb":preload("res://apartment_preview/room/setup_light.gdshader"),
 	"tournament_light":preload("res://apartment_preview/room/tournament_light.gdshader"),
 	"tournament_wall":preload("res://apartment_preview/room/tournament_wall.gdshader")
@@ -46,6 +47,7 @@ func finish_material(id:String) -> Material:
 	if not circuits.has(id):
 		var mat:=ShaderMaterial.new()
 		mat.shader=LIGHT_SHADERS[id]
+		if id=="starter_keys":mat.set_shader_parameter("legends",_image("keytops_dark"))
 		circuits[id]=mat
 	return circuits[id]
 
@@ -74,7 +76,8 @@ func _image(id: String) -> Texture2D:
 	if _textures.has(id):
 		return _textures[id]
 	var path := PATH + id + ".webp"
-	if id=="starter_maple":path="res://apartment_preview/tiers/middle/finish/oak_plank.webp"
+	if id in ["starter_maple","oak_plank_n","oak_plank_r"]:
+		path="res://apartment_preview/tiers/middle/finish/"+("oak_plank" if id=="starter_maple" else id)+".webp"
 	if id=="starter_photo":path="res://assets/pc_store/rig-1.webp"
 	if id=="keytops_dark":path="res://apartment_preview/tiers/middle/finish/keytops_dark.webp"
 	var texture: Texture2D
@@ -83,7 +86,7 @@ func _image(id: String) -> Texture2D:
 	# Exported builds use the engine's imported resource in the PCK.
 	var packed := id.ends_with("_detail") or id.ends_with("_satin") or id in [
 		"weave","cotton","drape","plaid","linen","kerman","chair_twill","abs","case_powder",
-		"board","hardware","walnut","zinc","worktop","factory"]
+		"board","hardware","walnut","zinc","worktop","factory","starter_maple","oak_plank_n","oak_plank_r"]
 	if packed and ResourceLoader.exists(path):
 		texture = load(path) as Texture2D
 	if texture == null and OS.has_feature("editor") and FileAccess.file_exists(path):
@@ -209,19 +212,37 @@ func get_surface(id: String) -> StandardMaterial3D:
 		"starter_leather":
 			# Fine pebbled grain with a broad, soft reflection on the rolled edges.
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED
-			m.roughness=.58
-			m.metallic_specular=.31
+			m.roughness=.52
+			m.metallic_specular=.34
 			m.rim_enabled=true
-			m.rim=.18
-			m.rim_tint=.52
+			m.rim=.12
+			m.rim_tint=.37
 			n="abs_detail"
-			m.normal_scale=.35
+			m.normal_scale=.52
 		"starter_maple":
 			m.albedo_texture=_image(id)
 			m.roughness=.57
 			m.metallic_specular=.26
-			n="walnut_detail"
-			m.normal_scale=.18
+			n="oak_plank_n"
+			satin="oak_plank_r"
+			m.normal_scale=.42
+		"starter_plaster":
+			m.roughness=.91
+			m.metallic_specular=.19
+			n="case_powder_detail"
+			m.normal_scale=.14
+		"starter_phone":
+			# Satin screen protector softens the reflection from the monitor.
+			m.roughness=.43
+			m.metallic_specular=.13
+		"starter_lacquer":
+			m.roughness=.37
+			m.metallic_specular=.29
+			m.clearcoat_enabled=true
+			m.clearcoat=.32
+			m.clearcoat_roughness=.21
+			n="abs_detail"
+			m.normal_scale=.055
 		"starter_felt":
 			m.albedo_texture=_image("chair_twill")
 			m.roughness=.91
@@ -356,10 +377,6 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"starter_print":
-			m.albedo_texture=_image("starter_photo")
-			m.roughness=.82
-			m.texture_repeat=false
 		"tournament_sunset","starter_photo":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)

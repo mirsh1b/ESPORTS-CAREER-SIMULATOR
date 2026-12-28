@@ -117,14 +117,14 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 	var width:float=.305 if lv==4 else .449
 	var shift:=(width-.449)*.5
 	var accent:Color=ACCENTS[lv]
-	if lv==1:
+	if lv==1 and d.gear.get("desk")!=1:
 		d.shade(Vector3(-.035,.75565,.528),.497,.195,.64)
 		d.shade(Vector3(-.035,.7557,.528),.466,.168,.52)
 	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
 	d.box(Vector3(shift,0,0),Vector3(width,.018,.157),"plastic",BLACK,.004)
 	var plate:=Color("111218") if lv==1 else accent
-	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),trim(lv),plate)
-	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),trim(lv),plate)
+	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),"rubber" if lv==1 else trim(lv),plate)
+	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),"rubber" if lv==1 else trim(lv),plate)
 	if lv==1:
 		d.box(Vector3(0,.004,.079),Vector3(.44,.0014,.001),"case_powder",Color("58606d"))
 		for i in 3:
@@ -143,15 +143,14 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 		if x+w*.5>shift+width*.5:continue
 		var key:String=switches.find_key(Vector2(row[0],row[1])) if Vector2(row[0],row[1]) in switches.values() else ""
 		if not key.is_empty():d._moving_begin(key)
-		var paint:=accent if not key.is_empty() or (w>.09 and lv!=1) else (TITANIUM if row[8] else BLACK)
-		d.box(Vector3(x,y,z),Vector3(w,.0105,depth),"plastic",BLACK if lv==1 else paint,.0016)
 		var region:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
-		var caps:="keytops_dark" if lv==1 else "keytops"
-		var tint:=Color("d47777") if lv==1 else Color.WHITE
-		d.panel(Vector3(x,y+.00533,z),R*(w-.0028),F*(depth-.0028),caps,tint,region)
 		if lv==1:
-			d.box(Vector3(x,y-.0047,z+depth*.5),Vector3(w*.93,.0019,.001),"tournament_light",Color("ed1421"))
-		elif lv==3:
+			Starter.keycap(d,Vector3(x,y,z),w,depth,region)
+		else:
+			var paint:=accent if not key.is_empty() or w>.09 else (TITANIUM if row[8] else BLACK)
+			d.box(Vector3(x,y,z),Vector3(w,.0105,depth),"plastic",paint,.0016)
+			d.panel(Vector3(x,y+.00533,z),R*(w-.0028),F*(depth-.0028),"keytops",Color.WHITE,region)
+		if lv==3:
 			var light:=Color("ff5487").lerp(Color("ac91ff"),clampf(.5+x*2.,0.,1.))
 			d.box(Vector3(x,y-.0047,z+depth*.5),Vector3(w*.86,.001,.001),"tournament_light",light)
 		if not key.is_empty():d._moving_end()

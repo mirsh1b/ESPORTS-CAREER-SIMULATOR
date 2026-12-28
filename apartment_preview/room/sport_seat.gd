@@ -7,7 +7,7 @@ const SIDE:=Vector3.RIGHT
 const REAR:=Vector3.BACK
 const TRIM:=Color("262a33")
 const PIPING:=Color("656d79")
-const CRIMSON:=Color("d71422")
+const CRIMSON:=Color("ba1723")
 const COLS:=64
 const ROWS:=72
 var level:int
@@ -17,7 +17,7 @@ var height:float
 
 func build(d,lv:int) -> void:
 	level=lv
-	tone=[Color.WHITE,Color("363741"),Color("333640"),Color("292632"),Color("d4d8de")][lv]
+	tone=[Color.WHITE,Color("41434c"),Color("333640"),Color("292632"),Color("d4d8de")][lv]
 	fabric=["","starter_leather",Mono.HIDE,"seat_nappa","seat_nappa"][lv]
 	height=[0.,.774,.778,.728,.824][lv]
 	_cushion(d)
@@ -42,7 +42,17 @@ func _cushion(d) -> void:
 			var wing:=smoothstep(.64,.94,absf(a))
 			var y:=.461+.033*wing+.005*b*b-.022*pow(maxf(absf(a),absf(b)),12.)
 			y-=.003*exp(-pow((absf(a)-.65)*36.,2.))
-			var c:=tone.darkened(.18).lerp(CRIMSON if level==1 else tone,wing)
+			var c:=tone.darkened(.18).lerp(tone,wing)
+			if level==1:
+				# The pad is sewn to a pair of firm raised rails. Keep the centre
+				# height fixed when seated and fold the vinyl at the seam.
+				var fold:=exp(-pow((absf(a)-.65)*21.,2.))
+				var bolster:=exp(-pow((absf(a)-.85)*9.,2.))
+				var recess:=exp(-pow((absf(a)-.52)*24.,2.))
+				y+=.015*bolster-.005*fold-.002*recess
+				y+=.0023*sin(33.*b+7.*absf(a))*fold
+				c=tone.lerp(CRIMSON,smoothstep(.66,.76,absf(a)))
+				c=c.darkened(.27*fold+.16*recess+.32*smoothstep(.18,.95,b)+.16*pow(absf(a),7.))
 			if level==2:
 				var groove:=exp(-pow((absf(a)-.65)*21.,2.))
 				var crown:=exp(-pow((absf(a)-.84)*9.,2.))
@@ -75,11 +85,11 @@ func _cushion(d) -> void:
 	for i in [7,33]:
 		var line:=PackedVector3Array()
 		for j in 35:line.append(points[j*41+i])
-		d.tube(line,.0012,fabric,PIPING,6)
-		if level==2:
+		d.tube(line,.0016 if level==1 else .0012,fabric,TRIM if level==1 else PIPING,6)
+		if level in [1,2]:
 			var thread:=PackedVector3Array()
 			for j in 35:thread.append(points[j*41+(8 if i==7 else 32)]+UP*.0007)
-			Mono.stitch(d,thread,Mono.SILVER)
+			Mono.stitch(d,thread,Color("c25b61") if level==1 else Mono.SILVER)
 	d._flush("SeatTextile")
 	d.root=frame
 
@@ -174,6 +184,16 @@ func _back(d) -> void:
 					var wing:=u>=.78 and j<53
 					var stripe:=back and j>=11 and j<23
 					if wing or stripe:leather=CRIMSON
+					if not back:
+						# Short, rounded pressure channels terminate below the harness.
+						var rib:=exp(-pow((u-.59)*29.,2.))
+						var groove:=exp(-pow((u-.764)*36.,2.))
+						var channels:=(1.-smoothstep(.42,.55,u))*smoothstep(17.,22.,row)*(1.-smoothstep(39.,44.,row))
+						var seam:=channels*pow(.5+.5*cos((row+u*3.1)*TAU/7.),6.)
+						point.z+=.004*seam-.007*exp(-pow((u-.664)*13.,2.))
+						points[points.size()-1]=point
+						shade+=.18*groove+.17*rib+.14*seam
+						shade+=.33*exp(-pow((row-15.)/8.,2.))*(1.-smoothstep(.45,.89,u))
 				if level==2:
 					if u>=.78 and j<53 and u<.98:leather=Mono.BONE
 					if not back and u<.59:
@@ -266,7 +286,6 @@ func _starter_seams(d,points:PackedVector3Array,back:bool) -> void:
 			d.tube(seam,.00125,fabric,TRIM,7)
 
 func _racing_pads(d) -> void:
-	var brand:PackedVector2Array=[Vector2(946,175),Vector2(1022,191),Vector2(1016,206),Vector2(940,190)]
 	for head:bool in [true,false]:
 		var center:=Vector3(0,.961,.193) if head else Vector3(0,.583,.119)
 		d.push(center,Basis(SIDE,.12 if head else -.08))
@@ -283,10 +302,11 @@ func _racing_pads(d) -> void:
 			var seam:=PackedVector3Array()
 			for j in 41:seam.append(Mono._pad(s*.77,j*TAU/40.,head))
 			d.tube(seam,.0016,fabric,TRIM,7)
-		Starter.print_quad(d,-REAR*.045,-SIDE*.111,-UP*.022,brand)
+		Starter.embroidery(d,-REAR*.0435,-SIDE,-UP,"DXRACER",.00128,-1.1 if head else 1.15)
 		d.pop()
 	var crown:=_skin(32,66,false)
-	Starter.print_quad(d,crown-REAR*.008,-SIDE*.127,-UP*.026,brand)
+	var down:=(_skin(32,65,false)-_skin(32,67,false)).normalized()
+	Starter.embroidery(d,crown-REAR*.0015,-SIDE,down,"DXRACER",.00152,3.2)
 
 func _mechanism(d) -> void:
 	for s:float in [-1.,1.]:
@@ -305,7 +325,17 @@ func _mechanism(d) -> void:
 			continue
 		d.box(Vector3(x,.636,-.013),Vector3(.083,.033,.247),"rubber",Color("3b404b"),.016)
 		if level==1:
-			d.box(Vector3(x,.645,-.013),Vector3(.081,.022,.244),fabric,tone,.011)
+			var pad:=PackedVector3Array()
+			for j in 25:
+				var v:=j/12.-1.
+				for i in 17:
+					var u:=i/8.-1.
+					var drop:=1.-(1.-pow(u,8.))*(1.-pow(v,10.))
+					pad.append(Vector3(x+.042*u*(1.-.23*pow(v,8.)),.655+.003*u*u+.005*v*v-.016*drop,-.013+.123*v*(1.-.07*pow(u,8.))))
+			d.drape(pad,17,fabric,Color("474953"),Rect2(0,0,.26,.71))
+			var thread:=PackedVector3Array()
+			for j in range(2,23):thread.append(pad[j*17+(14 if s>0 else 2)]+UP*.00065)
+			Mono.stitch(d,thread,Color("b56d70"))
 			d.box(Vector3(x+s*.041,.635,-.074),Vector3(.002,.003,.052),"metal",Color("db1424"),.0009)
 			d.box(Vector3(x+s*.02,.566,.056),Vector3(.015,.037,.008),"plastic",TRIM,.003)
 			for i in 4:

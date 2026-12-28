@@ -136,7 +136,7 @@ func _tournament_front() -> void:
 
 func _starter_front() -> void:
 	# Two folded shells leave the physical switch, latch and glass rail clear.
-	var white:=Color("dadfe6")
+	var white:=Color("d4d7dc")
 	var fascia:=Vector3(.74,1.017,.479)
 	box(fascia,Vector3(.025,.456,.249),FRAMES,BLACK,.005)
 	box(Vector3(.752,.953,.479),Vector3(.006,.294,.246),FRAMES,white,.002)
@@ -151,12 +151,30 @@ func _starter_front() -> void:
 			box(Vector3(.732,.831+i*.014,z),Vector3(.012,.006,.007),RUBBER,BLACK)
 	_switch()
 	box(Vector3(.757,.853,.476),Vector3(.002,.003,.055),"lcd_led",STEEL)
-	var glow:=Color("ff0610")
-	for i in 42:
-		box(Vector3(.36+.008*i,.86,.61),Vector3(.005,.04,.003),"tournament_light",Color("8f0206"),.001)
-	for y in [.839,.882]:
-		box(Vector3(.525,y,.611),Vector3(.349,.004,.003),"tournament_light",glow,.001)
+	# A red diffuser behind the black punched PSU shroud. Use broad slots so
+	# the grille remains legible from the other side of the room.
+	var glow:=Color("ad0b10")
+	box(Vector3(.526,.859,.6088),Vector3(.34,.051,.003),"tournament_light",Color("620409"),.001)
+	for j in 3:
+		for i in 23:
+			var x:=.368+.014*i+.004*(j%2)
+			box(Vector3(x,.843+j*.016,.6108),Vector3(.010,.009,.001),RUBBER,BLACK,.0004)
+	for y in [.831,.887]:
+		box(Vector3(.525,y,.61),Vector3(.349,.002,.003),"tournament_light",glow,.0008)
 	ring(Vector3(.356,1.145,.454),RIGHT,.053,.003,"tournament_light",glow,48,7)
+	# Inset USB sockets, two jack barrels, folded seams and side-panel fasteners.
+	for z in [.414,.445]:
+		box(Vector3(.759,1.12,z),Vector3(.001,.002,.013),FRAMES,Color("346a9a"))
+	for z in [.545,.568]:
+		var pin:=Vector3(.756,1.121,z)
+		cylinder(pin,pin+RIGHT*.003,.006,EDGE,RAIL,18)
+		cylinder(pin+RIGHT*.003,pin+RIGHT*.0032,.004,RUBBER,BLACK,18)
+		ring(pin+RIGHT*.003,RIGHT,.005,.00055,EDGE,STEEL,18,5)
+	for y in [.814,1.216]:
+		box(Vector3(.744,y,.479),Vector3(.008,.003,.249),EDGE,RAIL,.001)
+	for side:float in [-1.,1.]:
+		var x:=.533+side*.181
+		for h in [.806,1.227]:_screw(Vector3(x,h,.617),FRONT,.0045)
 	# Webcam and mini tripod on the rear, outside the ventilation slots.
 	var foot:=Vector3(.361,1.251,.486)
 	var neck:=foot+UP*.084
@@ -169,6 +187,9 @@ func _starter_front() -> void:
 	box(Vector3.ZERO,Vector3(.026,.029,.074),"plastic",BLACK,.006)
 	cylinder(RIGHT*.012,RIGHT*.019,.012,EDGE,RAIL,24)
 	cylinder(RIGHT*.019,RIGHT*.02,.009,"black_glass",Color("252636"),24)
+	ring(RIGHT*.02,RIGHT,.008,.00075,EDGE,STEEL,24,6)
+	ellipsoid(RIGHT*.02,Vector3(.003,.006,.006),"black_glass",Color("263456"),18,8)
+	cylinder(Vector3(.013,0,.026),Vector3(.014,0,.026),.0014,"case_led",WHITE_INK,10)
 	pop()
 	tube([neck,foot+UP*.015,foot-RIGHT*.053,Vector3(.304,.807,.473)],.0018,RUBBER,BLACK,7,5)
 
@@ -324,7 +345,9 @@ func _moving_panel() -> void:
 	root=panel_hinge
 	_batches={}
 	var glass := Vector3(.198,.214,.0054)
-	panel(glass,-RIGHT*.380,-UP*.403,"starter_glass" if equipment.get("case") in [1,2] else "pc_glass")
+	var finish:="starter_glass" if equipment.get("case")==2 else "pc_glass"
+	if equipment.get("case")==1:finish="starter_smoke"
+	panel(glass,-RIGHT*.380,-UP*.403,finish)
 	for y in [.012,.416]:
 		box(Vector3(.198,y,.006),Vector3(.397,.019,.011),"pc_frit",BLACK,.003)
 	for x in [.391,.007]:
@@ -377,8 +400,8 @@ func _upgrades() -> void:
 					fill.name="CaseGlow"
 					fill.position=Vector3(.512,1.014,.588)
 					fill.light_color=Color("ff1610")
-					fill.light_energy=.68
-					fill.omni_range=.297
+					fill.light_energy=.53
+					fill.omni_range=.255
 					fill.light_specular=.18
 					root.add_child(fill)
 				if lv!=4:continue

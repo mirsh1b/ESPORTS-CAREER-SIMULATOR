@@ -67,11 +67,11 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 		# Soft fill from the front of the LCD follows the same power switch.
 		light.light_energy=.16
 		var spill:=OmniLight3D.new()
-		spill.position=d._place.basis*(F*.68+U*.18-R*.08)
+		spill.position=d._place.basis*(F*.63+U*.21-R*.08)
 		spill.light_color=Color("b8d5ff")
 		spill.light_energy=.49
 		spill.omni_attenuation=1.1
-		spill.omni_range=1.57
+		spill.omni_range=1.32
 		spill.light_specular=.19
 		spill.light_size=.26
 		light.add_child(spill)

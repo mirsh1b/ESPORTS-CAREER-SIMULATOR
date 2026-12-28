@@ -10,10 +10,26 @@ func _initialize() -> void:
 
 class FallingBudget extends Save.Codec.LoadBudget:
 	var samples:=0
+	var probes:=0
 
 	func remaining() -> int:
 		samples+=1
 		return RESERVE*8 if samples<12 else RESERVE-1
+
+	func probe_window() -> bool:
+		probes+=1
+		return false
+
+class GrowingBudget extends Save.Codec.LoadBudget:
+	var free:=RESERVE*2
+	var grows:=true
+
+	func remaining() -> int:
+		return free
+
+	func probe_window() -> bool:
+		if grows: free=RESERVE*2
+		return true
 
 func _worker_budget() -> void:
 	var queue:=Save.Codec.TableQueue.new()
@@ -41,11 +57,24 @@ func _worker_budget() -> void:
 	queue.budget=Save.Codec.LoadBudget.new()
 	if OS.get_name()=="Windows" and ClassDB.class_exists(Native.CORE):
 		assert(queue.budget.supported and queue.budget.remaining()>=0)
+		assert(ClassDB.class_has_method(Native.CORE,queue.budget.PROBE))
 	queue.budget.commit_free=2048*mib
 	assert(queue.set_budget({"free":12000*mib,"available":64000*mib},12)==2048*mib)
 	assert(queue.limit==3 and queue.field_limit==2)
 	queue.budget.commit_free=-1
 	assert(queue.set_budget({"free":12000*mib},12)==12000*mib)
+	var growing:=GrowingBudget.new()
+	assert(growing.check())
+	for i in 2:
+		growing.free=900*mib
+		assert(growing.check() and growing.commit_free==2048*mib)
+	growing.free=900*mib
+	assert(not growing.check() and growing.exhausted and growing.probes_left==0)
+	var unchanged:=GrowingBudget.new()
+	unchanged.grows=false
+	assert(unchanged.check())
+	unchanged.free=900*mib
+	assert(not unchanged.check() and unchanged.exhausted)
 	print("PASS restore queue follows physical memory and processor limits")
 
 func _fragments() -> void:
@@ -112,7 +141,7 @@ func _ambiguous_boundary(manager: Node,path: String) -> void:
 	var older:=FileAccess.get_sha256(path+".bak")
 	var budget:=FallingBudget.new()
 	var declined: Dictionary=manager._prepare_primary_load(path,true,true,budget)
-	assert(declined.is_empty() and budget.exhausted and budget.samples==12)
+	assert(declined.is_empty() and budget.exhausted and budget.samples==12 and budget.probes==1)
 	assert(manager.load_progress().stage=="low_memory")
 	assert(before==FileAccess.get_sha256(path) and older==FileAccess.get_sha256(path+".bak"))
 	DirAccess.remove_absolute(path+".bak")

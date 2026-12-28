@@ -41,16 +41,33 @@ class LoadBudget:
 	const RESERVE:=1024*1024*1024
 	const CORE:=&"NRNativeCoreV1"
 	const METHOD:=&"commit_free_bytes_v1"
+	const PROBE:=&"probe_commit_window_v1"
 	var supported:=ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD)
 	var commit_free:=-1
 	var exhausted:=false
+	var probes_left:=2
 
 	func remaining() -> int:
 		return int(ClassDB.class_call_static(CORE,METHOD)) if supported else -1
 
+	func probe_window() -> bool:
+		return supported and ClassDB.class_has_method(CORE,PROBE) and ClassDB.class_call_static(CORE,PROBE)==true
+
 	func check() -> bool:
 		if exhausted: return false
+		var previous:=commit_free
 		commit_free=remaining()
+		# A growable page file can still be at its initial size. Only probe
+		# when a running read crosses the reserve, never from a size header.
+		# Stop immediately if headroom has already fallen critically low.
+		if previous>=RESERVE and commit_free>=256*1024*1024 and commit_free<RESERVE and probes_left>0:
+			probes_left-=1
+			if probe_window():
+				commit_free=remaining()
+				if commit_free<0:
+					exhausted=true
+					return false
+				print("SAVE LOAD | commit headroom after probe (MiB) | ",commit_free>>20)
 		exhausted=commit_free>=0 and commit_free<RESERVE
 		return not exhausted
 

@@ -504,6 +504,17 @@ void call_commit_free(void*,GDExtensionClassInstancePtr,const GDExtensionConstVa
     int64_t bytes=GlobalMemoryStatusEx(&status)?static_cast<int64_t>(status.ullAvailPageFile):-1;
     destroy(ret);from_type(INT)(ret,&bytes);
 }
+
+// Like .NET MemoryFailPoint, give Windows a chance to back the next batch
+// within its existing paging policy. Do not touch the pages or retain them.
+// The loader rechecks actual headroom before proceeding.
+void call_commit_probe(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*,GDExtensionInt,GDExtensionVariantPtr ret,GDExtensionCallError*error){
+    error->error=GDEXTENSION_CALL_OK;
+    constexpr SIZE_T window=3ULL*1024*1024*1024;
+    auto block=VirtualAlloc(nullptr,window,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
+    GDExtensionBool released=block && VirtualFree(block,0,MEM_RELEASE);
+    destroy(ret);from_type(GDEXTENSION_VARIANT_TYPE_BOOL)(ret,&released);
+}
 #endif
 void call_cuda_probe(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
@@ -683,6 +694,11 @@ void init(void*,GDExtensionInitializationLevel level){
     auto bytes=prop(INT,out);
     mi.name=commit.ptr();mi.call_func=call_commit_free;mi.return_value_info=&bytes;
     mi.return_value_metadata=GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64;
+    register_method(library,class_name.ptr(),&mi);
+    Name preflight("probe_commit_window_v1");
+    auto success=prop(GDEXTENSION_VARIANT_TYPE_BOOL,out);
+    mi.name=preflight.ptr();mi.call_func=call_commit_probe;mi.return_value_info=&success;
+    mi.return_value_metadata=GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE;
     register_method(library,class_name.ptr(),&mi);
 #endif
     dtor(STR)(hint.ptr());

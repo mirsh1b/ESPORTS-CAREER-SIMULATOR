@@ -66,6 +66,7 @@ static func screen(d,lv:int) -> void:
 	d.set_pointer_uv(Vector2(.65,.44))
 
 static func desk(d,lv:int) -> void:
+	if lv in [2,3,4]:_edge_lights(d,lv)
 	if lv==2:
 		Mono.desk(d)
 		return
@@ -183,3 +184,38 @@ static func mouse(d,lv:int) -> void:
 	d.pop()
 	d._moving_end()
 	d.moving_parts.MouseTrim.reparent(d.moving_parts.Mouse,false)
+
+static func _edge_lights(d,lv:int) -> void:
+	var colours:Array={
+		2:[Color("4ae8ff"),Color("8ab6ff"),Color("c483ff")],
+		3:[Color("ff367a"),Color("e961ff"),Color("525bff")],
+		4:[Color("52ffc5"),Volt.LIME,Color("d9ff14")]
+	}[lv]
+	var depth:=.708 if lv==2 else .699
+	var w:=.837 if lv==2 else .85
+	var height:=.733 if lv!=2 else .745
+	var glow:=Node3D.new()
+	glow.name="EdgeLights"
+	d.root.add_child(glow)
+	d.moving_parts.EdgeLights=glow
+	# Continuous colour across the front lip, side returns and two bias lights.
+	for i in 48:
+		var t:=(i+.5)/24.
+		var tint:Color=colours[int(t)].lerp(colours[int(t)+1],fmod(t,1.))
+		d.box(Vector3(w*(t-1.),height,depth),Vector3(w/24.,.009,.003),"edge_rgb",tint)
+	for i in 2:
+		var s:=2.*i-1.
+		var tint:Color=colours[i*2]
+		d.box(Vector3(s*w,height,.354),Vector3(.005,.007,.688),"edge_rgb",tint)
+		if lv==3:
+			d.box(Vector3(s*.771,.717,.351),Vector3(.006,.006,.681),"edge_rgb",tint)
+		var x:=s*(.578 if lv==2 else .821)
+		if lv!=3:
+			d.box(Vector3(x,1.493,.051),Vector3(.009,1.385,.01),"edge_rgb",tint,.002)
+		var lamp:=OmniLight3D.new()
+		lamp.position=d._place*Vector3(.558*s,.598,.506)
+		lamp.light_color=tint
+		lamp.light_energy=.49 if lv!=3 else .25
+		lamp.light_specular=.18
+		lamp.omni_range=1.02
+		glow.add_child(lamp)

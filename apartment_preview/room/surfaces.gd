@@ -35,6 +35,7 @@ var _textures: Dictionary = {}
 var _early: Dictionary = {}
 
 const LIGHT_SHADERS:={
+	"edge_rgb":preload("res://apartment_preview/room/edge_rgb.gdshader"),
 	"volt_wall":preload("res://apartment_preview/room/volt_wall.gdshader"),
 	"setup_rgb":preload("res://apartment_preview/room/setup_light.gdshader"),
 	"tournament_light":preload("res://apartment_preview/room/tournament_light.gdshader"),
@@ -42,6 +43,7 @@ const LIGHT_SHADERS:={
 }
 var circuits:Dictionary={}
 const FINISH_SHADERS:={
+	"mono_idle":preload("res://apartment_preview/room/mono_idle.gdshader"),
 	"volt_carbon":preload("res://apartment_preview/room/volt_carbon.gdshader"),
 	"volt_glass":preload("res://apartment_preview/room/volt_glass.gdshader"),
 	"volt_metal":preload("res://apartment_preview/room/volt_metal.gdshader"),
@@ -186,23 +188,6 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.emission_enabled=true
 			m.emission=Color("f6f7ff")
 			m.emission_energy_multiplier=2.1
-		"mono_idle":
-			# Dim diagonal reflection on the idle curved panel.
-			var sheen:=GradientTexture2D.new()
-			sheen.gradient=Gradient.new()
-			sheen.gradient.offsets=PackedFloat32Array([0.,.42,.67,1.])
-			sheen.gradient.colors=PackedColorArray([Color("101015"),Color("16171c"),Color("2d2e34"),Color("121219")])
-			sheen.fill_from=Vector2(0,.82)
-			sheen.fill_to=Vector2(1,.17)
-			m.emission_enabled=true
-			m.emission_texture=sheen
-			m.emission_operator=BaseMaterial3D.EMISSION_OP_MULTIPLY
-			m.emission=Color.WHITE
-			m.albedo_color=Color("191920")
-			m.roughness=.39
-			m.metallic_specular=.20
-			n="lcd_grain_detail"
-			m.normal_scale=.12
 		"mono_hide","mono_suede":
 			var suede:=id=="mono_suede"
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED

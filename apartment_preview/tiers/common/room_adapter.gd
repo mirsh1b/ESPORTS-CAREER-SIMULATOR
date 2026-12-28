@@ -121,6 +121,9 @@ func _style() -> void:
 			tint=Color("acc8dc") if _medial else Color("a69790")
 		material.albedo_color=material.albedo_color.lerp(material.albedo_color*tint,.64)
 		material.roughness=clampf(material.roughness*scale,.18,1.)
+		if label=="drape" and _medial:
+			material.albedo_texture=null
+			material.albedo_color=Color("f9e6cd")
 
 func _desk_owner() -> Node:
 	return _premium if is_instance_valid(_premium) else self

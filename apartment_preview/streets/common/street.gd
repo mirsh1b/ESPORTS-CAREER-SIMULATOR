@@ -192,8 +192,8 @@ func _day_rig() -> void:
 	if tier_id==&"starter":
 		_street_key=_outside_light("StreetKey",Vector3(-.26,-.64,-1.),1.10,"e3ebf2")
 		_street_fill=_outside_light("StreetCrossFill",Vector3(.934,-.304,-.193),.25,"c3d6e8")
-		_bind_lamp(_street_key,1.10,.86,"e3ebf2","c5d5e8")
-		_bind_lamp(_street_fill,.25,.19,"c3d6e8","bdccdf")
+		_bind_lamp(_street_key,1.10,.29,"e3ebf2","7a9edb")
+		_bind_lamp(_street_fill,.25,.09,"c3d6e8","819bce")
 	else:
 		_street_key=inherited_key
 		_street_fill=inherited_fill

@@ -182,7 +182,8 @@ static func _speaker(d,x:float,turn:float) -> void:
 	# Keep the entire diaphragm in front of the mounting plate.
 	var axes:Basis=d._ring_basis(F)
 	d.cylinder(cone,cone+F*.001,.077,"metal",EDGE,48)
-	d.ring(cone+F*.002,F,.075,.0014,"rubber",DARK,48,7)
+	var tint:=Color("2de4ff") if x<0. else Color("ad63ff")
+	d.ring(cone+F*.003,F,.075,.0018,"edge_rgb",tint,48,7)
 	d.lathe(cone,[Vector2(.069,.001),Vector2(.068,.010),Vector2(.064,.014),
 		Vector2(.061,.013),Vector2(.058,.010)],"rubber",Color("292930"),48,axes)
 	d.lathe(cone,[Vector2(.058,.010),Vector2(.051,.007),Vector2(.036,.003),
@@ -191,7 +192,7 @@ static func _speaker(d,x:float,turn:float) -> void:
 	d.ellipsoid(cone+F*.002,Vector3(.023,.023,.009),"rubber",BLACK,32,14)
 	var tweeter:=cone+U*.152
 	d.box(tweeter,Vector3(.098,.115,.011),"plastic",Color("47474e"),.004)
-	d.ring(tweeter+F*.006,F,.031,.001,"metal",EDGE,36)
+	d.ring(tweeter+F*.006,F,.031,.001,"edge_rgb",tint,36)
 	d.ring(tweeter+F*.006,F,.024,.004,"rubber",BLACK,36)
 	d.ellipsoid(tweeter+F*.005,Vector3(.016,.016,.01),"metal",BLACK,24,12)
 	for side:float in [-1.,1.]:

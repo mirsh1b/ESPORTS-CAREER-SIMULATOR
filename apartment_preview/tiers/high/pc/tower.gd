@@ -110,6 +110,7 @@ func _mono_front() -> void:
 	# Flush intake ribs on either side leave the switch face accessible.
 	for side:float in [-1.,1.]:
 		var rail:=face+FRONT*(side*.087)
+		box(rail+Vector3(.003,.0,-side*.027),Vector3(.004,.39,.0028),"edge_rgb",Color("3bdfff") if side>0. else Color("b76aff"))
 		box(rail,Vector3(.002,.387,.052),RUBBER,Color("0d0e12"))
 		for i in 6:
 			box(rail+Vector3(.002,0,(i-2.5)*.0085),Vector3(.006,.388,.005),FRAMES,Color("393d45"),.0016)
@@ -164,7 +165,8 @@ func _tournament_front() -> void:
 	for y:float in [.859,.990,BUTTON.y]:
 		var p:=Vector3(.752,y,BUTTON.z)
 		_fan(p,RIGHT,.058,true)
-		ring(p+RIGHT*.005,RIGHT,.058,.0027,"tournament_light",Color("ff4bfb"),54,8)
+		var tint:=Color("ff2277").lerp(Color("445dff"),clampf((y-.85)/.31,0.,1.))
+		ring(p+RIGHT*.005,RIGHT,.058,.0031,"edge_rgb",tint,54,8)
 		ring(p+RIGHT*.005,RIGHT,.017,.0018,"tournament_light",Color("fc73ff"),32,7)
 		cylinder(p-RIGHT*.005,p-RIGHT*.004,.057,"tournament_light",Color("7604ac"),44)
 	for z:float in [.364,.598]:

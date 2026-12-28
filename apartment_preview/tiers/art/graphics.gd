@@ -73,7 +73,7 @@ func _environment() -> void:
 	env.background_energy_multiplier=.845 if night else 1.0
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=Color.html("a7b3c5" if night else "b7c5d0")
-	env.ambient_light_energy=.144 if night else .166
+	env.ambient_light_energy=.144 if night else .24
 	env.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode=Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure=1.054 if night else 1.008
@@ -101,20 +101,20 @@ func _environment() -> void:
 		env.ssil_normal_rejection=.968
 		env.glow_enabled=true
 		env.glow_normalized=true
-		env.glow_intensity=.28 if night else .165
+		env.glow_intensity=.48 if night else .33
 		env.glow_strength=.84
-		env.glow_hdr_threshold=1.31 if night else 1.45
+		env.glow_hdr_threshold=1.14 if night else 1.22
 		env.glow_hdr_scale=1.21
 		env.glow_bloom=.0
 	world.environment=env
 	add_child(world)
 	var sun:=DirectionalLight3D.new()
 	sun.name="DiffuseWinterSun"
-	sun.light_color=Color.html("d9e3ef" if night else "dce5ec")
-	sun.light_energy=.45 if night else .71
+	sun.light_color=Color.html("d9e3ef" if night else "ffcf8c")
+	sun.light_energy=.45 if night else 3.35
 	sun.light_specular=.222 if night else .185
-	sun.light_angular_distance=(3.06 if night else 2.71) if advanced else 1.31
-	sun.basis=Basis.looking_at((Vector3(.51,-.47,1.) if night else Vector3(-.38,-.65,1.)).normalized(),Vector3.UP)
+	sun.light_angular_distance=(3.06 if night else 1.15) if advanced else 1.31
+	sun.basis=Basis.looking_at((Vector3(.51,-.47,1.) if night else Vector3(-.86,-.47,1.)).normalized(),Vector3.UP)
 	sun.light_cull_mask=1
 	sun.shadow_enabled=true
 	sun.shadow_bias=.022
@@ -399,10 +399,6 @@ func _electric() -> void:
 		var list:Array[Light3D]=[]
 		var height:float=.20 if zone=="room" and not night else .068
 		if night and zone=="room":
-			_disc(group,"WarmAlcoveTrim",p-Vector3.UP*.026,.109,.043,trim)
-			_disc(group,"WarmAlcoveDiffuser",p-Vector3.UP*.052,.091,.010,shade)
-			_disc(group,"OuterAlcoveTrim",p+Vector3(.81,-.026,-.76),.095,.043,trim)
-			_disc(group,"OuterAlcoveDiffuser",p+Vector3(.81,-.052,-.76),.072,.009,shade)
 			lamp=_spot(group,"MainDiffuse",p-Vector3.UP*.51,Vector3(-.134,-1.,.15),colour,1.08,4.36,74.,.132,true)
 			list.append(_spot(group,"SecondRecess",p+Vector3(.81,-.094,-.76),Vector3(.086,-1.,.12),
 				Color.html("ffdfb4"),.53,3.9,69.,.095,true))
@@ -419,13 +415,19 @@ func _electric() -> void:
 			_disc(group,"Shade",p-Vector3.UP*(height-.031),radius,.048,trim)
 			_disc(group,"LightDiffuser",p-Vector3.UP*(height+.002),radius*.86,.019,shade)
 			lamp=_spot(group,"MainDiffuse",p-Vector3.UP*(height+.024),Vector3.DOWN,colour,
-				float({"room":2.72,"kitchen":2.14,"hall":1.59,"bath":1.68}[zone]),4.1 if zone=="room" else 3.17,72.,.088,true)
+				float({"room":2.32,"kitchen":1.22 if night else 1.94,"hall":1.59,"bath":1.68}[zone]),4.1 if zone=="room" else 3.17,72.,.088,true)
 			if night and zone=="kitchen":
 				var cove:=Vector3(cell.end.x-.24,1.53,.84)
 				_box(group,"UnderCabinetOpal",cove,Vector3(.018,.012,.67),shade)
 				var counter:=_spot(group,"CounterTask",cove,Vector3(-.57,-1.,.28),Color.html("fff0d9"),.44,1.58,51.,.035,false)
 				counter.light_specular=.23
 				list.append(counter)
+		if zone=="kitchen":
+			var x:=5.605 if night else 5.38
+			for z in [.48,1.27]:
+				list.append(_omni(group,"CounterWash",Vector3(x,1.443,z),Color("ffbc70" if night else "ffd292"),.78 if night else .34,.984,.52))
+			if not night:
+				list.append(_omni(group,"SunReturn",Vector3(3.88,1.69,.874),Color("ffe6bb"),.71,1.68,.56))
 		list.push_front(lamp)
 		list.append(_omni(group,"CeilingReturn",p-Vector3.UP*.24,colour,.234 if night else .281,minf(cell.size.x*.53,1.7),.38))
 		var a:=Vector3.ZERO

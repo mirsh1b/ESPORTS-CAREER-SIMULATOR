@@ -15,11 +15,14 @@ const INTERVALS_Z := 104
 
 const Fabric := preload("res://apartment_preview/room/soft_bedding.gd")
 var fabric := Fabric.new()
+var training_top:=false
 
 func populate() -> void:
 	fabric.make(root)
 	push(Vector3(BED_X,0,0))
 	_cover()
+	if training_top:
+		_sweatshirt()
 	# Mattress, side cord and the exposed patterned fitted sheet.
 	box(Vector3(0,.3915,4.313),Vector3(1.13,.158,1.964),"linen",SHEET,.035,1.12)
 	for x in [-.561,.561]:
@@ -297,3 +300,24 @@ func _nightstand() -> void:
 	shade(Vector3(0,.00048,0),.192,.234,.37)
 	pop()
 	pop()
+
+# Folded training top follows the same deforming surface as the duvet.
+func _sweatshirt() -> void:
+	var ink:=Color("535e88")
+	var cloth:=PackedVector3Array()
+	for j in 35:
+		for i in 29:
+			var u:=i/28.
+			var v:=j/34.
+			var point:=_fold(.58+.37*u,.167+.222*v+.013*cos(u*6.))
+			var t:=smoothstep(.75,.833,.58+.37*u)
+			var puff:=.021+.019*sin(u*13.+v*6.)+.014*sin(v*19.-u*10.)+.047*pow(maxf(0.,sin(PI*v)),.55)
+			point+=Vector3(t,.98-t,0)*maxf(.014,puff)
+			cloth.append(point)
+	drape(cloth,29,"cotton",ink,Rect2(0,0,.81,.77))
+	var hood:=Vector3(.325,.567,3.63)
+	ellipsoid(hood,Vector3(.171,.066,.132),"cotton",ink,24,12)
+	ellipsoid(hood+UP*.042,Vector3(.106,.028,.072),"cotton",Color("161722"),24,10)
+	for side:float in [-1.,1.]:
+		var start:=hood+Vector3(.082,.035,.038*side)
+		tube([start,start+Vector3(.068,-.006,.023*side),start+Vector3(.142,-.037,.003)],.003,"cotton",Color("aea992"),7)

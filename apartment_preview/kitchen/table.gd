@@ -42,10 +42,10 @@ func _texture():
 	var s:="""<svg width="512" height="864" xmlns="http://www.w3.org/2000/svg">
 	<rect x="0" y="0" width="512" height="864" fill="#dbcea9"/>"""
 	for i in 12:
-		s+='<path d="M%d 0V864" fill="none" stroke="#ae4e36" stroke-opacity=".38" stroke-width="24"/>'%[i*48-10]
+		s+='<path d="M%d 0V864" fill="none" stroke="#ae4e36" stroke-opacity=".69" stroke-width="24"/>'%[i*48-10]
 		s+='<path d="M%d 0V864" fill="none" stroke="#96432b" stroke-width="2"/>'%[i*48+9]
 	for i in 20:
-		s+='<path d="M0 %dH512" fill="none" stroke="#b04631" stroke-opacity=".39" stroke-width="24"/>'%[i*48]
+		s+='<path d="M0 %dH512" fill="none" stroke="#b04631" stroke-opacity=".66" stroke-width="24"/>'%[i*48]
 		s+='<path d="M0 %dH512" fill="none" stroke="#81371e" stroke-width="2"/>'%[i*48+18]
 	for i in 164:
 		s+='<path d="M%d 0V864M0 %dH512" stroke="#f8efda" stroke-opacity=".17" stroke-width="1"/>'%[i*4,i*6]
@@ -59,36 +59,18 @@ func _texture():
 	c.svg("air_waves",_band(),.52)
 
 func _paper() -> String:
-	# Newspaper, small-scale body copy under a hand-cut masthead. The grid
-	# and row data stay within the page even on the curled outer corner.
-	var s:="""<svg width="736" height="1030" xmlns="http://www.w3.org/2000/svg">
-	<rect width="736" height="1030" fill="#ded7bf"/>
-	<path d="M32 46H704 M32 155H704 M32 194H704 M32 971H704" stroke="#383f3d" stroke-width="5"/>
-	<path d="M32 22H704 M31 966H704" stroke="#384143" stroke-width="2"/>
-	<path d="M33 251H395V453H33Z" fill="#777d76"/>
-	<path d="M46 441 93 284H319L382 441ZM168 441 191 284M66 353H351M167 349H236" fill="none" stroke="#d7d0b1" stroke-width="5"/>
-	<ellipse cx="198" cy="353" rx="39" ry="24" fill="none" stroke="#d7d0b1" stroke-width="5"/>"""
-	s+=Print.ink("СПОРТ",43.,66.,334.,68.,"343d40",2.5,-8.)
-	s+=Print.ink("ЗА НЕДЕЛЮ",410.,82.,272.,38.,"963b2b",1.9,-6.)
-	s+=Print.ink("МАТЧИ   •   ТУРНИРЫ   •   ИТОГИ",54.,166.,565.,17.,"384446")
-	s+=Print.ink("ТАБЛИЦА ЛИГИ",433.,220.,249.,26.,"474539",2.)
-	s+=Print.ink("ПОСЛЕ ФИНАЛА",42.,218.,282.,23.,"414540",2.)
-	for i in 13:
-		var y:=263+i*16
-		s+='<path d="M424 %dH700" stroke="#5d655b" stroke-width="2"/>'%y
-		s+=Print.ink(str(i+1),430.,y+4.,11. if i<9 else 22.,9.,"43453e",1.3)
-		s+='<path d="M463 %d h%d" stroke="#5d655b" stroke-width="5"/>'%[y+8,78+i*17%52]
-		for j in 3:
-			s+=Print.ink(str(38-i*2+j*3),592.+38.*j,y+4.,22.,9.,"474b46",1.25)
-	for col in 3:
-		for i in 35:
-			var x:=33+col*229
-			var y:=493+i*13
-			var length:=184+(14*i+col*21)%28
-			if i%8==7:
-				length-=41
-			s+='<path d="M%d %d h%d" fill="none" stroke="#6b6b5b" stroke-width="5" stroke-dasharray="17 4 25 4 9 3 21 5"/>'%[x,y,length]
-	s+='<path d="M32 518H704" stroke="#8c896d" opacity=".3" stroke-width="3"/>'
+	# A pencilled tournament bracket on squared paper.
+	var s:="""<svg width="736" height="1030" xmlns="http://www.w3.org/2000/svg"><rect width="736" height="1030" fill="#eed8ac"/>"""
+	for i in 43:
+		s+='<path d="M0 %dH736 M%d 0V1030" stroke="#abc0bb" stroke-width="1.5"/>'%[i*24,i*24]
+	for layer in 4:
+		var step:=112*(1<<layer)
+		for j in (8>>layer):
+			var x:=64+layer*159
+			var y:=62+step/2+step*j
+			s+='<rect x="%s" y="%s" width="118" height="58" fill="#e9d8b8" stroke="#374557" stroke-width="4"/>'%[x,y-29]
+			if layer<3:
+				s+='<path d="M%s %sh21v%sh20" fill="none" stroke="#374557" stroke-width="4"/>'%[x+118,y,step/2 if j%2==0 else -step/2]
 	return s+"</svg>"
 
 func _clock_face() -> String:

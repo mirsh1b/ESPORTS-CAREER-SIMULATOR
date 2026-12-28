@@ -263,7 +263,7 @@ func _accent() -> void:
 	# Two different signature surfaces: mineral teal beside the upholstered
 	# headboard and oiled oak at the desk. No all-wall colour replacement.
 	panel(Vector3(2.979,1.328,2.10),FRONT*1.63,-UP*2.568,"paint",Color("718983"))
-	panel(Vector3(.1335,1.397,3.278),-FRONT*1.561,-UP*2.22,"paint",TEAL)
+	panel(Vector3(.1335,1.32,2.139),-FRONT*4.012,-UP*2.51,"paint",Color("738666"))
 	var base:=2.761
 	for i in 11:
 		var z:=base+float(i)*.081

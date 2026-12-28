@@ -64,9 +64,9 @@ func populate() -> void:
 	if not record.tag.is_empty():_jersey(record.tag,record.nick)
 	var n:int=record.wins.size()
 	if not n:return
-	_spot(Vector3(-.442,1.92,.39))
+	_spot(Vector3(-.442,2.035,.39))
 	var width:=maxf(.38,.203*n+.04)
-	var origin:=Vector3(-.804+width*.5,1.552,.129)
+	var origin:=Vector3(-.804+width*.5,1.667,.129)
 	box(origin,Vector3(width,.027,.194),"metal",INK,.005)
 	box(origin+FRONT*.097,Vector3(width-.012,.003,.001),"enamel",Color("d4ff16"))
 	for i in n:
@@ -144,7 +144,7 @@ func _print(p:Vector3,value:String,width:float,height:float) -> void:
 	root.add_child(label)
 
 func _jersey(tag:String,nick:String) -> void:
-	var origin:=Vector3(.593,1.591,.054)
+	var origin:=Vector3(.593,1.759,.054)
 	var accent:=Kits.accent(tag)
 	var cloth:=Color("202229")
 	box(origin,Vector3(.446,.511,.041),"metal",Color("35363a"),.008)

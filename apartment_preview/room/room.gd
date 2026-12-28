@@ -61,6 +61,7 @@ func _starter_desk() -> void:
 	set_seated_weight(_seated)
 
 func _furnish_room() -> void:
+	_bed.training_top=true
 	_bed.assemble(self,_mats,"Bedding",2716)
 	_window.assemble(self,_mats,"CurtainsAndCarpet",6173)
 	Storage.new().assemble(self,_mats,"WallUnit",1481)

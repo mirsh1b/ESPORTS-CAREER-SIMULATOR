@@ -9,9 +9,9 @@ const FloorContacts := preload("res://apartment_preview/art/floor_contacts.gd")
 const ReadingLight := preload("res://apartment_preview/art/reading_light.gd")
 const CIRCUITS := {
 	"room": {"name":"комната", "base":Vector3(1.95,2.50,2.75), "switch":Vector3(3.90,1.45,3.155),
-		"normal":Vector3.LEFT, "drop":.290, "color":"ffce9d", "power":2.87,"range":4.45,"angle":76.},
+		"normal":Vector3.LEFT, "drop":.290, "color":"ffb977", "power":1.55,"range":4.45,"angle":76.},
 	"kitchen": {"name":"кухня", "base":Vector3(5.4,2.50,1.20), "switch":Vector3(5.37,1.45,2.45),
-		"normal":Vector3.FORWARD, "drop":.414, "color":"ffdaa9", "power":2.08,"range":3.35,"angle":73.},
+		"normal":Vector3.FORWARD, "drop":.414, "color":"ffbd7d", "power":1.04,"range":3.35,"angle":73.},
 	"hall": {"name":"прихожая", "base":Vector3(4.59,2.50,3.8), "switch":Vector3(4.0,1.45,5.215),
 		"normal":Vector3.RIGHT,"drop":.128,"color":"ffcb8b", "power":2.04,"range":3.45,"angle":72.},
 	"bath": {"name":"ванная", "base":Vector3(6.,2.50,4.2), "switch":Vector3(5.18,1.45,4.53),
@@ -88,9 +88,9 @@ func _environment() -> void:
 	env.tonemap_white = 4.0
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color.html("90a2b3")
-	env.fog_depth_begin = 7.6
-	env.fog_depth_end = 50.0
+	env.fog_light_color = Color.html("466697")
+	env.fog_depth_begin = 6.5
+	env.fog_depth_end = 59.0
 	env.fog_depth_curve = 1.02
 	env.fog_sky_affect = .25
 	# Full-resolution High is set in project.godot. Use a short contact radius
@@ -116,7 +116,7 @@ func _environment() -> void:
 		# Soft bloom only above display white. A lamp should keep its shape.
 		env.glow_enabled = true
 		env.glow_normalized = true
-		env.glow_intensity = .27
+		env.glow_intensity = .44
 		env.glow_strength = .87
 		env.glow_hdr_threshold = 1.22
 		env.glow_hdr_scale = 1.20
@@ -133,7 +133,7 @@ func _daylight() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.name = "LowSun"
 	sun.light_color = Color.html("d5e0ec")
-	sun.light_energy = .64
+	sun.light_energy = .225
 	sun.light_angular_distance = 2.88 if advanced else 1.27
 	sun.light_specular = .24
 	sun.shadow_enabled = true
@@ -150,8 +150,8 @@ func _daylight() -> void:
 	# These weak fills have no shadow map. Their spheres must die inside
 	# the divider at x=3.90..4.00 and the kitchen return at z=2.45..2.55.
 	# Otherwise a blind in one room would visibly dim its neighbour.
-	_window("room",Vector3(1.60,1.66,.51),Vector3(1.56,1.48,1.93),1.10,2.38,.358,2.39)
-	_window("kitchen",Vector3(5.441,1.58,.575),Vector3(5.391,1.366,1.016),.914,1.525,.366,1.48)
+	_window("room",Vector3(1.60,1.66,.51),Vector3(1.56,1.48,1.93),.49,2.38,.179,2.39)
+	_window("kitchen",Vector3(5.441,1.58,.575),Vector3(5.391,1.366,1.016),.38,1.525,.17,1.48)
 	# A broad forward lobe approximates emission from the screen, not an
 	# omnidirectional bulb that shines through its shell onto the paper.
 	# It lives on the same electrical channel, has no shadow atlas and is

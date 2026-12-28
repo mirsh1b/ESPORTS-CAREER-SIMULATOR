@@ -14,13 +14,28 @@ func build(parent:Node3D,craft:Craft):
 	n=c.part(parent,"Sill")
 	cloth=c.part(n,"Lace")
 	_surface()
-	_pole()
-	for s in [-1,1]:
-		_panel(s)
-	_top()
-	_geranium(Vector3(4.899,.846,.094))
-	_sprouts(Vector3(5.639,.846,.096))
-	_cutting(Vector3(5.367,.846,.096))
+	var tier:StringName=parent.get_parent().get_meta("tier_id",&"starter")
+	match tier:
+		&"high":
+			_bonsai(Vector3(5.288,.846,.106))
+		&"middle":
+			# Linen folds cover only the roller housing. The blind still travels behind them.
+			for j in 4:
+				c.box(cloth,Vector3(5.30,2.273-j*.055,.184+j*.009),Vector3(1.686,.08,.019),"cotton",.008)
+			for i in 3:
+				var p:=Vector3(4.884+.445*i,.846,.103)
+				_pot(p,.062,.107,"pot_saucer")
+				for j in 32:
+					var a:=j*2.39
+					var end:=p+Vector3(.048*sin(a),.218+.055*sin(j*1.35),.048*cos(a))
+					c.rod(n,p+Vector3.UP*.096,end,.0019,"branch",5)
+					_leaf(end,a,.076,.022,.042,"leaf" if j%2 else "leaf_tip")
+		_:
+			_pole()
+			for s in [-1,1]:_panel(s)
+			_top()
+			_geranium(Vector3(4.899,.846,.094))
+			_sprouts(Vector3(5.493,.846,.096))
 
 func finish():
 	for part in cloth.get_children():
@@ -232,3 +247,20 @@ func _cutting(p:Vector3):
 	for i in 10:
 		var g:=2.399*i
 		_leaf(p+Vector3(0,.067+.004*i,0),g,.051+.011*sin(2.9*i),.019,.044+.026*cos(i),"leaf" if i%2==0 else "leaf_tip")
+
+func _bonsai(p:Vector3) -> void:
+	c.swatch("cedar","57402d",.81)
+	c.swatch("moss_green","74803e",.92)
+	c.turned(n,p,[Vector2(.065,0),Vector2(.096,.048),Vector2(.099,.064),Vector2(.083,.066),Vector2(.079,.048)],"hi_slate",36)
+	c.cyl(n,p+Vector3.UP*.054,.084,.013,"soil",32)
+	var path:=[p+Vector3.UP*.05,p+Vector3(.059,.127,0),p+Vector3(-.052,.216,0),p+Vector3(.031,.305,0),p+Vector3(-.021,.39,0)]
+	c.tube(n,path,.02,"cedar",12,[.029,.024,.019,.012,.006])
+	for i in 7:
+		var t:=float(i)/6.
+		var top:=p+Vector3((1.-t)*.149*cos(i*2.65),.23+.163*t,.05*sin(i*1.94))
+		c.rod(n,path[2 if i<4 else 3],top,.006,"cedar",8,.002)
+		for j in 21:
+			var a:=2.40*j
+			var r:=.072*sqrt(float(j)/21.)
+			var leaf:=top+Vector3(cos(a)*r,.042-r*.42+.009*cos(j*3.1),sin(a)*r*.76)
+			c.egg(n,leaf,Vector3(.034,.019,.029),"leaf" if (j+i)%3 else "moss_green",8,5)

@@ -7,7 +7,10 @@ func _sew(label:String,pillow:bool) -> void:
 		for i in cloth.points.size():
 			var d:=absf(cloth.points[i].z-3.994)
 			if d<.335:
-				cloth.colors[i]*=Color("957852") if absf(d-.307)<.009 else Color("423432")
+				var weave:=absf(sin(cloth.points[i].x*19.))*absf(sin(d*20.))
+				var tuck:=smoothstep(.0,.21,weave)
+				cloth.points[i].y+=.009*tuck
+				cloth.colors[i]*=Color("83818b") if absf(d-.307)<.009 else Color("383d4b")*(.7+.3*tuck)
 	super._sew(label,pillow)
 
 func _frame():
@@ -19,7 +22,7 @@ func _frame():
 	for side:float in [-1.,1.]:
 		push(Vector3(.284*side,.666,5.146),Basis(RIGHT,-.23)*Basis(UP,.055*side))
 		box(Vector3.ZERO,Vector3(.533,.374,.134),"cotton",Color("fff5df"),.065)
-		box(Vector3(-.012*side,-.050,-.114),Vector3(.327,.23,.102),"linen",Color("342b27"),.049)
+		box(Vector3(-.012*side,-.050,-.114),Vector3(.327,.23,.102),"linen",Color("37383e"),.049)
 		pop()
 	for x in [-.584,.584]:
 		box(Vector3(x,.239,4.317),Vector3(.041,.276,1.996),"linen",body,.015)

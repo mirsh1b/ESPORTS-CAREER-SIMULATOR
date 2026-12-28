@@ -35,6 +35,7 @@ var _textures: Dictionary = {}
 var _early: Dictionary = {}
 
 const LIGHT_SHADERS:={
+	"starter_vent":preload("res://apartment_preview/room/starter_vent.gdshader"),
 	"starter_keys":preload("res://apartment_preview/room/starter_keys.gdshader"),
 	"setup_rgb":preload("res://apartment_preview/room/setup_light.gdshader"),
 	"tournament_light":preload("res://apartment_preview/room/tournament_light.gdshader"),
@@ -43,6 +44,13 @@ const LIGHT_SHADERS:={
 var circuits:Dictionary={}
 
 func finish_material(id:String) -> Material:
+	if id=="starter_photo":
+		if not _pool.has(id):
+			var lcd:=ShaderMaterial.new()
+			lcd.shader=preload("res://apartment_preview/room/starter_lcd.gdshader")
+			lcd.set_shader_parameter("photo",_image(id))
+			_pool[id]=lcd
+		return _pool[id]
 	if not LIGHT_SHADERS.has(id):return get_surface(id)
 	if not circuits.has(id):
 		var mat:=ShaderMaterial.new()
@@ -212,35 +220,41 @@ func get_surface(id: String) -> StandardMaterial3D:
 		"starter_leather":
 			# Fine pebbled grain with a broad, soft reflection on the rolled edges.
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED
-			m.roughness=.52
-			m.metallic_specular=.34
+			m.roughness=.466
+			m.metallic_specular=.31
 			m.rim_enabled=true
-			m.rim=.12
+			m.rim=.20
 			m.rim_tint=.37
 			n="abs_detail"
-			m.normal_scale=.52
+			m.normal_scale=.88
 		"starter_maple":
 			m.albedo_texture=_image(id)
 			m.roughness=.57
 			m.metallic_specular=.26
 			n="oak_plank_n"
 			satin="oak_plank_r"
-			m.normal_scale=.42
+			m.normal_scale=.65
 		"starter_plaster":
 			m.roughness=.91
 			m.metallic_specular=.19
 			n="case_powder_detail"
 			m.normal_scale=.14
+		"starter_satin":
+			m.roughness=.436
+			m.metallic=.16
+			m.metallic_specular=.36
+			n="case_powder_detail"
+			m.normal_scale=.11
 		"starter_phone":
 			# Satin screen protector softens the reflection from the monitor.
 			m.roughness=.43
 			m.metallic_specular=.13
 		"starter_lacquer":
-			m.roughness=.37
-			m.metallic_specular=.29
+			m.roughness=.365
+			m.metallic_specular=.37
 			m.clearcoat_enabled=true
-			m.clearcoat=.32
-			m.clearcoat_roughness=.21
+			m.clearcoat=.21
+			m.clearcoat_roughness=.41
 			n="abs_detail"
 			m.normal_scale=.055
 		"starter_felt":
@@ -377,7 +391,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"tournament_sunset","starter_photo":
+		"tournament_sunset":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)
 			m.texture_repeat=false

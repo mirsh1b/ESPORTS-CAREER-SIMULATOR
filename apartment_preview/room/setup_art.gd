@@ -81,6 +81,9 @@ static func desk(d,lv:int) -> void:
 	if lv!=1:d.box(top+Vector3(0,.001,.347),Vector3(width-.017,.006,.003),trim(lv),accent,.001)
 	for s:float in [-1.,1.]:
 		var x:=s*.675
+		if lv==1:
+			Starter.foot(d,x)
+			continue
 		d.box(Vector3(x,.022,.353),Vector3(.062,.04,.624),"metal",BLACK,.01)
 		d.box(Vector3(x,.38,.31),Vector3(.067,.69,.095),"metal",TITANIUM,.008)
 		d.box(Vector3(x,.227,.31),Vector3(.074,.41,.098),"case_powder",BLACK,.006)
@@ -126,6 +129,13 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),"rubber" if lv==1 else trim(lv),plate)
 	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),"rubber" if lv==1 else trim(lv),plate)
 	if lv==1:
+		for s:float in [-1.,1.]:
+			d.box(Vector3(s*.223,0,.001),Vector3(.004,.017,.15),"starter_satin",Color("434552"),.0016)
+			for z in [-.068,.068]:
+				var bolt:=Vector3(s*.218,.0101,z)
+				d.cylinder(bolt,bolt+U*.00075,.0022,"metal",TITANIUM,10)
+				d.box(bolt+U*.00083,Vector3(.002,.0002,.00052),"rubber",BLACK)
+		d.box(Vector3(.112,.004,-.082),Vector3(.012,.009,.014),"rubber",BLACK,.003)
 		d.box(Vector3(0,.004,.079),Vector3(.44,.0014,.001),"case_powder",Color("58606d"))
 		for i in 3:
 			d.box(Vector3(.169+i*.012,.0108,-.063),Vector3(.006,.001,.002),"keyboard_led" if i==0 else "rubber",Color("566474"))
@@ -172,6 +182,7 @@ static func mouse(d,lv:int) -> void:
 		d.tube(path,.0013,trim(lv),col,7)
 		if lv>=3:
 			d.box(Vector3(s*.030,.015,.006),Vector3(.003,.004,.014),"plastic",TITANIUM,.001)
+	if lv==1:Starter.mouse(d)
 	if lv==2:Mono.mouse(d)
 	if lv==4:
 		for i in 5:

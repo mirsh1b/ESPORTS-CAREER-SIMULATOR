@@ -593,6 +593,13 @@ func _keyboard() -> void:
 func _mouse_point(arc: float, z: float, drop := 0.0) -> Vector3:
 	var t := .5+z/.106
 	var p := sin(PI*clampf(t,.025,.99998))
+	if gear.get("mouse")==1:
+		# Wider rear palm, dished thumb flank and separate low button noses.
+		var waist:=exp(-pow((t-.38)*7.,2.))
+		var width:=.0335*pow(p,.27)*(1.-.093*waist+.05*t)
+		var height:=(.019+.013*t)*pow(p,.42)
+		var lean:=.0014*sin(arc)*cos(arc)*p
+		return Vector3(sin(arc)*width,.008+cos(arc)*height+lean-drop,z)
 	var x := sin(arc)*.031*pow(p,.36)*(.971+.063*sin(t*PI*3.0))
 	var y := .008+cos(arc)*(.0188+.012*t)*pow(p,.32)
 	return Vector3(x,y-drop,z)
@@ -641,10 +648,10 @@ func _mouse() -> void:
 		panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
 	_moving_begin("Mouse")
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
-	var dark := Color("4a473f")
+	var dark := Color("191b22") if gear.get("mouse")==1 else Color("4a473f")
 	var shell := Color("d2c7af")
 	if gear.has("mouse"):
-		shell=[Color.WHITE,Color("22232a"),Color("22242a"),Color("262637"),Color("e7ebff")][gear.mouse]
+		shell=[Color.WHITE,Color("393d48"),Color("22242a"),Color("262637"),Color("e7ebff")][gear.mouse]
 	var mould := PackedVector3Array()
 	for j in 29:
 		var z := lerpf(-.0525,.053,.5-.5*cos(PI*j/28.))

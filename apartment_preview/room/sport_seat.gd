@@ -17,7 +17,7 @@ var height:float
 
 func build(d,lv:int) -> void:
 	level=lv
-	tone=[Color.WHITE,Color("41434c"),Color("333640"),Color("292632"),Color("d4d8de")][lv]
+	tone=[Color.WHITE,Color("363a46"),Color("333640"),Color("292632"),Color("d4d8de")][lv]
 	fabric=["","starter_leather",Mono.HIDE,"seat_nappa","seat_nappa"][lv]
 	height=[0.,.774,.778,.728,.824][lv]
 	_cushion(d)
@@ -49,9 +49,13 @@ func _cushion(d) -> void:
 				var fold:=exp(-pow((absf(a)-.65)*21.,2.))
 				var bolster:=exp(-pow((absf(a)-.85)*9.,2.))
 				var recess:=exp(-pow((absf(a)-.52)*24.,2.))
-				y+=.015*bolster-.005*fold-.002*recess
+				var edge:=smoothstep(.76,1.,absf(b))
+				y+=.026*bolster-.007*fold-.004*recess
+				y+=.007*(1.-a*a)*smoothstep(.42,.91,-b)-.006*edge
+				y+=.0015*sin(29.*a+8.*b)*edge*(1.-a*a)
 				y+=.0023*sin(33.*b+7.*absf(a))*fold
-				c=tone.lerp(CRIMSON,smoothstep(.66,.76,absf(a)))
+				var insert:=tone.lightened(.043*(1.-b*b))
+				c=insert.lerp(CRIMSON,smoothstep(.71,.81,absf(a)))
 				c=c.darkened(.27*fold+.16*recess+.32*smoothstep(.18,.95,b)+.16*pow(absf(a),7.))
 			if level==2:
 				var groove:=exp(-pow((absf(a)-.65)*21.,2.))
@@ -133,7 +137,10 @@ func _skin(i:float,j:float,back:bool) -> Vector3:
 		var bolster:=exp(-pow((a-.85)*8.,2.))
 		var folds:=sin(t*104.+a*7.)+.44*sin(t*181.-a*5.)
 		var tension:=folds*.0017*exp(-pow((t-.404)*9.,2.))*bolster
-		var loft:=(.009*bolster-.0042*join+tension)*roll*(1.-smoothstep(.66,.78,t))
+		var shoulder_pad:=exp(-pow((t-.615)*9.,2.))*smoothstep(.55,.91,a)
+		var neck:=.008*exp(-pow((t-.81)*9.,2.))*a*a
+		var loft:=(.024*bolster-.006*join+tension+.016*shoulder_pad)*roll*(1.-smoothstep(.61,.765,t))
+		z+=neck
 		z+=loft if back else -loft
 		y-=.035*pow(a,2.4)*smoothstep(.83,1.,t)
 	if level==2:
@@ -189,7 +196,10 @@ func _back(d) -> void:
 						var rib:=exp(-pow((u-.59)*29.,2.))
 						var groove:=exp(-pow((u-.764)*36.,2.))
 						var channels:=(1.-smoothstep(.42,.55,u))*smoothstep(17.,22.,row)*(1.-smoothstep(39.,44.,row))
-						var seam:=channels*pow(.5+.5*cos((row+u*3.1)*TAU/7.),6.)
+						var seam:=channels*pow(.5+.5*cos((row+u*4.5)*TAU/8.),9.)
+						var pleat:=exp(-pow((u-.51)*35.,2.))*channels
+						point.z+=.002*sin(row*1.72+u*34.)*groove-.009*channels*(1.-u)
+						shade+=.19*pleat+.24*seam
 						point.z+=.004*seam-.007*exp(-pow((u-.664)*13.,2.))
 						points[points.size()-1]=point
 						shade+=.18*groove+.17*rib+.14*seam
@@ -277,6 +287,16 @@ func _starter_seams(d,points:PackedVector3Array,back:bool) -> void:
 		d.tube(join,.0021,fabric,Color("241d1c"),8)
 		for j in thread.size()-1:
 			d.cylinder(thread[j],thread[j].lerp(thread[j+1],.58),.00055,"starter_thread",Color("ee424a") if level==1 else Color("8c909b"),5)
+	if level==1 and not back:
+		for side in [-1,1]:
+			var edge:=PackedVector3Array()
+			var darts:=PackedVector3Array()
+			for j in range(13,44):
+				var k:int=j*(COLS+1)+32+side*19
+				edge.append(points[k]+lift)
+				darts.append(points[k-side]+lift)
+			d.tube(edge,.0014,fabric,Color("14151c"),6)
+			Mono.stitch(d,darts,Color("a7a5a9"))
 	if back and level==1:
 		for row in [11,23]:
 			var seam:=PackedVector3Array()
@@ -285,7 +305,26 @@ func _starter_seams(d,points:PackedVector3Array,back:bool) -> void:
 				seam.append(points[k].lerp(points[k-COLS-1],.5)+lift)
 			d.tube(seam,.00125,fabric,TRIM,7)
 
+# A pair of elastic retainers run behind both pads and through the ports.
+func _straps(d) -> void:
+	for s:float in [-1.,1.]:
+		var web:=PackedVector3Array()
+		for j in 35:
+			var u:=float(j)/34.
+			var row:=14.+u*35.
+			var center:=_skin(32.+s*11.,row,false)
+			center.x=s*lerpf(.089,.069,u)
+			center.z-=.026-.012*pow(2.*u-1.,2.)
+			for k in 5:
+				web.append(center+SIDE*(k-2)*.006-REAR*.001*sin(k*PI*.5))
+		d.drape(web,5,"starter_felt",Color("292a31"),Rect2(0,0,.2,2.4))
+		for k in [0,4]:
+			var edge:=PackedVector3Array()
+			for j in 35:edge.append(web[j*5+k])
+			d.tube(edge,.00095,"starter_thread",Color("44444b"),5)
+
 func _racing_pads(d) -> void:
+	_straps(d)
 	for head:bool in [true,false]:
 		var center:=Vector3(0,.961,.193) if head else Vector3(0,.583,.119)
 		d.push(center,Basis(SIDE,.12 if head else -.08))
@@ -295,13 +334,21 @@ func _racing_pads(d) -> void:
 			var a:=TAU*j/32.
 			for i in 49:
 				var u:=(i-24.)/24.
-				fabric_points.append(Mono._pad(u,a,head))
-				tints.append((tone if absf(u)<.78 else CRIMSON).darkened(.18*absf(sin(a))))
+				var p:=Mono._pad(u,a,head)
+				var dart:=exp(-pow((absf(u)-.7)*15.,2.))
+				var wrinkle:=.0026*sin(a*13.+u*5.)*dart
+				p.z+=cos(a)*(.005*dart+wrinkle)
+				p.y-=(.003*dart+wrinkle)*sin(a)
+				fabric_points.append(p)
+				tints.append((tone if absf(u)<.78 else CRIMSON).darkened(.16*absf(sin(a))+.37*dart))
 		d.drape(fabric_points,49,fabric,tone,Rect2(0,0,1.8,1.8),false,tints)
 		for s:float in [-1.,1.]:
 			var seam:=PackedVector3Array()
 			for j in 41:seam.append(Mono._pad(s*.77,j*TAU/40.,head))
 			d.tube(seam,.0016,fabric,TRIM,7)
+			var thread:=PackedVector3Array()
+			for j in 33:thread.append(fabric_points[j*49+24+int(s*15)]-REAR*.0008)
+			Mono.stitch(d,thread,Color("b8a7a4"))
 		Starter.embroidery(d,-REAR*.0435,-SIDE,-UP,"DXRACER",.00128,-1.1 if head else 1.15)
 		d.pop()
 	var crown:=_skin(32,66,false)

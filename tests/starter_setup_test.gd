@@ -20,12 +20,17 @@ func _run() -> void:
 		var station:=room.get_node("HighWorkstation")
 		var parts:Dictionary=station._desk.moving_parts
 		assert(not parts.CaseGlow.visible and not parts.Wallpaper.visible)
+		var vents:ShaderMaterial=station._desk.mats.circuits["starter_vent"]
+		assert(is_zero_approx(vents.get_shader_parameter("circuit")))
+		var lcd:ShaderMaterial=station._desk.mats.finish_material("starter_photo")
+		assert(lcd.get_shader_parameter("photo") is Texture2D)
 		var legends:ShaderMaterial=station._desk.mats.circuits["starter_keys"]
 		assert(is_zero_approx(legends.get_shader_parameter("circuit")))
 		station.set_pc_power(true)
 		station.advance_pc(3.)
 		assert(station.get_pc_state()=="on")
 		assert(is_equal_approx(legends.get_shader_parameter("circuit"),1.))
+		assert(is_equal_approx(vents.get_shader_parameter("circuit"),1.))
 		assert(parts.Wallpaper.visible and parts.CaseGlow.visible and not parts.Desktop.visible)
 		assert(station.get_monitor_anchor().size.is_equal_approx(Vector2(.527,.2964)))
 		station.set_desk_lamp(false)
@@ -42,16 +47,18 @@ func _run() -> void:
 		station.set_case_open(false)
 		assert(parts.MicArm.transform.is_equal_approx(Transform3D.IDENTITY))
 		station.set_pc_power(false)
+		assert(is_zero_approx(vents.get_shader_parameter("circuit")))
 		assert(is_zero_approx(legends.get_shader_parameter("circuit")))
 		assert(not parts.Wallpaper.visible and not parts.CaseGlow.visible)
 		host.free()
 		print("PASS: T1 controls, monitor, power, mic and panel in ",tier)
-	for equipment:Dictionary in [{},{"desk":1},{"monitor":1},{"desk":1,"monitor":2,"secondary":1}]:
+	for equipment:Dictionary in [{},{"mouse":1},{"desk":1},{"monitor":1},{"desk":1,"monitor":2,"secondary":1}]:
 		var host:=Node3D.new()
 		root.add_child(host)
 		host.set_meta("pc_setup",equipment)
 		var desk:=Apartment.Desk.new()
 		desk.assemble(host,Apartment.Palette.new(),"WritingDesk",5014)
+		assert(not desk.mats.circuits.has("starter_vent"))
 		assert(not desk.mats.circuits.has("starter_keys"))
 		assert(desk.moving_parts.has("MicArm")==equipment.has("desk"))
 		assert(desk.moving_parts.has("Wallpaper")==equipment.has("monitor"))

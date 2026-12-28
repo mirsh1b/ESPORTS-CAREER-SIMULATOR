@@ -653,6 +653,10 @@ static func _settle_scrim(c: Dictionary,teams: Array,result: Dictionary,round_co
 		var person: Dictionary=c if id=="you" else A.owner(c,id)
 		if person.is_empty(): continue
 		var won: bool=bool(result["won"])==(int(row["team"])==0)
+		if professional:
+			var team: Dictionary=teams[int(row["team"])]
+			var source:="TRIAL" if team.get("trial_id")==id else "SCRIM"
+			Attr.ProGame.record(Attr.ensure(person,"you" if id=="you" else ""),str(team["tier"]),round_count,source)
 		Attr.practice(person,map_name,str(row["role"]),float(row["rating"]),id!="you","TEAM",round_count,day)
 		Roles.experience(Roles.player_data(c) if id=="you" else person,str(row["role"]),0.35)
 		Form.update(person,"MATCH",day,float(row["rating"]),won,round_count,id!="you")

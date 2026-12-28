@@ -9,11 +9,12 @@ const Tryouts=preload("res://scripts/club_tryouts.gd")
 func _initialize() -> void:
 	var c:=Data.fresh_career()
 	c.day=30
-	c.elo=2500
+	c.elo=4500
 	c.matches=20
 	c.skill=40.0
 	var s:=Pro.state(c)
 	Fixture.ranked(c,20,1.4)
+	Pro._world_script().ensure_world(c)
 	var p:=Pro._scout_player(c)
 	var r:=Review.report(Review.window(c,c.day,true),p)
 	var role:=str(p.preferred_role)
@@ -41,7 +42,7 @@ func _initialize() -> void:
 	assert(invalid.ranked==0 and not Review.ranked_trial(invalid,role,0,c.day))
 	c.profile_match_archive.identity_by_match=saved
 	print("PASS ranked evidence, opponent strength, dates, ownership and T1 exclusion")
-	Pro._world_script().ensure_world(c)
+	_rank_boundary(c,p,role)
 	Fixture.rotation(c,1)
 	s.next_scout=c.day
 	Pro.scout(c)
@@ -60,6 +61,32 @@ func _initialize() -> void:
 	_npc(1,20,1.35)
 	_npc(0,8,1.13)
 	quit()
+
+func _rank_boundary(c: Dictionary,p: Dictionary,role: String) -> void:
+	var probe:=c.duplicate()
+	probe.faceit_players=[]
+	probe.faceit_accounts=c.faceit_accounts.duplicate()
+	probe.faceit_accounts.npc={}
+	for i in range(99):
+		probe.faceit_players.append({"id":"npc_%04d"%i,"elo":4600})
+	probe.faceit_players.append({"id":"hidden","elo":5000,"faceit_no_account":true})
+	var edge:=Review.report(Review.window(probe,c.day,true),p)
+	assert(Review.ranked_trial(edge,role,1,c.day))
+	# At equal Elo the NPC ID sorts before "you" on the global ladder.
+	probe.faceit_players.append({"id":"npc_tie","elo":4500})
+	var outside:=Review.report(Review.window(probe,c.day,true),p)
+	assert(not Review.ranked_trial(outside,role,1,c.day))
+	assert(Review.ranked_trial(outside,role,0,c.day))
+	probe.faceit_accounts.own={"main":c.faceit_accounts.own.main.duplicate()}
+	probe.faceit_accounts.own.main.data={"elo":4500}
+	probe.faceit_accounts.own.alt_1={"owner":"you","data":{}}
+	probe.faceit_accounts.active="alt_1"
+	probe.elo=5000
+	assert(not Review.report(Review.window(probe,c.day,true),p).t2_access)
+	probe.pro_career=c.pro_career.duplicate()
+	probe.pro_career.matches=1
+	assert(Review.report(Review.window(probe,c.day,true),p).t2_access)
+	print("PASS T2 ranks 100/101, ties, hidden accounts, main account and past official maps")
 
 func _entry_level() -> void:
 	var c:=Data.fresh_career()
@@ -102,7 +129,7 @@ func _npc(tier: int,games: int,rating: float) -> void:
 		break
 	assert(not p.is_empty())
 	p.history=[]
-	p.elo=2300
+	p.elo=4500 if tier==1 else 2300
 	p.matches=games
 	p.skill=42.0
 	p.preferred_role="AWP"
@@ -125,6 +152,20 @@ func _npc(tier: int,games: int,rating: float) -> void:
 	var index:=Market._profile_index(c)
 	var proof:=Review.report(Review.window(c,c.day),p)
 	assert(proof.pro==0 and proof.ranked==games)
+	if tier==1:
+		assert(Review.ranked_trial(proof,"AWP",tier,c.day))
+		p.elo=100
+		var window:=Review.window(c,c.day)
+		var outside:=Review.report(window,p)
+		assert(not Review.in_field(outside,"AWP",c.day,tier,0))
+		assert(Market._find_candidate([p],"AWP",1,0.0,c,window).is_empty())
+		var veteran:=p.duplicate()
+		veteran.career_life=p.get("career_life",{}).duplicate()
+		veteran.career_life.pro_maps=1
+		assert(Review.report(Review.window(c,c.day),veteran).t2_access)
+		assert(Review.ranked_trial(outside,"AWP",0,c.day))
+		p.elo=4500
+		print("PASS NPC outside top 100 excluded from T2 only")
 	Market._market_day(c,c.day,index)
 	var offers: Array=s.clubs.values().filter(func(b):return b.get("tryout",{}).get("id")==p.id)
 	var deals: Array=s.clubs.values().filter(func(b):return b.roster.any(func(d):return d.id==p.id))

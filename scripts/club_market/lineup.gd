@@ -114,6 +114,8 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 		if taken.has(str(p["id"])): continue
 		if w.has("work"): Review.observe(w,p,role)
 		var evidence:=Review.report(w,p)
+		# Unpositioned emergency signings skip the normal trial shortlist.
+		if tier==1 and not evidence.t2_access: continue
 		var fresh:=Review.current(evidence,day)
 		if not fresh and not urgent: continue
 		# An unavailable trialist must not block a place in the top three.

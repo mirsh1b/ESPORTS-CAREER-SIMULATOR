@@ -484,7 +484,7 @@ static func play(c: Dictionary,trial_match: bool,seed_value: int=-1,advance_day:
 	return finish_live(c,session,advance_day)
 
 # Trial and player amateur games do not pass through the official club settlement.
-static func _credit_npc_participants(c: Dictionary,result: Dictionary,source: String) -> void:
+static func _credit_npc_participants(c: Dictionary,result: Dictionary,source: String,tier: String="") -> void:
 	var by_id: Dictionary = _life_script().index(c)
 	var day := int(c["day"])
 	var rounds: int = result.get("rounds",[]).size()
@@ -497,6 +497,8 @@ static func _credit_npc_participants(c: Dictionary,result: Dictionary,source: St
 		var role := str(row.get("role",person["preferred_role"]))
 		var rating := float(row.get("rating",1.0))
 		var won := bool(result["won"])==(int(row["team"])==0)
+		if source=="TRIAL":
+			ProGame.record(Attributes.ensure(person),tier,rounds,"SCRIM")
 		Attributes.practice(person,str(result["map"]),role,rating,true,source,rounds,day)
 		Roles.experience(person,role,0.35 if source=="AMATEUR" else 0.45)
 		Form.update(person,"MATCH",day,rating,won,rounds,true)
@@ -573,8 +575,12 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 	_world_script().ensure_world(c)
 	var rating := float(result["player_rating"])
 	# Initialise legacy XP before incrementing the official appearance counter.
-	if not trial_match:
-		ProGame.record(Attributes.ensure(c,"you"),str(deal.get("tier","")),result.get("rounds",[]).size())
+	# Trial deals in existing saves have a tag but no tier. Use the same
+	# current division as prepare_live, including after club promotion.
+	var map_tier:=str(deal.get("tier",""))
+	if trial_match:
+		map_tier=str(GameData.scene_club(str(deal["tag"]),c).get("tier",map_tier))
+	ProGame.record(Attributes.ensure(c,"you"),map_tier,result.get("rounds",[]).size(),"TRIAL" if trial_match else "OFFICIAL")
 	Memories.match_result(c,result,"TRIAL" if trial_match else "OFFICIAL")
 	var won := bool(result["won"])
 	DynamicCareer.match_result(c, "TRIAL" if trial_match else "OFFICIAL", rating, won)
@@ -586,11 +592,11 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 		Roles.experience(Roles.player_data(c), role, 0.45)
 		Form.update(c,"MATCH",int(c["day"]),rating,won,result.get("rounds",[]).size())
 	var history: Array = s["history"]
-	history.push_front({"day": c["day"], "tag": deal["tag"], "tier":str(deal.get("tier","")), "trial": trial_match, "opponent": result["opponent"], "map": result["map"], "score": "%d:%d" % [result["our_score"], result["enemy_score"]], "won": won, "rating": rating})
+	history.push_front({"day": c["day"], "tag": deal["tag"], "tier":map_tier, "trial": trial_match, "opponent": result["opponent"], "map": result["map"], "score": "%d:%d" % [result["our_score"], result["enemy_score"]], "won": won, "rating": rating})
 	while history.size() > 40:
 		history.pop_back()
 	if trial_match:
-		_credit_npc_participants(c,result,"TRIAL")
+		_credit_npc_participants(c,result,"TRIAL",map_tier)
 		ScoutDesk.record_trial(s,deal,result,int(c["day"]))
 		deal["games"] = int(deal["games"]) + 1
 		deal["wins"] = int(deal["wins"]) + int(won)

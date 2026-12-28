@@ -20,6 +20,12 @@ const LARGE_ROWS := 128
 const MAX_DEFERRED_FRAMES := 8192
 
 class FrameLayout:
+	static func parallel_memory() -> bool:
+		const RESERVE:=2*1024*1024*1024
+		var commit:=Codec.LoadBudget.new().remaining()
+		if commit>=0 and commit<RESERVE: return false
+		return int(OS.get_memory_info().get("available",0))>=RESERVE
+
 	static func width(key: String,tables: bool) -> int:
 		if not tables or key=="profile_match_archive" or OS.has_feature("web"): return FRAME_CHARS
 		# Repeated column names and numbers benefit from a longer window.
@@ -32,7 +38,7 @@ var _tables:=false
 var _file: FileAccess
 var _source: FileAccess
 var _source_bytes := 0
-var _hash: HashingContext
+var _hash: Codec.CheckpointDigest
 var _parts := PackedStringArray()
 var _chars := 0
 var _total := 0
@@ -76,6 +82,7 @@ class ExitPack:
 	var digest: String
 	var packed := PackedByteArray()
 	var task := -1
+	var index := -1
 
 	func encode() -> void:
 		packed=raw.compress(FileAccess.COMPRESSION_ZSTD)
@@ -114,19 +121,21 @@ class CapturedRows:
 	var _count := 0
 	var _valid := true
 	var _can_stage := false
-	var _stage_job: ExitPack
+	var _staging: Array[ExitPack]=[]
+	var _stage_lanes:=1
 	var _keep_raw:=false
 	var _prepared: Dictionary={}
-	var _stage_index: int
 	var _staged: Dictionary={}
+	var encoded_blocks: Array[PackedByteArray]=[]
 
 	func _init(key: String,stage: bool=false,tables: bool=false) -> void:
 		_width=FrameLayout.width(key,tables)
 		_can_stage=stage and not OS.has_feature("web") and OS.get_processor_count()>2
 		# Compact dictionary blocks are regrouped before compression. Prepared
 		# outer frames cannot be reused there. Keep low-memory staging available.
-		if _can_stage and tables and key in Blocks.FIELDS and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024:
-			_can_stage=false
+		if _can_stage and FrameLayout.parallel_memory():
+			if tables and key in Blocks.FIELDS: _can_stage=false
+			elif OS.get_processor_count()>=8: _stage_lanes=3
 		# Reserve the writer's prefix in the first frame; the writer still
 		# supplies its own actual prefix, including the first-field exception.
 		prefix=(Codec.FIELD_SEPARATOR if tables else ",")+JSON.stringify(key,"",true,true)+":"
@@ -155,32 +164,33 @@ class CapturedRows:
 		# Overlap compression + frame hashing with the next CPU batch.
 		# Small sections on roomy machines can skip a decompression pass.
 		if _can_stage and frames.size()>2:
-			join_staged()
+			join_staged(_stage_lanes-1)
 			if frames.size()==3 or frames.size()%32==0:
 				_keep_raw=raw_bytes<=RAW_COPY_BUDGET and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024
 			if not _can_stage: return
-			_stage_index=frames.size()-2
 			var job:=ExitPack.new()
-			job.raw=frames[_stage_index]
+			job.index=frames.size()-2
+			job.raw=frames[job.index]
 			job.task=WorkerThreadPool.add_task(job.prepare,true,"Checkpoint memory frame")
-			if job.task>=0: _stage_job=job
+			if job.task>=0: _staging.append(job)
 			else: _can_stage=false
 
-	func join_staged() -> void:
-		if _stage_job==null: return
-		var job: ExitPack=_stage_job
-		_stage_job=null
-		if WorkerThreadPool.wait_for_task_completion(job.task)!=OK:
-			_can_stage=false
-			return
-		if job.digest.length()!=64: return
-		if _keep_raw and raw_bytes<=RAW_COPY_BUDGET:
-			_prepared[_stage_index]=[job.packed,job.digest]
-			buffer_bytes+=job.packed.size()
-			return
-		_staged[_stage_index]=[job.raw.size(),job.digest]
-		frames[_stage_index]=job.packed
-		buffer_bytes-=job.raw.size()-job.packed.size()
+	# Each job owns a frozen byte buffer. Only the producer updates the
+	# ordered frame list, and a failed job always leaves the raw frame intact.
+	func join_staged(keep: int=0) -> void:
+		while _staging.size()>keep:
+			var job: ExitPack=_staging.pop_front()
+			if WorkerThreadPool.wait_for_task_completion(job.task)!=OK:
+				_can_stage=false
+				continue
+			if job.digest.length()!=64: continue
+			if _keep_raw and raw_bytes<=RAW_COPY_BUDGET:
+				_prepared[job.index]=[job.packed,job.digest]
+				buffer_bytes+=job.packed.size()
+			else:
+				_staged[job.index]=[job.raw.size(),job.digest]
+				frames[job.index]=job.packed
+				buffer_bytes-=job.raw.size()-job.packed.size()
 
 	func raw_frame(index: int,proof: Variant=null) -> PackedByteArray:
 		if not _staged.has(index):
@@ -219,6 +229,11 @@ class CapturedRows:
 			if bytes.is_empty(): return ""
 			pieces.append(text_frame(bytes))
 		return "".join(pieces)
+
+	func can_block() -> bool:
+		if raw_bytes<2*1024*1024 or raw_bytes>Blocks.MAX_BYTES or frames.size()>1024: return false
+		if frames.is_empty() or frames[0].is_empty() or frames[0][0]!=123: return false
+		return not frames.any(func(frame): return frame.size()>Blocks.Block.LIMIT)
 
 func prepare_frozen_archive(archive: Dictionary,tables: bool) -> CapturedRows:
 	# Called on a dedicated thread with the manager's recursively sealed
@@ -336,8 +351,8 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 	# four exit lanes. Periodic saves remain serial; no job ever reads live state.
 	if FrameLayout.width(Rows.PLAYERS,_tables)>FRAME_CHARS: _exit_lanes=mini(_exit_lanes,2)
 	if not _tables and compact_capture(career): return {}
-	_hash = HashingContext.new()
-	if not Codec.start_digest(_hash,_tables): return {}
+	_hash=Codec.CheckpointDigest.new()
+	if not _hash.start(_tables): return {}
 	if not source_path.is_empty() and source_path!=path and not previous.is_empty():
 		_source = FileAccess.open(source_path,FileAccess.READ)
 		if _source!=null:
@@ -577,9 +592,62 @@ class BlockJob:
 	var bytes: PackedByteArray
 	var encoded: String
 	var task: int=-1
+	var parts: Array[PackedByteArray]=[]
+	var target: CapturedRows
 	func encode() -> void:
 		var block:=Blocks.Block.encode(bytes)
 		if not block.is_empty(): encoded=JSON.stringify(block)
+
+	func prepare() -> void:
+		for part in parts: bytes.append_array(part)
+		encode()
+		bytes=PackedByteArray()
+		parts.clear()
+
+# Prepare dictionary blocks while the owner captures the next field. Only
+# sealed bytes cross this boundary. The original frames remain available
+# for the ordinary writer on any failure, including a refused pool task.
+class ExitBlocks:
+	const MAX_STORED:=64*1024*1024
+	var jobs: Array[BlockJob]=[]
+	var stored:=0
+
+	func drain(keep: int=0) -> void:
+		while jobs.size()>keep:
+			var job: BlockJob=jobs.pop_front()
+			var ok:=WorkerThreadPool.wait_for_task_completion(job.task)==OK
+			var target:=job.target
+			if not ok or job.encoded.is_empty() or stored+job.encoded.length()>MAX_STORED:
+				stored=MAX_STORED
+				target.encoded_blocks.clear()
+			else:
+				# The block is just a number and standard Base64 in JSON.
+				var text:=job.encoded.to_ascii_buffer()
+				stored+=text.size()
+				target.encoded_blocks.append(text)
+
+	func submit(capture: CapturedRows) -> void:
+		if stored>=MAX_STORED or not capture.can_block() or not capture._staged.is_empty(): return
+		var i:=0
+		while i<capture.frames.size():
+			drain(3)
+			if stored>=MAX_STORED:
+				drain()
+				capture.encoded_blocks.clear()
+				return
+			var job:=BlockJob.new()
+			var size:=0
+			while i<capture.frames.size() and size+capture.frames[i].size()<=Blocks.Block.LIMIT:
+				job.parts.append(capture.frames[i])
+				size+=capture.frames[i].size()
+				i+=1
+			job.target=capture
+			job.task=WorkerThreadPool.add_task(job.prepare,true,"Exit dictionary block")
+			if job.task<0:
+				drain()
+				capture.encoded_blocks.clear()
+				return
+			jobs.append(job)
 
 # Keep all file operations and hashes on the writer. Jobs own only the
 # bounded input for one block. Always join all lanes, including on failure.
@@ -612,11 +680,19 @@ func _emit_blocks(value: Variant,depth: int) -> void:
 		return
 	# Unicode-heavy dense captures can exceed the numeric block limit.
 	# Replay those frames directly through the normal stream instead.
-	var oversized:=capture.frames.any(func(frame): return frame.size()>Blocks.Block.LIMIT)
-	if oversized or capture.raw_bytes<2*1024*1024 or capture.raw_bytes>Blocks.MAX_BYTES or capture.frames.size()>1024 or capture.frames[0].is_empty() or capture.frames[0][0]!=123:
+	if not capture.can_block():
 		_emit_captured(capture)
 		return
 	_append("["+JSON.stringify(Blocks.TAG))
+	if not capture.encoded_blocks.is_empty():
+		_lanes=_exit_lanes
+		for text in capture.encoded_blocks:
+			_append(",")
+			_append(text.get_string_from_ascii())
+		_append("]")
+		_drain_packs()
+		_lanes=1
+		return
 	var jobs: Array[BlockJob]=[]
 	var bytes:=PackedByteArray()
 	for i in range(capture.frames.size()+1):

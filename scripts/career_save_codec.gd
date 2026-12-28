@@ -80,9 +80,53 @@ static func start_digest(ctx: HashingContext,tables: bool) -> bool:
 	if ctx.start(HashingContext.HASH_SHA256)!=OK: return false
 	return not tables or ctx.update(TABLE_MAGIC.to_ascii_buffer())==OK
 
+# Same SHA-256 stream and NRZ3 domain prefix on both backends. Decline
+# before consuming bytes, never accept a partially updated context.
+class CheckpointDigest:
+	const CORE:=&"NRNativeCoreV1"
+	const METHOD:=&"career_sha256_v1"
+	var _native: Callable
+	var _stock: HashingContext
+
+	func start(tables: bool) -> bool:
+		if ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD) and OS.get_environment("NR_DISABLE_NATIVE")!="1":
+			_native=ClassDB.class_call_static(CORE,METHOD)
+		if not _native.is_valid():
+			_stock=HashingContext.new()
+			if _stock.start(HashingContext.HASH_SHA256)!=OK: return false
+		return not tables or update(TABLE_MAGIC.to_ascii_buffer())==OK
+
+	func update(bytes: PackedByteArray) -> Error:
+		if _stock!=null: return _stock.update(bytes)
+		return OK if _native.call(bytes)==true else FAILED
+
+	func finish() -> PackedByteArray:
+		if _stock!=null: return _stock.finish()
+		var result: Variant=_native.call()
+		return result if result is PackedByteArray and result.size()==32 else PackedByteArray()
+
+static func file_digest(path: String) -> String:
+	var ctx:=CheckpointDigest.new()
+	if not ctx.start(false) or ctx._stock!=null: return FileAccess.get_sha256(path)
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null: return ""
+	var size:=file.get_length()
+	var remaining:=size
+	while remaining>0:
+		var n:=mini(remaining,1024*1024)
+		var block:=file.get_buffer(n)
+		if block.size()!=n or ctx.update(block)!=OK: return ""
+		remaining-=n
+	if file.get_position()!=size or file.get_length()!=size: return ""
+	return ctx.finish().hex_encode()
+
 # Hash the UTF-8 bytes we already have, without another full String encoding.
 # The digest is byte-for-byte identical to String.sha256_text() for valid JSON.
 static func _raw_digest(raw: PackedByteArray) -> String:
+	if raw.size()>=65536:
+		var fast:=CheckpointDigest.new()
+		if not fast.start(false) or fast.update(raw)!=OK: return ""
+		return fast.finish().hex_encode()
 	var ctx := HashingContext.new()
 	if ctx.start(HashingContext.HASH_SHA256) != OK: return ""
 	if ctx.update(raw) != OK: return ""
@@ -823,8 +867,8 @@ static func _read_chunked(file: FileAccess, expected: String, collect: bool,prog
 	var total := file.get_64()
 	var digest := file.get_buffer(64).get_string_from_ascii()
 	if total<=0 or digest.length()!=64 or (not expected.is_empty() and digest!=expected): return {}
-	var ctx := HashingContext.new()
-	if not start_digest(ctx,tables): return {}
+	var ctx:=CheckpointDigest.new()
+	if not ctx.start(tables): return {}
 	var raw := PackedByteArray()
 	var remaining := total
 	var physical_left:=file_bytes-HEADER_BYTES

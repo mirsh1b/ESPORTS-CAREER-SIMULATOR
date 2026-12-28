@@ -22,6 +22,11 @@ func _initialize() -> void:
 		var used := match_icon.get_image().get_used_rect()
 		assert(used.has_area() and used.size.x>20 and used.size.y>8)
 		if weapon=="Desert Eagle": assert(used.size.y>=20,"Deagle should occupy the full pistol height")
+		# An icon-first visit can resize the CPU crop without changing either texture.
+		Art.clear_cache()
+		var first:=Art.icon(weapon)
+		assert(first.get_image().get_data()==icon.get_image().get_data())
+		assert(Art.texture(weapon).get_image().get_data()==rendered.get_image().get_data())
 		assert(not seen.has(path))
 		seen[path]=true
 	assert(seen.size()==DM.WEAPONS.size())

@@ -9,7 +9,7 @@ const TRAINING_WINDOWS := ["matches","recent_matches"]
 const TRAINING_NUMBERS := ["day","rating","k","d","ow","ol"]
 const REPUTATION := "community_reputation_history"
 const REPUTATION_NUMBERS := ["day","before","after","delta"]
-enum RowKind { DIARY, TRAINING, REPUTATION_EVENT }
+enum RowKind { DIARY, TRAINING, REPUTATION_EVENT, RANKED }
 
 # Only the disk owner submits freshly decoded, independent JSON profiles.
 # Always join even on a failed digest or a truncated later section. Workers
@@ -21,6 +21,14 @@ class Restore:
 		for key in data:
 			if not key is String or typeof(data[key])>TYPE_STRING: return false
 		return true
+
+	# Only completed NPC score lines. Highlights and extension data can
+	# contain mutable subtrees even under a read-only Dictionary.
+	static func ranked_sample(row: Dictionary) -> bool:
+		var id: Variant=row.get("id")
+		if not id is String or not id.begins_with("npc_") or not row.get("won") is bool: return false
+		if not row.get("profile_match_id",row.get("prehistory_id")) is String: return false
+		return row.has_all(["map","day","rounds","kills","deaths","rating","elo_before","elo_after"]) and _scalar_fields(row)
 
 	# Production samples have string-typed keys and are sealed by their
 	# producers. JSON cannot carry either property. Validate imported rows
@@ -128,6 +136,11 @@ class Restore:
 				# Older files contain complete rows. Move their eligible prefix
 				# into the same representation as a newly loaded page.
 				NpcPages.roll_profile(person)
+				var history: Variant=person.get("history")
+				if history is Array:
+					for row in history:
+						if row is Dictionary and not row.is_read_only() and ranked_sample(row):
+							row.make_read_only()
 			else:
 				for branch in DIARIES:
 					var parent: Variant=person.get(branch)
@@ -160,6 +173,8 @@ static func _copy_rows(rows: Array,kind: RowKind=RowKind.DIARY) -> Array:
 				if Restore.training_sample(row): continue
 			elif kind==RowKind.REPUTATION_EVENT:
 				if Restore.reputation_sample(row): continue
+			elif kind==RowKind.RANKED:
+				if Restore.ranked_sample(row): continue
 			elif row.get_typed_key_builtin()==TYPE_STRING: continue
 		if row is Dictionary or row is Array: copy[i]=row.duplicate(true)
 	return copy
@@ -193,12 +208,18 @@ static func profile(person: Dictionary) -> Dictionary:
 	if has_reputation:
 		if is_same(source,person): source=person.duplicate()
 		source[REPUTATION]=[]
+	var ranked: Variant=person.get("history")
+	var has_ranked: bool=ranked is Array and not ranked.is_empty()
+	if has_ranked:
+		if is_same(source,person): source=person.duplicate()
+		source["history"]=[]
 	var owned:=source.duplicate(true)
 	for key in histories:
 		owned[key][DIARIES[key]]=_copy_rows(histories[key])
 	for field in windows:
 		owned["adaptive_training"][field]=_copy_rows(windows[field],RowKind.TRAINING)
 	if has_reputation: owned[REPUTATION]=_copy_rows(reputation,RowKind.REPUTATION_EVENT)
+	if has_ranked: owned["history"]=_copy_rows(ranked,RowKind.RANKED)
 	return owned
 
 # Used only by the periodic writer, after joining the preceding write.

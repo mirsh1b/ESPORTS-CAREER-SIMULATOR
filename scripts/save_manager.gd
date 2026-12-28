@@ -742,6 +742,7 @@ func _prepare_primary_load(path: String,compact_history: bool=false) -> Dictiona
 		histories.compact=compact_history
 		if compact_history: histories.chemistry=ChemistryRestore.new()
 		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit,candidate==path)
+		if compact_history: MatchIdentities.compact_owned(opened.get("data",{}))
 		histories.finish(opened.get("data",{}))
 		var digest: String=opened.get("digest","")
 		var parsed: Dictionary=opened.get("data",{})

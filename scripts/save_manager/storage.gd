@@ -2,6 +2,7 @@ extends Node
 
 
 const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
+const MatchIdentities = preload("res://scripts/save_manager/match_identity_snapshot.gd")
 const Portraits = preload("res://scripts/player_portrait_identity.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const CreationBirth = preload("res://scripts/career_creation_birth.gd")
@@ -484,10 +485,12 @@ static func _copy_daily_book(book: Dictionary) -> Dictionary:
 # Retain a single detached roster only when memory allows. Manual and
 # transactional snapshots must remain independently writable.
 var _periodic_roster:=HistorySnapshot.Roster.new()
+var _match_identities:=MatchIdentities.new()
 var _roster_path:=""
 
 func _clear_periodic_cache() -> void:
 	_sealed_days={}
+	_match_identities.verified.clear()
 	_periodic_roster.clear()
 	_roster_path=""
 
@@ -577,6 +580,11 @@ static func _copy_observers(observers: Dictionary) -> Dictionary:
 
 func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) -> Dictionary:
 	var source:=career.duplicate()
+	var archive: Variant=career.get(MatchIdentities.ARCHIVE)
+	var matches: Variant=archive.get(MatchIdentities.FIELD) if archive is Dictionary else null
+	if matches is Dictionary and not matches.is_empty():
+		source[MatchIdentities.ARCHIVE]=archive.duplicate()
+		source[MatchIdentities.ARCHIVE][MatchIdentities.FIELD]={}
 	var observers: Variant=career.get(Rows.KNOWLEDGE)
 	if observers is Dictionary: source[Rows.KNOWLEDGE]={}
 	var shared: Dictionary={}
@@ -606,6 +614,10 @@ func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) 
 		source[mode]["profile_days"]={}
 	_sealed_days=certified
 	var snapshot:=_career_snapshot(source,roster)
+	if matches is Dictionary and not matches.is_empty():
+		snapshot[MatchIdentities.ARCHIVE][MatchIdentities.FIELD]=_match_identities.capture(matches)
+	else:
+		_match_identities.verified.clear()
 	if observers is Dictionary: snapshot[Rows.KNOWLEDGE]=_copy_observers(observers)
 	for mode in shared: snapshot[mode]["profile_days"]=shared[mode]
 	return snapshot

@@ -179,7 +179,6 @@ func _finish_menu_boot() -> void:
 # graph. Resolve the lightweight menu routes first, one per frame, so opening
 # Slots, Settings or Create during compilation does not wait on that graph.
 var _menu_routes: Array[Script]=[]
-var _route_pending:=""
 
 func _warm_menu_routes() -> void:
 	for path in ["player_portraits.gd","title_arena/settings_view.gd","career_birth_picker.gd","role_choice.gd","career_loading_art.gd"]:
@@ -187,24 +186,56 @@ func _warm_menu_routes() -> void:
 		if transitioning or _menu_closing: return
 		var resource_path: String="res://scripts/"+path
 		if ResourceLoader.load_threaded_request(resource_path,"Script")!=OK: continue
-		_route_pending=resource_path
-		while ResourceLoader.load_threaded_get_status(resource_path)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			await get_tree().process_frame
-			if _route_pending.is_empty(): return
-		_route_pending=""
-		_menu_routes.append(ResourceLoader.load_threaded_get(resource_path) as Script)
+		var route:=await _finish_request(get_tree(),resource_path) as Script
+		if not is_inside_tree() or _menu_closing: return
+		if route!=null: _menu_routes.append(route)
 	if not transitioning and not _menu_closing:
 		_scene_requested=ResourceLoader.load_threaded_request(MainScene,"PackedScene")==OK
 
 var _scene_requested:=false
 
-# Both load and creation consume the same request exactly once. An immediate
-# click can still overlap outstanding resource work with the verified reader.
+# Own the request until collection starts, including an exit during slot IO.
 func _claim_scene_request() -> Error:
-	if _scene_requested:
-		_scene_requested=false
-		return OK
-	return ResourceLoader.load_threaded_request(MainScene,"PackedScene")
+	if _scene_requested: return OK
+	var error:=ResourceLoader.load_threaded_request(MainScene,"PackedScene")
+	_scene_requested=error==OK
+	return error
+
+# Only query the loader from the shared pool. A blocking get while the
+# scene is compiling can require the main loop itself to make progress.
+class LoadProbe:
+	var status:=ResourceLoader.THREAD_LOAD_IN_PROGRESS
+
+	func check(path: String) -> void:
+		status=ResourceLoader.load_threaded_get_status(path)
+
+# Static so a menu can disappear mid-request without blocking _exit_tree.
+# SceneTree keeps ticking until the engine can safely release the resource.
+static func _wait_for_request(tree: SceneTree, path: String) -> int:
+	var probe:=LoadProbe.new()
+	var check:=probe.check.bind(path)
+	while true:
+		var task:=-1
+		if not OS.has_feature("web"):
+			task=WorkerThreadPool.add_task(check,false,"Check menu resource")
+		if task>=0:
+			while not WorkerThreadPool.is_task_completed(task):
+				await tree.process_frame
+			WorkerThreadPool.wait_for_task_completion(task)
+		else:
+			probe.check(path)
+		if probe.status!=ResourceLoader.THREAD_LOAD_IN_PROGRESS: break
+		await tree.process_frame
+	return probe.status
+
+static func _finish_request(tree: SceneTree, path: String) -> Resource:
+	var status:=await _wait_for_request(tree,path)
+	if status==ResourceLoader.THREAD_LOAD_INVALID_RESOURCE: return null
+	return ResourceLoader.load_threaded_get(path)
+
+func _collect_scene() -> PackedScene:
+	_scene_requested=false
+	return await _finish_request(get_tree(),MainScene) as PackedScene
 
 func _menu_boot_watchdog() -> void:
 	await get_tree().create_timer(15.0).timeout
@@ -215,15 +246,17 @@ func _menu_boot_watchdog() -> void:
 		_menu_boot_error(menu_boot_stage)
 
 func _apply_boot_display() -> void:
-	if transitioning or not menu_boot_complete:
+	if _menu_closing or transitioning or not menu_boot_complete:
 		return
 	# UI scale is already active from _ready; only display settings remain here.
 	Settings.apply(settings_values)
 	# Window mode/resolution changes can trigger a later layout pass after the
 	# home view was built. Re-anchor the fresh menu after the viewport settles.
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if is_instance_valid(menu_shell) and current_view == "HOME":
+	var tree:=get_tree()
+	await tree.process_frame
+	if _menu_closing: return
+	await tree.process_frame
+	if not _menu_closing and is_instance_valid(menu_shell) and current_view == "HOME":
 		menu_shell.scroll_horizontal = 0
 		menu_shell.scroll_vertical = 0
 
@@ -512,12 +545,9 @@ func _exit_tree() -> void:
 		_preflight.cancel()
 		_compile_thread.wait_to_finish()
 		_compile_thread=null
-	if not _route_pending.is_empty():
-		ResourceLoader.load_threaded_get(_route_pending)
-		_route_pending=""
 	if _scene_requested:
 		_scene_requested=false
-		ResourceLoader.load_threaded_get(MainScene)
+		_finish_request(get_tree(),MainScene)
 	if directory_migration_worker!=null and directory_migration_worker.is_started():
 		directory_migration_worker.wait_to_finish()
 		directory_migration_worker=null
@@ -639,14 +669,8 @@ func _open_slot(slot: int) -> void:
 	if requested and is_inside_tree():
 		if opened and not _menu_closing:
 			_loading_phase("compile","Подготовка игровых модулей…","Проверка ресурсов сцены карьеры.")
-		var state := ResourceLoader.load_threaded_get_status(MainScene)
-		while state==ResourceLoader.THREAD_LOAD_IN_PROGRESS and not _menu_closing:
-			await get_tree().process_frame
-			state=ResourceLoader.load_threaded_get_status(MainScene)
-		# Consume our request even on a rejected slot. Failed preparation
-		# falls back to the existing loader and its full diagnostics.
-		if state in [ResourceLoader.THREAD_LOAD_LOADED,ResourceLoader.THREAD_LOAD_FAILED]:
-			prepared=ResourceLoader.load_threaded_get(MainScene) as PackedScene
+		# Rejected slots must also consume their request.
+		prepared=await _collect_scene()
 	if _menu_closing or not is_inside_tree():
 		if opened: SaveManager.leave_slot()
 		return
@@ -675,9 +699,12 @@ func _enter_game(prepared: PackedScene = null) -> void:
 
 
 func _finish_enter_game(prepared: PackedScene = null) -> void:
-	await get_tree().process_frame
-	# Give the loading label an actual draw before blocking resource compilation.
-	await get_tree().process_frame
+	if _menu_closing: return
+	# Give the loading label an actual draw before collecting the scene.
+	var tree:=get_tree()
+	await tree.process_frame
+	if _menu_closing: return
+	await tree.process_frame
 	if _menu_closing: return
 	# Production build-only already compiles every script. Normal startup
 	# loads just the scene dependency graph, not every unrelated feature.
@@ -687,13 +714,7 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 	if packed==null:
 		var request:=_claim_scene_request()
 		if request==OK or request==ERR_BUSY:
-			var state:=ResourceLoader.load_threaded_get_status(MainScene)
-			while state==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-				if _menu_closing: return
-				await get_tree().process_frame
-				state=ResourceLoader.load_threaded_get_status(MainScene)
-			if state==ResourceLoader.THREAD_LOAD_LOADED:
-				packed=ResourceLoader.load_threaded_get(MainScene) as PackedScene
+			packed=await _collect_scene()
 		else:
 			await get_tree().process_frame
 			if _menu_closing: return
@@ -714,7 +735,6 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 		candidate.free()
 		_load_failed("Не удалось скомпилировать модуль карьеры. " + _career_compile_diagnostic() + _recent_script_error())
 		return
-	var tree := get_tree()
 	# A rejected candidate must not leave the menu at a different UI scale.
 	var previous_scale := get_window().content_scale_factor
 	candidate.hide()
@@ -885,8 +905,8 @@ func _career_compile_cooperative(keepalive: Array[Script]) -> String:
 	for file in ["game_data.gd","faceit_accounts.gd","faceit_world.gd","world_generation_task.gd"]:
 		if not paths.has(file): paths.append(file)
 	# Don't compete with a menu-initiated preload of the same script graph.
-	while _scene_requested and ResourceLoader.load_threaded_get_status(MainScene)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-		await get_tree().process_frame
+	if _scene_requested:
+		await _wait_for_request(get_tree(),MainScene)
 		if _menu_closing: return ""
 	_preflight=CreationPreflight.new()
 	if not OS.has_feature("web"):

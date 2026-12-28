@@ -68,10 +68,8 @@ func fixture(c:Dictionary)->Dictionary:
 	maps[1].scoreboard.reverse()
 	var semifinal:=maps[0].duplicate(true) as Dictionary
 	semifinal.score="16:4";semifinal.winner=0
-	var other:=maps[0].duplicate(true) as Dictionary
-	other.score="4:16";other.winner=3
 	var semi0:={"a":0,"b":1,"round":0,"day":31,"kind":"PLAYED","score":"16:4","best_of":1,"winner":0,"maps":[semifinal]}
-	var semi1:={"a":2,"b":3,"round":0,"day":31,"kind":"PLAYED","score":"4:16","best_of":1,"winner":3,"maps":[other]}
+	var semi1:={"a":2,"b":3,"round":0,"day":31,"kind":"FORFEIT","score":"","best_of":1,"winner":3,"maps":[],"reason":"Spirals — HazeDrift — травма, нет замены"}
 	for i in maps.size():maps[i].winner=0 if i==1 else 3
 	var final:={"a":0,"b":3,"round":1,"day":32,"kind":"PLAYED","score":"1:2","best_of":3,"winner":3,"maps":maps}
 	return {"name":"ESL Open Cup","start":31,"day":32,"final_offset":1,"final_bo":3,"champion":3,"finalists":[0,3],"teams":[{"key":"player","name":"Nordline","roster":ids0},{"key":"mix_0310","name":"Intensity"},{"key":"mix_0643","name":"Spirals"},{"key":"mix_0918","name":"team_crtVeteran_71","roster":ids1}],"results":[semi0,semi1,final]}
@@ -120,6 +118,15 @@ func _run()->void:
 	if not await press(game,"Filter_done"):return
 	if not await press(game,"Select_OPEN:0:31"):return
 	if not await press(game,"OpenBracket"):return
+	if not await press(game,"Game_OPEN:0:31-open-1"):return
+	var technical_note:=game.find_child("OpenCupNote",true,false) as Label
+	if not ok(technical_note!=null and technical_note.is_visible_in_tree() and technical_note.text==event.results[1].reason,"Причина технического результата"):return
+	for size in [Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1920,1080)]:
+		root.size=size
+		await frames()
+		technical_note=game.find_child("OpenCupNote",true,false) as Label
+		if not ok(technical_note!=null and technical_note.is_visible_in_tree() and technical_note.size.y>=technical_note.get_minimum_size().y,"Высота причины при "+str(size)):return
+		await snap("technical-"+str(size.x))
 	if not await press(game,"Game_OPEN:0:31-open-0"):return
 	if not await press(game,"StudioMap_OPEN:0:31-open-0_0"):return
 	var semi:=game.get_node_or_null("OpenCircuitScore") as Report

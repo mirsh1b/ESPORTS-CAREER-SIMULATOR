@@ -27,9 +27,15 @@ class WorldRestore:
 		var people: Variant = career.get("faceit_players",[])
 		return people is Array and State.FaceitWorld.roster_complete(people,career)
 
-	# These two migrations traverse the entire roster. Use the same
+	# These migrations traverse the entire roster. Use the same
 	# synchronous routines and ordering as normal load, with no scene
 	# references. The clock, input and saving wait for startup_complete.
+	static func restore_rooms(career: Dictionary, live_world: State.LiveFaceit) -> bool:
+		live_world.reconcile_restored_rooms(career)
+		State.SharedQueue.release_human(career)
+		State.DM.recover(career)
+		return true
+
 	static func refresh_queue(career: Dictionary) -> bool:
 		State.SharedQueue.refresh(career,int(career["day"]),int(State.Calendar.state(career)["minute"]),State.FaceitWorld.live_ids(career))
 		return true
@@ -93,13 +99,13 @@ func _initialize_startup() -> void:
 		push_error("Career population validation failed: %d active rows, base catalog %d; invalid or missing slots/identities." % [actual_count,State.FaceitWorld.POPULATION])
 		scene.startup_stage = "World population incomplete; original save retained"
 		return
-	scene.career = restored
 	scene.startup_stage = "Restoring live rooms"
 	scene.startup_progress = 3
 	await scene.get_tree().process_frame
-	scene.live_world.reconcile_restored_rooms(scene.career)
-	State.SharedQueue.release_human(scene.career)
-	State.DM.recover(scene.career)
+	# live_world is the idle RefCounted simulation, not a scene node.
+	# Publish the roster and restore UI choices only after the worker joins.
+	if not await _restore_step(WorldRestore.restore_rooms.bind(scene.live_world),restored): return
+	scene.career = restored
 	scene.dm_lobby.restore_dm_setup()
 	scene.startup_stage = "Restoring social and season data"
 	scene.startup_progress = 4

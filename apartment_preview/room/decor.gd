@@ -10,10 +10,12 @@ const CABLE := Color("c2bc9f")
 func populate() -> void:
 	push(Vector3(0,0,1.075),Basis(UP,PI*.5))
 	# The desk-mounted light wall occupies the old shelf and pinboard.
-	var desk:int=preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk",0)
+	var setup:=preload("res://apartment_preview/room/setup_art.gd").read(root)
+	var desk:int=setup.get("desk",0)
 	if desk in [1,2]:
 		var tint:=Color("e7e4dc") if desk==1 else Color("bebec2")
-		panel(Vector3(.015,1.31,.0012),RIGHT*2.114,-UP*2.49,"mono_wall",tint)
+		if desk==1:preload("res://apartment_preview/room/starter_setup.gd").wall(self,setup)
+		else:panel(Vector3(.015,1.31,.0012),RIGHT*2.114,-UP*2.49,"mono_wall",tint)
 		pop()
 		push(Vector3(0,0,.0012))
 		panel(Vector3(.53,1.31,0),RIGHT*1.06,-UP*2.49,"mono_wall",tint)

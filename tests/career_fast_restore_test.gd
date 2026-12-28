@@ -8,6 +8,31 @@ const Native=preload("res://scripts/career_native_archive_read.gd")
 func _initialize() -> void:
 	_run.call_deferred()
 
+func _worker_budget() -> void:
+	var queue:=Save.Codec.TableQueue.new()
+	var mib:=1024*1024
+	queue.background=true
+	var memory:={"available":64000*mib,"free":12000*mib}
+	queue.set_budget(memory,12)
+	assert(queue.limit==10 and queue.field_limit==9)
+	# A large archive may still be decoding when the roster begins.
+	# Keep one row slot free all the way down to the physical reserve.
+	memory.free=6144*mib
+	queue.set_budget(memory,12)
+	assert(queue.limit==10 and queue.field_limit==9)
+	memory.free=6144*mib-1
+	queue.set_budget(memory,12)
+	assert(queue.limit==5 and queue.field_limit==3)
+	memory.free=1200*mib
+	assert(queue.set_budget(memory,12)==1200*mib)
+	assert(queue.limit==3 and queue.field_limit==2)
+	# Reclaiming memory can widen the next batch without changing its order.
+	assert(queue.set_budget({"available":10000*mib},6)==10000*mib)
+	assert(queue.limit==4 and queue.field_limit<queue.limit)
+	queue.set_budget({},4)
+	assert(queue.limit==2)
+	print("PASS restore queue follows physical memory and processor limits")
+
 func _fragments() -> void:
 	var fixture: Array=[]
 	for i in 1024:
@@ -97,6 +122,7 @@ func _check_scene_handover(manager: Node,path: String) -> void:
 	print("PASS scene handover, old migration and replaced primary")
 
 func _run() -> void:
+	_worker_budget()
 	_fragments()
 	var c:={"player_name":"Проверка","elo":850,"day":120,"faceit_players":[],"identity_knowledge_v1":{},"team_chemistry":{}}
 	for i in 384:

@@ -430,6 +430,12 @@ static func cup_willingness(c: Dictionary,p: Dictionary,reg: Dictionary,day: int
 static func _cup_entry_conflict(c: Dictionary,id: String,reg: Dictionary) -> bool:
 	var start := int(reg.get("close",0))
 	var finish := int(reg.get("deadline_stamp",start+120))
+	# A signup before preparation starts must not overlap a booked team cup.
+	var event: Dictionary=c.get("pro_career",_EMPTY_READ).get("amateur_circuit",_EMPTY_READ).get("event",_EMPTY_READ)
+	if event.get("reserved",_EMPTY_READ).has(id):
+		var kickoff:=Activity.LifeTime.stamp(int(event.get("day",0)),Activity.LifeTime.FIXTURE_TIME)
+		var maps:=3 if int(event.get("round",0))==1 and int(event.get("final_bo",1))==3 else 1
+		if start<kickoff+100*maps and finish>kickoff: return true
 	for other in c.get("aim_hub",{}).get("daily_cups",[]):
 		if not other is Dictionary or str(other.get("id",""))==str(reg.get("id","")): continue
 		if other.get("status","") not in ["OPEN","STARTED"] or not id in other.get("roster",[]): continue

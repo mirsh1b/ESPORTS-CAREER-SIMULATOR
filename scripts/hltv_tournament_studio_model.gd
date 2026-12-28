@@ -127,6 +127,11 @@ static func open_rows(event: Dictionary, row_data: Dictionary, archived: bool) -
 		var status: String = "tbd" if start<=0 else ("unconfirmed" if archived and candidate.is_empty() else "next")
 		if not candidate.is_empty(): status="technical" if str(candidate.get("kind",""))=="FORFEIT" else "done"
 		var series:=match_row("%s-open-%d"%[row_data.id,i],"Финал" if stage==1 else "Полуфинал",int(candidate.get("day",Circuit.Format.final_day(event) if stage==1 and start>0 else start)),int(candidate.get("best_of",event.get("final_bo",1) if stage==1 else 1)),aa,bb,status,report,Dates.clock_text(Circuit.TIME),i)
+		series["note"]=Circuit.match_note(candidate)
+		if status=="technical":
+			var winner:=int(candidate.get("winner",-1))
+			series.sa="В" if winner>=0 and winner==left else "—"
+			series.sb="В" if winner>=0 and winner==right else "—"
 		if stage==0 and score.size()==2 and status=="done":
 			series.sa=score[0]
 			series.sb=score[1]

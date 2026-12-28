@@ -91,6 +91,7 @@ func _initialize() -> void:
 	var room_live := Live.new()
 	room_live.reconcile_restored_rooms(room_career)
 	assert(room_live.state(room_career)["active"].size()==1)
+	_check_threaded_rooms(room_career.duplicate(true))
 	room_career["faceit_players"].pop_back()
 	room_live.reconcile_restored_rooms(room_career)
 	assert(room_live.state(room_career)["active"].is_empty())
@@ -100,6 +101,25 @@ func _initialize() -> void:
 	_check_mail_recovery()
 	print("PASS: malformed nested saves, duplicate live reservations, aim bracket repair, legacy stats and incomplete replay protection.")
 	quit(0)
+
+func _check_threaded_rooms(expected: Dictionary) -> void:
+	var startup: Script=load("res://scripts/main/startup.gd")
+	var active: Array=expected["live_faceit"]["active"]
+	active.append(active[0].duplicate(true))
+	expected["shared_faceit_queue"]={"human":{"ids":["npc_0001"]},"last_player_declines":2}
+	var actual:=expected.duplicate(true)
+	Live.new().reconcile_restored_rooms(expected)
+	preload("res://scripts/shared_faceit_queue.gd").release_human(expected)
+	preload("res://scripts/cybershoke.gd").recover(expected)
+	var worker:=Thread.new()
+	var step: Callable=startup.WorldRestore.restore_rooms.bind(Live.new())
+	assert(worker.start(step.bind(actual))==OK)
+	assert(worker.wait_to_finish()==true)
+	assert(actual==expected)
+	assert(actual["live_faceit"]["active"].size()==1)
+	assert(actual["live_faceit"]["recovery_rooms"].size()==1)
+	assert(actual["shared_faceit_queue"]["human"].is_empty())
+	print("PASS: threaded room recovery matches serial restoration")
 
 func _check_mail_recovery() -> void:
 	var c := Data.fresh_career()

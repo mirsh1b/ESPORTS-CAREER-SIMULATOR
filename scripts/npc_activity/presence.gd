@@ -82,21 +82,32 @@ static func reserve_activity(p: Dictionary,day: int,minute: int,duration: int,ki
 
 # Fixture selection checks physical occupancy, not queue interest or the fixture's own reservation.
 static func fixture_unavailable(c: Dictionary,p: Dictionary,day: int,minute: int,live: Array,include_pending: bool=false) -> bool:
-	if p.is_empty(): return true
+	return not fixture_block(c,p,day,minute,live,include_pending).is_empty()
+
+static func fixture_block(c: Dictionary,p: Dictionary,day: int,minute: int,live: Array,include_pending: bool=false) -> String:
+	if p.is_empty(): return "нет профиля"
 	var id:=Accounts.owner_id(str(p.get("id","")))
 	var owner:=Accounts.owner(c,id)
-	if owner.is_empty(): return true
-	if id in live or id in c.get("shared_faceit_queue",{}).get("human",{}).get("ids",[]) or Injuries.blocked(owner,day) or owner.has("retired_day") or bool(owner.get("retired",false)): return true
+	if owner.is_empty(): return "нет профиля"
+	if id in live: return "матч FACEIT"
+	if id in c.get("shared_faceit_queue",{}).get("human",{}).get("ids",[]): return "очередь FACEIT"
+	if Injuries.blocked(owner,day): return "травма"
+	if owner.has("retired_day") or bool(owner.get("retired",false)): return "завершил карьеру"
 	if bool(c.get("clock_faceit_v2",false)) and day==int(c.get("day",day)):
-		if not work_status(owner,day,minute).is_empty() or LifePhase.event_busy(owner,day,minute,true): return true
+		if not work_status(owner,day,minute).is_empty(): return "работа или учёба"
+		if LifePhase.event_busy(owner,day,minute,true): return "срочные дела"
 		var personal: Dictionary=owner.get("npc_activity",{})
 		var at:=LifeTime.stamp(day,minute)
-		if int(personal.get("sleep_plan_day",LifeTime.NONE))==day and at>=int(personal.get("sleep_plan_start",at+1)) and at<int(personal.get("sleep_plan_end",at)): return true
+		if int(personal.get("sleep_plan_day",LifeTime.NONE))==day and at>=int(personal.get("sleep_plan_start",at+1)) and at<int(personal.get("sleep_plan_end",at)): return "сон"
 	var pending: Dictionary=c.get("tournaments",{}).get("pending_people",{}).get(id,{})
-	if not pending.is_empty() and LifeTime.stamp(day,minute)<=int(pending.get("end",LifeTime.NONE)): return true
-	if not LifeTime.status(owner,day,minute).is_empty() or dm_busy(c,id,day,minute) or aim_busy(owner,day,minute): return true
-	if include_pending and not commitment(c,owner,day,minute).is_empty(): return true
-	return false
+	if not pending.is_empty() and LifeTime.stamp(day,minute)<=int(pending.get("end",LifeTime.NONE)): return "другой турнир"
+	var actual:=LifeTime.status(owner,day,minute)
+	if not actual.is_empty():
+		return {"IN MATCH":"матч FACEIT","SLEEPING":"сон","TRAINING":"тренировка","DEATHMATCH":"DM","AIM DUEL":"дуэль AIM","TEAM MATCH DAY":"командный матч"}.get(actual,"другая активность")
+	if dm_busy(c,id,day,minute): return "DM"
+	if aim_busy(owner,day,minute): return "дуэль AIM"
+	if include_pending and not commitment(c,owner,day,minute).is_empty(): return "другое обязательство"
+	return ""
 
 static func reserve_roster(c: Dictionary,board: Array,day: int,minute: int,duration: int,kind: String,include_human: bool=true) -> void:
 	var seen: Dictionary={}

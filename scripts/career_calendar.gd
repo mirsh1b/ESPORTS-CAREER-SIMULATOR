@@ -705,6 +705,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		if next_minute==AmateurCircuit.Format.CLOSE:
 			AmateurCircuit.auto_schedule(c)
 		var attend_mix:=true
+		var absence:=""
 		if not npc_only and mix_prompt.is_valid() and next_minute in [MIX_WARNING,CUP_TIME]:
 			var info:=Ballot.match_info(c)
 			if not info.is_empty():
@@ -718,7 +719,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				if next_minute==MIX_WARNING:
 					Ballot.post(c,"Через час играем! "+str(info.title)+" · "+str(info.details),c.pro_career.amateur_circuit.event if bool(info.cup) else {})
 				var choice: bool=await mix_prompt.call(info,next_minute==MIX_WARNING,reason_text)
-				if next_minute==CUP_TIME: attend_mix=choice and reason_text.is_empty()
+				if next_minute==CUP_TIME:
+					attend_mix=choice and reason_text.is_empty()
+					if not attend_mix: absence=reason_text if not reason_text.is_empty() else "участие не подтверждено"
 		var club_due:=next_minute==club_minute
 		var mix_due:=next_minute==CUP_TIME
 		if club_due or mix_due:
@@ -740,8 +743,18 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			if mix_due and clock_driven:
 				if tree!=null: await World.Life.advance_mix_fixtures(c,int(c["day"]),excluded if occupied else [],tree)
 				else: World.Life.advance_mix_fixtures(c,int(c["day"]),excluded if occupied else [])
-			var amateur_played := AmateurCircuit.advance(c,attend_mix and allowed and forced_until<=LifeTime.stamp(int(c["day"]),CUP_TIME)) if mix_due else 0
-			var amateur_us := Time.get_ticks_usec()-amateur_started
+			var event:=AmateurCircuit.current(c)
+			var human:=AmateurCircuit.Format.human_index(event)
+			var round_before:=int(event.get("round",0))
+			var available:=attend_mix and allowed and forced_until<=LifeTime.stamp(int(c["day"]),CUP_TIME)
+			if amateur_reserve>0 and not available and absence.is_empty():
+				if npc_only: absence="неявка на матч"
+				elif occupied or forced_until>LifeTime.stamp(int(c["day"]),CUP_TIME): absence="другая активность"
+				elif Injuries.blocked(c,int(c.day)): absence="травма"
+				elif int(s.energy)<MATCH_ENERGY*initial_reserve: absence="не хватает энергии"
+				else: absence="слишком высокая усталость"
+			var amateur_played:=AmateurCircuit.advance(c,available,absence) if mix_due else 0
+			var amateur_us:=Time.get_ticks_usec()-amateur_started
 			if not profile.is_empty():
 				profile["club_evening_us"]=int(profile.get("club_evening_us",0))+club_us
 				profile["amateur_evening_us"]=int(profile.get("amateur_evening_us",0))+amateur_us
@@ -757,7 +770,13 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				forced_until=maxi(forced_until,LifeTime.latest_end(c))
 				record(c,"AMATEUR CUP" if amateur_played>0 else ("OFFICIAL" if regular else "CLUB TOURNAMENT"),start,"%d maps"%played,forced_until)
 			elif reserve > 0 and (not allowed or amateur_reserve>0):
-				record(c, "MISSED AMATEUR CUP" if amateur_reserve>0 else "MISSED CLUB MATCH", start, "Forfeit" if amateur_reserve>0 else "Substitute played")
+				if amateur_reserve>0:
+					for row in event.get("results",[]):
+						if int(row.round)==round_before and human in [int(row.a),int(row.b)]:
+							var won:=int(row.winner)==human
+							record(c,"AMATEUR CUP" if won else "MISSED AMATEUR CUP",start,AmateurCircuit.result_notice(row,human).strip_edges())
+							break
+				else: record(c,"MISSED CLUB MATCH",start,"Сыграл запасной")
 		if trace_max: phase_us=Time.get_ticks_usec()
 		var team_due: bool=dispatch==null or dispatch.team_slot_between(c,int(c["day"]),int(s["minute"]),int(s["minute"]))
 		if team_due and TeamLife.has_boundary(c,int(c["day"]),int(s["minute"])):

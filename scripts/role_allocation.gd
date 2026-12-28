@@ -3,6 +3,7 @@ extends RefCounted
 # Controller-neutral allocation. The caller supplies initialized profiles and
 # actual requests. Stable identity resolves verified role history and legacy, never raw combat power.
 const ROLES = ["ENTRY", "AWP", "SUPPORT", "RIFLER", "IGL"]
+const MASTERY_GAP := 5.0
 const FIT = {"ENTRY":["aim","reaction","movement"],"AWP":["aim","reaction","positioning"],"RIFLER":["aim","spray","crosshair"],"SUPPORT":["utility","communication","positioning"],"IGL":["game_sense","communication","positioning"]}
 
 const Nicknames = preload("res://scripts/npc_nicknames.gd")
@@ -262,6 +263,7 @@ static func _pick_live_roles(scores: Array[Dictionary], permutations: Array, see
 static func assign_roles(team: Array, wanted: Dictionary, permutations: Array, seed_value: int, ranked: bool = true, live_canonical: bool=false) -> Dictionary:
 	var claimants := claims(wanted)
 	var highest := {}
+	var best_mastery := {}
 	# Keep only the requested score. Other claimed roles are impossible, so
 	# evaluating them would do work for a result that is immediately discarded.
 	var requested_scores: Dictionary = {}
@@ -271,6 +273,8 @@ static func assign_roles(team: Array, wanted: Dictionary, permutations: Array, s
 		var score := role_score(p,role,ranked)
 		requested_scores[id]=score
 		highest[role]=maxf(float(highest.get(role,-INF)),score)
+		if ranked and claimants[role].size()>1:
+			best_mastery[role]=maxf(float(best_mastery.get(role,-INF)),role_score(p,role,false))
 	var scores: Array[Dictionary] = []
 	for p in team:
 		var id := str(p["id"])
@@ -285,6 +289,11 @@ static func assign_roles(team: Array, wanted: Dictionary, permutations: Array, s
 			if role==wanted_role:
 				if ranked:
 					var mastery := role_score(p,role,false)
+					# A strong fallback must not cost a clear specialist their request.
+					# Keep every vacant role available to the remaining claimants.
+					if best_mastery.has(role) and float(best_mastery[role])>=mastery+MASTERY_GAP:
+						by_role[role]=-INF
+						continue
 					var others := 0.0
 					for alt in ROLES:
 						if alt!=role: others+=role_score(p,alt,false)/4.0

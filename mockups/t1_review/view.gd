@@ -1,6 +1,8 @@
 extends Node3D
 const Store:=preload("res://scripts/pc_store.gd")
 func _ready():
+	# Match the initial ApartmentWorld render budget used by career_room.gd.
+	get_viewport().msaa_3d=Viewport.MSAA_2X
 	var apt=preload("res://apartment_preview/main.tscn").instantiate()
 	var gear={}
 	for key in Store.PACKAGE_ITEMS:gear[key]=1
@@ -11,6 +13,9 @@ func _ready():
 		apt.get_node("Player").free()
 		apt.get_node("Work").free()
 	add_child(apt)
+	if "--day" in OS.get_cmdline_user_args():
+		var street=apt.get_node_or_null("Lighting/Street")
+		if street:street.set_clock_minute(720)
 	var room=apt.get_node("Room/HighWorkstation")
 	room.set_pc_power(true)
 	room.advance_pc(3.)

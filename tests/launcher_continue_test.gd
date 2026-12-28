@@ -42,4 +42,19 @@ func _run() -> void:
 	assert(returned.get("menu_boot_complete") and not returned.get("transitioning"))
 	assert(saves.get("active_slot")==0)
 	print("PASS: returning to the main menu consumed the one-shot continue request")
+	# Release a menu with a live request. The next menu must be able to
+	# collect the same scene without waiting in the old menu's _exit_tree().
+	assert(returned._claim_scene_request()==OK)
+	returned._collect_scene()
+	assert(change_scene_to_packed(packed)==OK)
+	await scene_changed
+	var replacement:=current_scene
+	deadline=Time.get_ticks_msec()+30000
+	while not replacement.get("menu_boot_complete") and Time.get_ticks_msec()<deadline: await process_frame
+	assert(replacement.get("menu_boot_complete"))
+	assert(replacement._claim_scene_request()==OK)
+	var resource: PackedScene=await replacement._collect_scene()
+	assert(is_instance_valid(resource) and resource.can_instantiate())
+	assert(not replacement.get("_scene_requested") and saves.get("active_slot")==0)
+	print("PASS: interrupted scene collection and reuse")
 	quit()

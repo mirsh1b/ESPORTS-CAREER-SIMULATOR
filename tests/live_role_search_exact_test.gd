@@ -14,7 +14,40 @@ func _check(ok: bool, label: String) -> void:
 		failures+=1
 		if failures<8: printerr("LIVE ROLE SEARCH FAIL ",label)
 
+func _check_contested_role() -> void:
+	var team: Array=[]
+	for i in range(5):
+		var wanted: String=["AWP","AWP","ENTRY","SUPPORT","IGL"][i]
+		team.append({"id":"you" if i==0 else "qa_%d"%i,"name":"QA %d"%i,"preferred_role":wanted,
+			"skill":69.0,"role_skills":{"AWP":60.0,"RIFLER":55.0,"ENTRY":55.0,"IGL":55.0,"SUPPORT":55.0}})
+	team[0].role_skills.merge({"AWP":90.078,"RIFLER":77.696},true)
+	team[1].role_skills.merge({"AWP":84.848,"RIFLER":55.137},true)
+	team[1].career_life={"club_tier":"T3","club":"VRS045"}
+	team[1].development={"attributes":{"aim":78.183,"reaction":79.0,"positioning":76.749}}
+	var context:={"seed":16,"actor_id":"you"}
+	var plan:=Roles.assign(team,"AWP",false,"","NUKE",context)
+	_check(plan.roles.you=="AWP" and plan.roles.qa_1=="RIFLER","clear lead survives strong fallback")
+	_check(" ".join(plan.chat).contains("Уступишь мне AWP?"),"teammate explains the swap")
+	var swap:=Roles.assign(team,"RIFLER",false,"","NUKE",context)
+	_check(swap.roles.you=="RIFLER" and swap.roles.qa_1=="AWP" and swap.disputes.is_empty(),"voluntary swap")
+	for lead in [4.99,5.0]:
+		team[0].role_skills.AWP=80.0+lead
+		team[1].role_skills.AWP=80.0
+		for live in [false,true]:
+			var result:=Alloc.assign_roles(team,Alloc.requests(team),Roles._cached_permutations,16,true,live)
+			_check((result.you=="AWP")==(lead>=5.0),"mastery threshold %s live=%s"%[lead,live])
+	team[0].id="qa_other"
+	team[1].id="you"
+	var reversed:=Roles.assign(team,"AWP",true,"","NUKE",context)
+	_check(reversed.roles.qa_other=="AWP","same protection for NPC")
+	team[2].preferred_role="AWP"
+	team[2].role_skills.AWP=90.0
+	var multi:=Roles.assign(team,"AWP",false,"","NUKE",context)
+	_check(multi.roles.qa_2=="AWP" and not " ".join(multi.chat).contains("Уступишь"),"three claimants")
+	print("ROLE PROGRESS: contested roles and voluntary exchange checked")
+
 func _run() -> void:
+	_check_contested_role()
 	var canonical: Array=[]
 	Roles._permutations(Roles.ROLES,[],canonical)
 	_check(canonical.size()==120,"canonical five-role sequence")

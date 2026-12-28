@@ -1,4 +1,5 @@
 extends RefCounted
+const DailyPages=preload("res://scripts/daily_stat_pages.gd")
 # Save Engine 2: write framed NRZ2 / compact NRZ3 checkpoints without constructing a
 # single world-sized JSON String. NRZ3 has distinct magic so an older reader
 # cannot mistake a packed table for a playable career. Frame indexes are disposable
@@ -239,7 +240,7 @@ static func captured(career: Dictionary) -> bool:
 # Only the root and the non-cold branches of the match archive can contain
 # capture markers. Unknown key shapes keep the original serializer.
 static func fallback_json(career: Dictionary) -> String:
-	career=Cold.portable_for_fallback(career)
+	career=DailyPages.portable(Cold.portable_for_fallback(career))
 	career=Rows.Encounters.portable(Rows.NpcPages.portable(career,true))
 	if not captured(career): return JSON.stringify(career,"",true,true)
 	if compact_capture(career): return "" # never downgrade captured tuples to plain JSON
@@ -548,10 +549,10 @@ const DAILY_CACHE_BYTES:=32*1024*1024
 func _daily_book(id: String,book: Dictionary) -> String:
 	var days: Variant=book.get("days")
 	if not days is Dictionary or not days.is_read_only() or _daily_bytes>=DAILY_CACHE_BYTES or not is_same(days,_certified_days.get(_daily_mode,{}).get(id)):
-		return JSON.stringify(book,"",true,true)
+		return JSON.stringify(DailyPages.portable_book(book),"",true,true)
 	var keys:=book.keys()
 	for k in keys:
-		if not k is String: return JSON.stringify(book,"",true,true)
+		if not k is String: return JSON.stringify(DailyPages.portable_book(book),"",true,true)
 	keys.sort()
 	var token:=_daily_mode+"/"+id
 	var old: Array=_old_daily.get(token,[])
@@ -561,7 +562,7 @@ func _daily_book(id: String,book: Dictionary) -> String:
 		bytes=old[1]
 		text=bytes.get_string_from_utf8()
 	else:
-		text=JSON.stringify(days,"",true,true)
+		text=JSON.stringify(DailyPages.portable_days(days),"",true,true)
 		bytes=text.to_utf8_buffer()
 	_daily_bytes+=bytes.size()
 	if _daily_bytes<=DAILY_CACHE_BYTES: _daily[token]=[days,bytes]
@@ -661,6 +662,8 @@ func _emit_value(value: Variant, depth: int, route: int=0, frozen: bool=false) -
 		var keys: Array = value.keys()
 		for key in keys:
 			if not key is String:
+				if route==4: value=DailyPages.portable_ledger(value)
+				elif depth==2 and not _daily_mode.is_empty(): value=DailyPages.portable_mode(value)
 				_append(JSON.stringify(value,"",true,true))
 				return
 		keys.sort()

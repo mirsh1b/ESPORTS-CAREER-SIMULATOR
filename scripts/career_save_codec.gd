@@ -1,4 +1,5 @@
 extends RefCounted
+const DailyPages=preload("res://scripts/daily_stat_pages.gd")
 const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 # Versioned lossless JSON container. Small and legacy saves remain plain JSON.
 const MAGIC := "NRZ1"
@@ -141,11 +142,14 @@ static func _parse_owned(bytes: PackedByteArray) -> Dictionary:
 	var fast:=NativeArchiveRead.try_json(bytes)
 	return _parse_fragment(bytes) if fast.is_empty() else fast
 
-static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool,chemistry: ChemistryRestore) -> Dictionary:
+static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool,chemistry: ChemistryRestore,live: bool) -> Dictionary:
 	var parsed:=_parse_archive_or_fragment(key,bytes,native_archive,resident,true)
 	if Blocks.marked(bytes) and not Blocks.restore(parsed,true): return {}
 	if chemistry!=null and key==ChemistryRestore.Chemistry.FIELD and parsed.get(key) is Dictionary:
 		chemistry.build(parsed[key])
+	# Release old daily dictionaries on their owning field worker while the
+	# rest of the roster is still arriving. The serial reader packs at handover.
+	if live and key in DailyPages.MODES: DailyPages.compact_mode(parsed.get(key))
 	return parsed
 
 # Only the private slot loader owns the decoded histories. Each worker
@@ -192,6 +196,7 @@ class TableQueue:
 	var link:=false
 	var lazy:=false
 	var background:=false
+	var live:=false
 	var field_limit:=2
 	var chemistry: ChemistryRestore
 	var fields: Array[FieldJob]=[]
@@ -385,6 +390,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		queue=TableQueue.new()
 		queue.link=rehydrate==Derived.relink_knowledge
 		queue.lazy=queue.link and on_players.get_object().compact
+		queue.live=queue.lazy and on_players.get_object().live
 		queue.background=defer_fields and (queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
 		queue.set_budget(OS.get_memory_info(),OS.get_processor_count())
 		if queue.background and queue.lazy and queue.field_limit>2:
@@ -528,7 +534,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					while queue.fields.size()>=queue.field_limit or queue.field_bytes+part.size()>TableQueue.FIELD_BYTES:
 						if not queue.join_field(result): return {}
 				if defer:
-					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry if not seen.has(current_key) else null))
+					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry if not seen.has(current_key) else null,queue.live))
 					# _take_fragment reserves this position. join_field replaces
 					# the placeholder only after checking the exact single key.
 				var section: Dictionary={current_key:null} if defer else (_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident,queue!=null))

@@ -462,6 +462,7 @@ func _seal_days(days: Dictionary,previous: Dictionary) -> bool:
 	for date in days:
 		if not date is String and not date is int: return false
 		var row: Variant=days[date]
+		if row is StreamCheckpoint.DailyPages.Day: continue
 		if not row is Dictionary: return false
 		if is_same(row,previous.get(date)): continue
 		if not _prehistory_shape(row,0,plan) or plan.exceeded: return false
@@ -580,6 +581,8 @@ static func _copy_observers(observers: Dictionary) -> Dictionary:
 
 func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) -> Dictionary:
 	var source:=career.duplicate()
+	for key in HistorySnapshot.WorldLinks.GRAPH_FIELDS:
+		if career.get(key) is Dictionary: source[key]={}
 	var archive: Variant=career.get(MatchIdentities.ARCHIVE)
 	var matches: Variant=archive.get(MatchIdentities.FIELD) if archive is Dictionary else null
 	if matches is Dictionary and not matches.is_empty():
@@ -614,6 +617,8 @@ func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) 
 		source[mode]["profile_days"]={}
 	_sealed_days=certified
 	var snapshot:=_career_snapshot(source,roster)
+	for key in HistorySnapshot.WorldLinks.GRAPH_FIELDS:
+		if career.get(key) is Dictionary: snapshot[key]=HistorySnapshot.WorldLinks.copy_graph(career[key])
 	if matches is Dictionary and not matches.is_empty():
 		snapshot[MatchIdentities.ARCHIVE][MatchIdentities.FIELD]=_match_identities.capture(matches)
 	else:
@@ -773,6 +778,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 # Group many small dictionary rows into a single task. Binary output, row
 # order and the enclosing JSON punctuation remain under the owner's control.
 class ExitSlice:
+	var daily_books:=false
 	var values: Array=[]
 	var names: PackedStringArray=[]
 	var text: String
@@ -781,14 +787,16 @@ class ExitSlice:
 		var parts:=PackedStringArray()
 		for i in values.size():
 			var prefix: String="" if names.is_empty() else JSON.stringify(names[i])+":"
-			parts.append(prefix+JSON.stringify(values[i],"",true,true))
+			var value: Variant=StreamCheckpoint.DailyPages.portable_book(values[i]) if daily_books else values[i]
+			parts.append(prefix+JSON.stringify(value,"",true,true))
 		text=",".join(parts)
 
-func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int=24) -> int:
+func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int=24,daily_books: bool=false) -> int:
 	var slices: Array[ExitSlice]=[]
 	var cursor:=first
 	for lane in range(helpers+1):
 		var job:=ExitSlice.new()
+		job.daily_books=daily_books
 		for i in range(cursor,mini(rows.size(),cursor+batch_size)):
 			if keys.is_empty():
 				job.values.append(rows[i])
@@ -809,12 +817,15 @@ func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 		first+=job.values.size()
 	return cursor
 
-func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: int,guard: Dictionary) -> bool:
+func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: int,guard: Dictionary,daily_books: bool=false) -> bool:
+	var mode: bool=depth==2 and guard["field"] in StreamCheckpoint.DailyPages.MODES
 	var array:=rows is Array
 	var keys: Array=[]
 	if not array:
 		keys=rows.keys()
 		if not keys.all(func(k: Variant) -> bool: return k is String):
+			if daily_books: rows=StreamCheckpoint.DailyPages.portable_ledger(rows)
+			elif mode: rows=StreamCheckpoint.DailyPages.portable_mode(rows)
 			out.append(JSON.stringify(rows,"",true,true))
 			return true
 		keys.sort()
@@ -833,14 +844,18 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 	var i:=0
 	while i<count:
 		if helpers>0:
-			i=_capture_exit_batch(out,rows,keys,i,helpers,2 if adjacency else 24)
+			i=_capture_exit_batch(out,rows,keys,i,helpers,2 if adjacency else 24,daily_books)
 		else:
 			if i>0: out.append(",")
 			if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")
 			var item: Variant=rows[i] if array else rows[keys[i]]
 			# Traverse large children one level further instead of creating one
 			# serialized string for a whole nested archive / training history.
-			if depth>1 and (item is Array or item is Dictionary) and item.size()>=StreamCheckpoint.LARGE_ROWS:
+			if mode and not array and keys[i]=="profile_days" and item is Dictionary:
+				if not await _capture_exit_rows(out,item,depth-1,guard,true): return false
+			elif daily_books:
+				out.append(JSON.stringify(StreamCheckpoint.DailyPages.portable_book(item),"",true,true))
+			elif depth>1 and (item is Array or item is Dictionary) and item.size()>=StreamCheckpoint.LARGE_ROWS:
 				if not await _capture_exit_rows(out,item,depth-1,guard): return false
 			else:
 				out.append(JSON.stringify(item,"",true,true))

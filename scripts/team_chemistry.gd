@@ -136,7 +136,7 @@ static func _store(graph: Dictionary,a: String,b: String,v: Array,_day: int) -> 
 	if not graph.get(a) is Dictionary: graph[a]={}
 	if not graph.get(b) is Dictionary: graph[b]={}
 	graph[a][b]=v
-	graph[b][a]=v.duplicate()
+	graph[b][a]=v if v.is_read_only() else v.duplicate()
 
 # Expected counts per alive-teammate death opportunity, calibrated against
 # real neutral 5v5 maps. Shrink short/low-contact maps toward neutral. Winning
@@ -208,6 +208,7 @@ static func record(c: Dictionary,result: Dictionary,day: int = -1) -> void:
 		v[4]=mini(MAX_COUNT,int(v[4])+opportunities)
 		v[5]=maxi(int(v[5]),at)
 		v[6]=snappedf(lerpf(prior,observed_quality,0.16),0.1)
+		v.make_read_only()
 		_store(graph,a,b,v,at)
 	# Apply resolved conflicts to the same persistent pair graph used by matchmaking.
 	for event in result.get("incidents",[]):
@@ -221,6 +222,7 @@ static func record(c: Dictionary,result: Dictionary,day: int = -1) -> void:
 		if v.is_empty(): continue
 		var effects: Dictionary = event.get("effects",{})
 		v[6]=snappedf(clampf(float(v[6])+float(effects.get("trust",0))*0.6-float(effects.get("tension",0))*0.35,0.0,100.0),0.1)
+		v.make_read_only()
 		_store(graph,a,b,v,at)
 	result["chemistry_recorded"]=true
 

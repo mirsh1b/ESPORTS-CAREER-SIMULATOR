@@ -1,4 +1,5 @@
 extends RefCounted
+const DailyPages=preload("res://scripts/daily_stat_pages.gd")
 const Encounters=preload("res://scripts/career_encounter_pages.gd")
 
 # Preserve full-precision JSON of the portable world byte for byte. Split only
@@ -31,7 +32,7 @@ static func _ordered_keys(value: Dictionary) -> Array:
 		ordered.append(key)
 	return ordered
 
-static func _write(context: HashingContext,value: Variant,depth: int,observers: bool=false) -> bool:
+static func _write(context: HashingContext,value: Variant,depth: int,observers: bool=false,daily: bool=false) -> bool:
 	if depth>0 and value is Array:
 		if context.update("[".to_utf8_buffer())!=OK: return false
 		for i in value.size():
@@ -52,6 +53,7 @@ static func _write(context: HashingContext,value: Variant,depth: int,observers: 
 			# observer at a time, outside the measured simulation interval.
 			var child: Variant=value[key]
 			if observers and child is Dictionary: child=Encounters.portable_local(child)
-			if not _write(context,child,depth-1,depth==3 and key==Encounters.FIELD): return false
+			if daily: child=DailyPages.portable_book(child)
+			if not _write(context,child,depth-1,depth==3 and key==Encounters.FIELD,depth==2 and key=="profile_days"): return false
 		return context.update("}".to_utf8_buffer())==OK
 	return context.update(JSON.stringify(value,"",true,true).to_utf8_buffer())==OK

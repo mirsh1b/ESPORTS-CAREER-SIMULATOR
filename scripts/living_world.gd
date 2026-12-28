@@ -1,4 +1,5 @@
 extends "res://scripts/living_world/common.gd"
+const DailyPages=preload("res://scripts/daily_stat_pages.gd")
 
 const Social = preload("res://scripts/living_world/social.gd")
 const Training = preload("res://scripts/living_world/training.gd")
@@ -209,8 +210,10 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 			slice_started = Time.get_ticks_usec()
 		# Stagger archival work across days. No RNG or simulation inputs.
 		var archive_slot:=day+hash(p.get("id",""))
-		if archive_slot%Attributes.NpcPages.GROWTH_INTERVAL==0:
-			Attributes.NpcPages.roll_profile(p,archive_slot%Attributes.NpcPages.FORM_INTERVAL==0)
+		if archive_slot%Attributes.NpcPages.LIVE_INTERVAL==0:
+			Attributes.NpcPages.roll_profile(p,true,true)
+		if archive_slot%DailyPages.INTERVAL==0:
+			DailyPages.compact_person(c,str(p.get("id","")),day)
 		# LifePhase.update (clocked) or npc_sleep (background) initializes
 		# condition before it is consumed below; avoid a redundant full history
 		# validation here; reuse the condition dictionary returned by the

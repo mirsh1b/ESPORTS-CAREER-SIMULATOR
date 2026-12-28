@@ -75,7 +75,7 @@ static func detail(s: Dictionary,id: String,today: int) -> Dictionary:
 			view["incomplete"]=true
 			continue
 		if key is int and raw.has(str(stamp)): continue
-		var day: Variant=raw[key]
+		var day: Variant=Career.DailyPages.read(raw[key])
 		if not day is Dictionary:
 			view["incomplete"]=true
 			continue

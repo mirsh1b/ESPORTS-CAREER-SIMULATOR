@@ -1,4 +1,5 @@
 extends RefCounted
+const WorldLinks=preload("res://scripts/save_manager/world_links.gd")
 const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 
 # Development replaces a whole daily sample, including for late settlements.
@@ -125,6 +126,7 @@ class Restore:
 	var pending: Array[int]=[]
 	var received:=false
 	var compact:=false
+	var live:=false
 	var chemistry: ChemistryRestore
 
 	func submit(players: Array) -> void:
@@ -135,7 +137,7 @@ class Restore:
 			if compact:
 				# Older files contain complete rows. Move their eligible prefix
 				# into the same representation as a newly loaded page.
-				NpcPages.roll_profile(person)
+				NpcPages.roll_profile(person,true,live)
 				var history: Variant=person.get("history")
 				if history is Array:
 					for row in history:
@@ -179,7 +181,7 @@ static func _copy_rows(rows: Array,kind: RowKind=RowKind.DIARY) -> Array:
 		if row is Dictionary or row is Array: copy[i]=row.duplicate(true)
 	return copy
 
-static func profile(person: Dictionary) -> Dictionary:
+static func profile(person: Dictionary,periodic: bool=false) -> Dictionary:
 	var source:=person
 	var histories: Dictionary={}
 	for key in DIARIES:
@@ -213,7 +215,15 @@ static func profile(person: Dictionary) -> Dictionary:
 	if has_ranked:
 		if is_same(source,person): source=person.duplicate()
 		source["history"]=[]
+	var life: Variant=person.get("career_life") if periodic else null
+	var links: Variant=life.get(WorldLinks.BONDS) if life is Dictionary else null
+	if links is Dictionary and not links.is_empty():
+		if is_same(source,person): source=person.duplicate()
+		source["career_life"]=life.duplicate()
+		source["career_life"][WorldLinks.BONDS]={}
 	var owned:=source.duplicate(true)
+	if links is Dictionary and not links.is_empty():
+		owned["career_life"][WorldLinks.BONDS]=WorldLinks.copy_bonds(links)
 	for key in histories:
 		owned[key][DIARIES[key]]=_copy_rows(histories[key])
 	for field in windows:
@@ -261,7 +271,7 @@ static func _capture_slice(job: Slice) -> void:
 			hits+=1
 		else:
 			previous=null
-			var copy: Variant=_copy_person(person)
+			var copy: Variant=profile(person,true) if person is Dictionary else _copy_person(person)
 			# Deep-copy the packed columns first: read-only page dictionaries do
 			# not make their PackedArrays immutable. This snapshot belongs only
 			# to the periodic writer, and its encoder rechecks every byte.

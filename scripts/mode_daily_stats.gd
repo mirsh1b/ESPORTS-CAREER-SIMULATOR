@@ -1,4 +1,5 @@
 extends RefCounted
+const DailyPages=preload("res://scripts/daily_stat_pages.gd")
 
 # Compact sparse calendar buckets, one per active identity/day. Lifetime
 # totals stay in their original ledgers. Only the rolling year is retained.
@@ -44,7 +45,7 @@ static func bucket(state: Dictionary,id: String,day: int) -> Dictionary:
 		book["days"]=days
 	_prune_days(book,days,day)
 	var key := str(day)
-	var entry: Dictionary = days.get(key,{})
+	var entry: Dictionary = DailyPages.read(days.get(key,{}))
 	if entry.is_read_only(): entry=entry.duplicate(true)
 	days[key] = entry
 	ledger[id] = book
@@ -55,7 +56,7 @@ static func report(state: Dictionary,id: String,day: int,period: int) -> Diction
 	var result := {}
 	for key in book.get("days",{}):
 		if int(key)>=day-period+1 and int(key)<=day:
-			result[key] = book["days"][key]
+			result[key] = DailyPages.read(book["days"][key])
 	return {"days":result,"since":int(book.get("since",0))}
 
 static func dm(state: Dictionary,id: String,day: int,weapon: String,count: Array,minutes: int) -> void:

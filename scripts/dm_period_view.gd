@@ -138,6 +138,7 @@ static func windows(book: Dictionary,id: String,first: int,last: int) -> Array:
 	return result
 
 static func _entry(raw: Variant,id: String,stamp: int) -> Dictionary:
+	raw=Career.DailyPages.read(raw)
 	if not raw is Dictionary: return {}
 	var entry := {"incomplete":false}
 	var samples := Profile._group(raw.get("weapons",{}),entry)

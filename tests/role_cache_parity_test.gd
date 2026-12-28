@@ -23,6 +23,7 @@ func _initialize() -> void:
 			var expected := _reference_assign(team,wanted,options,fixture,ranked)
 			var actual := Allocation.assign_roles(team,wanted,options,fixture,ranked)
 			assert(actual==expected,"Assignment changed for fixture %d"%fixture)
+	print("ROLE PROGRESS: 96 ranked and legacy assignments compared")
 	var sparse := [{"id":"you","name":"Human","role_skills":{"AWP":60.0,"ENTRY":55.0}},{"id":"npc","name":"NPC","preferred_role":"AWP","skill":75.0}]
 	var roles := {"you":"AWP","npc":"ENTRY"}
 	var positions := {"you":"WINDOW","npc":"A SITE"}
@@ -63,6 +64,14 @@ func _reference_assign(team: Array, wanted: Dictionary, permutations: Array, see
 			if role==wanted[id]:
 				if ranked:
 					var mastery := Allocation.role_score(p,role,false)
+					# Compare directly against every other request without a cache.
+					var outmatched := false
+					for rival in team:
+						if wanted[rival.id]==role and rival.role_skills[role]>=mastery+5.0:
+							outmatched=true
+					if outmatched:
+						by_role[role]=-INF
+						continue
 					var others := 0.0
 					for alt in Allocation.ROLES:
 						if alt!=role: others+=Allocation.role_score(p,alt,false)/4.0

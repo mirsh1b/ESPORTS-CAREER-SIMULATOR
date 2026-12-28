@@ -13,23 +13,27 @@ const RESIDENT_SECTION_MIN := 32 * 1024 * 1024
 const RESIDENT_BODY_MIN := 16 * 1024 * 1024
 const RESIDENT_DISABLE := "NR_DISABLE_ADAPTIVE_ARCHIVE"
 
-# Runtime-only, never a disk locator or a placeholder. This object owns the
-# exact original ASCII bytes including Base64 padding. No mutable buffer
-# escapes. The portable page, general codec API and history results are
-# still ordinary Dictionaries and Strings.
+# Loaded pages retain the original ASCII including Base64 padding. Newly
+# compressed pages already own the Zstd bytes, so encode them only when
+# emitting portable text. No mutable buffer escapes to callers.
 class ResidentBody:
-	var _ascii: PackedByteArray
-	func _init(owned: PackedByteArray) -> void:
-		_ascii=owned
+	var _data: PackedByteArray
+	var _binary: bool
+	func _init(owned: PackedByteArray,binary: bool=false) -> void:
+		_data=owned
+		_binary=binary
 	func text() -> String:
-		return _ascii.get_string_from_ascii()
+		return Marshalls.raw_to_base64(_data) if _binary else _data.get_string_from_ascii()
 	func size() -> int:
-		return _ascii.size()
+		return _data.size()
+
+static func resident_allowed() -> bool:
+	# New pages already have a verified Zstd body. Only parsing existing
+	# archives needs a verified native V3 reader. Honor controls on both paths.
+	return OS.get_environment(RESIDENT_DISABLE)!="1" and OS.get_environment("NR_DISABLE_NATIVE")!="1" and not OS.has_environment("NR_EXPERIMENT_NATIVE_ARCHIVE_PARSE") and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")!="1" and OS.get_environment("NR_ENABLE_DISK_COLD_PAGES")!="1"
 
 static func resident_enabled() -> bool:
-	# Leave explicit older experiment/control modes alone. In particular a
-	# v2-only native payload must never turn on the old eager reader by itself.
-	return OS.get_environment(RESIDENT_DISABLE)!="1" and OS.get_environment("NR_DISABLE_NATIVE")!="1" and not OS.has_environment("NR_EXPERIMENT_NATIVE_ARCHIVE_PARSE") and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")!="1" and OS.get_environment("NR_ENABLE_DISK_COLD_PAGES")!="1" and ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,RESIDENT_METHOD)
+	return resident_allowed() and ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,RESIDENT_METHOD)
 
 static func enabled() -> bool:
 	return OS.get_environment("NR_EXPERIMENT_NATIVE_ARCHIVE_PARSE")=="1" and ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD)

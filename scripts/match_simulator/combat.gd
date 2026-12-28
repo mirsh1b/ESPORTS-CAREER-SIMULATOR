@@ -49,17 +49,20 @@ var rng := RandomNumberGenerator.new()
 # original mutable API, while UI reads unpack directly into their own copy.
 var _result: Dictionary = {}
 var _packed_rounds := PackedByteArray()
+var _uncompressed_size := 0
 var settled_summary: Dictionary = {}
 var result: Dictionary:
 	get:
 		if not _packed_rounds.is_empty():
-			_result["rounds"]=bytes_to_var(_packed_rounds)
+			_result["rounds"]=_unpack_rounds()
 			_packed_rounds=PackedByteArray()
+			_uncompressed_size=0
 			settled_summary={}
 		return _result
 	set(value):
 		_result=value
 		_packed_rounds=PackedByteArray()
+		_uncompressed_size=0
 		settled_summary={}
 var players: Array[Dictionary] = []
 var score: Array[int] = [0, 0]
@@ -131,6 +134,12 @@ func pack_settled_rounds(summary: Dictionary) -> void:
 	if rows.is_empty() or rows.size()>128: return
 	var packed:=var_to_bytes(rows)
 	if packed.is_empty(): return
+	# Repeated round and event keys compress well. Keep the original typed
+	# bytes unless the smaller buffer round-trips exactly before publication.
+	var compressed:=packed.compress(FileAccess.COMPRESSION_FASTLZ)
+	if not compressed.is_empty() and compressed.size()<packed.size() and compressed.decompress(packed.size(),FileAccess.COMPRESSION_FASTLZ)==packed:
+		_uncompressed_size=packed.size()
+		packed=compressed
 	# Don't change an already published result or a pending UI snapshot.
 	_result=_result.duplicate()
 	_result["rounds"]=[]
@@ -144,10 +153,15 @@ func pack_settled_rounds(summary: Dictionary) -> void:
 	_round_power_terms.clear()
 	_power_prefixes.clear()
 
+func _unpack_rounds() -> Array:
+	if _uncompressed_size>0:
+		return bytes_to_var(_packed_rounds.decompress(_uncompressed_size,FileAccess.COMPRESSION_FASTLZ))
+	return bytes_to_var(_packed_rounds)
+
 func detached_result() -> Dictionary:
 	var copy:=_result.duplicate(true)
 	if not _packed_rounds.is_empty():
-		copy["rounds"]=bytes_to_var(_packed_rounds)
+		copy["rounds"]=_unpack_rounds()
 	return copy
 
 func _reset_economy(amount: int) -> void:

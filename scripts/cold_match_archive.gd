@@ -171,7 +171,7 @@ static func snapshot(career: Dictionary) -> Dictionary:
 		copy["pages"]=detached
 	return copy
 
-static func _pack(page: Dictionary) -> Dictionary:
+static func _pack(page: Dictionary,resident: bool=false) -> Dictionary:
 	var records: Variant=page.get("records")
 	if not records is Dictionary or records.is_empty() or records.size()>PAGE_ROWS: return {}
 	# Do not discard future fields or unrecognized page data.
@@ -182,21 +182,26 @@ static func _pack(page: Dictionary) -> Dictionary:
 	if digest.length()!=64: return {}
 	var packed := raw.compress(FileAccess.COMPRESSION_ZSTD)
 	if packed.is_empty() or packed.decompress(raw.size(),FileAccess.COMPRESSION_ZSTD)!=raw: return {}
-	var out := {"bytes":raw.size(),"digest":digest,"zstd":Marshalls.raw_to_base64(packed)}
+	# The writer, acknowledged live page and next checkpoint index retain
+	# one immutable object. Avoid the wrapper overhead on tiny pages.
+	var body: Variant=NativeArchive.ResidentBody.new(packed,true) if resident and packed.size()>=192 else Marshalls.raw_to_base64(packed)
+	var out := {"bytes":raw.size(),"digest":digest,"zstd":body}
 	out.make_read_only()
 	return out
 
 # Worker-only: prepare an owned shallow root/branch copy. The original
 # career is never mutated. Unsupported/oversized pages stay in raw form.
-static func prepare_for_write(career: Dictionary) -> Dictionary:
+static func prepare_for_write(career: Dictionary,resident_min_rows: int=0) -> Dictionary:
 	var s := live_state(career)
 	if s.is_empty(): return {}
+	# Keep the portable API and small monolithic checkpoints unchanged.
+	var resident: bool=resident_min_rows>0 and s["index"].size()>=resident_min_rows and NativeArchive.resident_allowed()
 	var replacements: Dictionary={}
 	var pages: Dictionary=s["pages"]
 	for id in pages:
 		var page: Variant=pages[id]
 		if not page is Dictionary or not page.has("records"): continue
-		var packed := _pack(page)
+		var packed := _pack(page,resident)
 		if not packed.is_empty(): replacements[id]={"before":page,"after":packed}
 	if replacements.is_empty(): return {}
 	var root := career.duplicate()

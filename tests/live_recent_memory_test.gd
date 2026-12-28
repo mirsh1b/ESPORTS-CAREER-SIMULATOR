@@ -28,9 +28,15 @@ func _run() -> void:
 	while not sim.finished: sim.play_round()
 	var published:=sim.result
 	var expected:=var_to_bytes(published)
+	var original_size:=var_to_bytes(published.rounds).size()
 	var state:=sim.rng.state
 	var summary:=live.score_summary(room)
 	sim.pack_settled_rounds(summary.duplicate())
+	if sim._uncompressed_size!=original_size or sim._packed_rounds.size()>=original_size:
+		push_error("Recent rounds did not compress")
+		quit(1)
+		return
+	print("LIVE recent ledger before_bytes=",original_size," after_bytes=",sim._packed_rounds.size())
 	if sim.settled_summary.is_empty() or var_to_bytes(published)!=expected or live.cached_score_summary(room)!=summary:
 		push_error("Recent summary or previously published history changed")
 		quit(1)
@@ -54,6 +60,13 @@ func _run() -> void:
 	sim.result.rounds[0].note="проверка"
 	if live.match_result(room).rounds[0].note!="проверка":
 		push_error("Direct engine access lost its mutable result")
+		quit(1)
+		return
+	# Starting the next match must discard all previous packing metadata.
+	sim.pack_settled_rounds(summary.duplicate())
+	sim.result={"rounds":[{"note":"другой матч"}]}
+	if sim._uncompressed_size!=0 or not sim._packed_rounds.is_empty() or sim.detached_result()!=sim.result:
+		push_error("Replacing the result retained the previous ledger")
 		quit(1)
 		return
 	print("PASS LIVE recent rounds=",summary.round_count," bytes=",expected.size())

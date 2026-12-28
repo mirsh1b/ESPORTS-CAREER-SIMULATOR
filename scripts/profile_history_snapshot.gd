@@ -7,6 +7,9 @@ const NpcPages=preload("res://scripts/npc_history_pages.gd")
 const DIARIES := {"development":"history_v1","condition":"history"}
 const TRAINING_WINDOWS := ["matches","recent_matches"]
 const TRAINING_NUMBERS := ["day","rating","k","d","ow","ol"]
+const REPUTATION := "community_reputation_history"
+const REPUTATION_NUMBERS := ["day","before","after","delta"]
+enum RowKind { DIARY, TRAINING, REPUTATION_EVENT }
 
 # Only the disk owner submits freshly decoded, independent JSON profiles.
 # Always join even on a failed digest or a truncated later section. Workers
@@ -78,11 +81,26 @@ class Restore:
 				if original is Dictionary and original.is_read_only() and original==row and var_to_bytes(original)==var_to_bytes(row):
 					rows[i]=original
 
+	static func reputation_sample(row: Dictionary) -> bool:
+		if row.size()!=5 or not row.get("reason") is String: return false
+		for key in REPUTATION_NUMBERS:
+			var value: Variant=row.get(key)
+			if not (value is int or value is float): return false
+		return true
+
+	static func _seal_reputation(rows: Array) -> void:
+		if rows.is_read_only(): return
+		for row in rows:
+			if row is Dictionary and not row.is_read_only() and reputation_sample(row):
+				row.make_read_only()
+
 	# Only on the detached, parsed roster. Never freeze live caller-owned
 	# imports during a save, or affect the standalone JSON/NRZ readers.
 	static func seal_loaded(person: Dictionary) -> void:
 		var training: Variant=person.get("adaptive_training")
 		if training is Dictionary: _seal_training(training)
+		var reputation: Variant=person.get(REPUTATION)
+		if reputation is Array: _seal_reputation(reputation)
 		for key in DIARIES:
 			var parent: Variant=person.get(key)
 			if not parent is Dictionary: continue
@@ -131,15 +149,17 @@ class Restore:
 		for group in pending: WorkerThreadPool.wait_for_group_task_completion(group)
 		pending.clear()
 
-static func _copy_rows(rows: Array,training: bool=false) -> Array:
+static func _copy_rows(rows: Array,kind: RowKind=RowKind.DIARY) -> Array:
 	var copy:=rows.duplicate()
-	if not training and rows.size()>=64 and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"frozen_history_v1"):
+	if kind==RowKind.DIARY and rows.size()>=64 and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"frozen_history_v1"):
 		if ClassDB.class_call_static(&"NRNativeCoreV1",&"frozen_history_v1",rows)==true: return copy
 	for i in rows.size():
 		var row: Variant=rows[i]
 		if row is Dictionary and row.is_read_only():
-			if training:
+			if kind==RowKind.TRAINING:
 				if Restore.training_sample(row): continue
+			elif kind==RowKind.REPUTATION_EVENT:
+				if Restore.reputation_sample(row): continue
 			elif row.get_typed_key_builtin()==TYPE_STRING: continue
 		if row is Dictionary or row is Array: copy[i]=row.duplicate(true)
 	return copy
@@ -168,11 +188,17 @@ static func profile(person: Dictionary) -> Dictionary:
 				source["adaptive_training"]=training.duplicate()
 			windows[field]=rows
 			source["adaptive_training"][field]=[]
+	var reputation: Variant=person.get(REPUTATION)
+	var has_reputation: bool=reputation is Array and not reputation.is_empty()
+	if has_reputation:
+		if is_same(source,person): source=person.duplicate()
+		source[REPUTATION]=[]
 	var owned:=source.duplicate(true)
 	for key in histories:
 		owned[key][DIARIES[key]]=_copy_rows(histories[key])
 	for field in windows:
-		owned["adaptive_training"][field]=_copy_rows(windows[field],true)
+		owned["adaptive_training"][field]=_copy_rows(windows[field],RowKind.TRAINING)
+	if has_reputation: owned[REPUTATION]=_copy_rows(reputation,RowKind.REPUTATION_EVENT)
 	return owned
 
 # Used only by the periodic writer, after joining the preceding write.

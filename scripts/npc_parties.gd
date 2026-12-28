@@ -8,6 +8,11 @@ const PublicFriends = preload("res://scripts/link_public_friendships.gd")
 
 # Long-lived, symmetric relationship records. Legacy relations remain readable.
 const REPUTATION_HISTORY := "community_reputation_history"
+const PARTICIPATION := "RANKED_PARTICIPATION"
+# Many players start at 50 and take identical steps on the same day.
+# Only the main thread uses this bounded lookup. No player references.
+static var _participation_day: int
+static var _participation_events: Dictionary={}
 const PARTY_INITIATIVE := 60
 const CLUB_INITIATIVE_BONUS := 10
 const CLUB_PARTNER_PREFERENCE := 12.0
@@ -25,11 +30,24 @@ static func rating_compatible(a: int,b: int) -> bool:
 static func reputation(p: Dictionary) -> float:
 	return clampf(float(p.get("community_reputation",50.0)),0.0,100.0)
 
+static func _reputation_event(day: int,reason: String,before: float,after: float) -> Dictionary:
+	var reuse:=reason==PARTICIPATION and before>0.0 and after>0.0 and OS.get_thread_caller_id()==OS.get_main_thread_id()
+	if reuse:
+		if _participation_day!=day:
+			_participation_day=day
+			_participation_events.clear()
+		var prior: Variant=_participation_events.get(before)
+		if prior!=null and prior.before==before and prior.after==after: return prior
+	var event:={"day":day,"reason":reason,"before":before,"after":after,"delta":snappedf(after-before,0.01)}
+	event.make_read_only()
+	if reuse and _participation_events.size()<256: _participation_events[before]=event
+	return event
+
 static func _record_reputation(p: Dictionary,day: int,reason: String,before: float,after: float) -> void:
 	if is_equal_approx(before,after): return
 	var raw: Variant=p.get(REPUTATION_HISTORY,[])
 	var rows: Array=raw if raw is Array else []
-	rows.append({"day":day,"reason":reason,"before":before,"after":after,"delta":snappedf(after-before,0.01)})
+	rows.append(_reputation_event(day,reason,before,after))
 	p[REPUTATION_HISTORY]=rows
 
 static func record_ranked(p: Dictionary, delta: int, day: int) -> void:
@@ -38,7 +56,7 @@ static func record_ranked(p: Dictionary, delta: int, day: int) -> void:
 	# Reliability improves slowly through participation, not through wins alone.
 	var after:=minf(75.0,before+0.04) if before<75.0 else before
 	p["community_reputation"]=after
-	_record_reputation(p,day,"RANKED_PARTICIPATION",before,after)
+	_record_reputation(p,day,PARTICIPATION,before,after)
 
 static func sanction(c: Dictionary,p: Dictionary,day: int,cheating: bool) -> void:
 	if p.is_empty(): return

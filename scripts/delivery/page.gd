@@ -72,7 +72,7 @@ func _refresh(force := false) -> void:
 	var main := w if narrow else w-side-26
 	var left_h := float(HEIGHT)
 	if mode==0 and main<870: left_h=6*310+144
-	if mode==2 and main<870: left_h=6*266+5*17
+	if mode==2 and main<1180: left_h=6*266+5*17
 	custom_minimum_size.y=head+left_h+24+(HEIGHT+24 if narrow else 0)
 	K.place(canvas,(size.x-w)/2,0,w,custom_minimum_size.y)
 	_header(w,head)
@@ -169,7 +169,7 @@ func _map(area: Control,w: float) -> void:
 	var city := Art.photo(area,"city",0,0,w,HEIGHT)
 	city.stretch_mode=TextureRect.STRETCH_SCALE
 	city.modulate=Color(.68,.72,.82)
-	var pw := minf(w*.29,293)
+	var pw := minf(w*.31,315)
 	for i in 6:
 		var place: Dictionary=Places[i]
 		var accent := Color(place.accent)
@@ -187,9 +187,10 @@ func _map(area: Control,w: float) -> void:
 	_label(home,"Мой дом",49,0,86,48,18,INK)
 
 func _quick(area: Control,w: float) -> void:
-	var cols := 2 if w>=870 else 1
+	var cols := 2 if w>=1180 else 1
 	var width := (w-(cols-1)*18)/cols
-	for index in 6:
+	var cell := (width-34)*.5
+	for index in Places.size():
 		var place: Dictionary=Places[index]
 		var accent := Color(place.accent)
 		var block := K.panel(area,SURFACE,accent if index==shop else K.EDGE)
@@ -197,22 +198,34 @@ func _quick(area: Control,w: float) -> void:
 		Art.icon(block,index,accent,18,14,32)
 		_label(block,place.title+("   18+" if place.get("adult",false) else ""),63,6,width-205,47,25,accent)
 		_label(block,"%d мин  ·  $%d"%[place.minutes,place.fee],width-152,8,134,42,19,K.MUTED,false,RIGHT)
-		for i in 2:
+		var amounts: Array=baskets.get(index,Orders.empty_basket(index))
+		var locked := Orders.restricted(game.career,place)
+		for i: int in place.items.size():
 			var id: String=place.items[i]
 			var item: Dictionary=Items[id]
-			var row := _button(block,"Quick_"+id,"Добавить в заказ · "+item.title,12,60+i*99,width-24,92,_change.bind(index,i,1),accent)
-			Art.photo(row,id,6,6,80,80)
-			_label(row,item.title,101,6,width-278,43,23)
-			_label(row,item.detail,101,45,width-238,34,17,K.MUTED,false)
-			_label(row,"$%d"%item.price,width-166,2,65,84,24,K.INK,true,RIGHT)
-			_label(row,"+",width-91,0,58,88,36,accent,true,CENTER)
-			if Orders.restricted(game.career,place) or baskets.get(index,[0,0])[i]>=9:
+			var tip: String="Добавить в заказ · "+item.title+"\n"+item.detail
+			var row := _button(block,"Quick_"+id,tip,12+(i%2)*(cell+10),60+(i/2)*99,cell,92,_change.bind(index,i,1),accent,amounts[i]>0)
+			var thumb := 80 if cell>=300 else 62
+			Art.photo(row,id,6,(92-thumb)/2,thumb,thumb)
+			var x := thumb+18
+			var title_w := cell-x-10
+			var title := K.label(row,item.title,19 if cell>=300 else 17,K.INK,true)
+			title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			title.max_lines_visible=2
+			K.place(title,x,2,title_w,54)
+			_label(row,"$%d"%item.price,x,53,60,30,20,accent)
+			if amounts[i]>0:
+				_label(row,"× %d"%amounts[i],cell-103,53,48,30,19,K.INK,true,RIGHT)
+			if locked or amounts[i]>=9:
 				row.disabled=true
-				row.tooltip_text="Доступно с 18 лет" if Orders.restricted(game.career,place) else "В заказе уже 9 шт."
+				row.tooltip_text="Доступно с 18 лет" if locked else "В заказе уже 9 шт."
+				K.place(K.texture(row,K.icon("lock",K.FAINT)),cell-36,57,22,22)
+			else:
+				_label(row,"+",cell-46,45,38,42,29,accent,true,CENTER)
 
 func _change(index: int, slot: int, step: int) -> void:
 	if pending or Orders.restricted(game.career,Places[index]): return
-	var amounts: Array=baskets.get(index,[0,0])
+	var amounts: Array=baskets.get(index,Orders.empty_basket(index))
 	amounts[slot]=clampi(amounts[slot]+step,0,9)
 	baskets[index]=amounts
 	shop=index
@@ -231,45 +244,44 @@ func _receipt(x: float, y: float, w: float) -> void:
 	var accent := Color(place.accent)
 	var box := K.panel(canvas,SURFACE,K.EDGE,16)
 	K.place(box,x,y,w,HEIGHT)
-	var banner := Art.photo(box,place.items[0]+"_front",5,5,w-10,154)
+	var banner := Art.photo(box,place.items[0]+"_front",5,5,w-10,122)
 	Art.shade(banner,INK,false)
 	var logo := K.panel(box,INK,accent,16)
-	K.place(logo,w-92,21,66,66)
-	Art.icon(logo,shop,accent,11,11,44)
-	_label(box,place.title,w*.45,89,w*.55-28,60,37,K.INK,true,RIGHT)
+	K.place(logo,w-84,12,56,56)
+	Art.icon(logo,shop,accent,9,9,38)
+	_label(box,place.title,w*.34,68,w*.66-28,51,33,K.INK,true,RIGHT)
 	var c: Dictionary=game.career
 	var restricted := Orders.restricted(c,place)
-	var amounts: Array=baskets.get(shop,[0,0])
+	var amounts: Array=baskets.get(shop,Orders.empty_basket(shop))
 	var total := Orders.total(shop,amounts)
-	var count: int=amounts[0]+amounts[1]
-	_label(box,"Меню" if shop<3 else "Товары   ·   18+",24,173,w-200,45,26)
-	Art.icon(box,"time",accent,w-146,184,22)
-	_label(box,"%d мин"%place.minutes,w-120,172,95,46,22,accent,true,RIGHT)
-	for i in 2:
+	var count := 0
+	_label(box,"Меню" if shop<3 else "Товары   ·   18+",24,134,w-200,45,25)
+	Art.icon(box,"time",accent,w-146,145,22)
+	_label(box,"%d мин"%place.minutes,w-120,133,95,46,22,accent,true,RIGHT)
+	for i: int in place.items.size():
 		var id: String=place.items[i]
 		var item: Dictionary=Items[id]
-		var top := 231+i*151
-		Art.photo(box,id,24,top,128,128)
-		_label(box,item.title,170,top,w-190,37,24)
-		_label(box,item.detail,170,top+36,w-190,31,18,K.MUTED,false)
-		_label(box,"$%d"%item.price,170,top+76,w-365,48,25,accent)
+		var top := 186+i*99
+		count+=amounts[i]
+		Art.photo(box,id,22,top,86,86)
+		_label(box,item.title,124,top,w-215,40,22)
+		_label(box,item.detail,124,top+42,w-295,39,17,K.MUTED,false)
+		_label(box,"$%d"%item.price,w-87,top,63,38,22,accent,true,RIGHT)
 		for step in [-1,1]:
 			var minus: bool=step<0
 			var action: String=("Убрать" if minus else "Добавить")+" · "+item.title
-			var b := _button(box,("Minus_" if minus else "Plus_")+id,action,w-(175 if minus else 71),top+77,46,46,_change.bind(shop,i,step),accent)
+			var b := _button(box,("Minus_" if minus else "Plus_")+id,action,w-(151 if minus else 63),top+42,40,40,_change.bind(shop,i,step),accent)
 			b.disabled=restricted or (amounts[i]<=0 if minus else amounts[i]>=9)
 			if b.disabled:
 				b.tooltip_text="Доступно с 18 лет" if restricted else ("В заказе нет этой позиции" if minus else "В заказе уже 9 шт.")
-			_label(b,"−" if minus else "+",0,0,46,44,28,K.FAINT if b.disabled else accent,true,CENTER)
-		_label(box,str(amounts[i]),w-129,top+77,58,46,22,K.INK,true,CENTER)
-	K.place(K.panel(box,K.EDGE),24,530,w-48,1)
+			_label(b,"−" if minus else "+",0,0,40,38,25,K.FAINT if b.disabled else accent,true,CENTER)
+		_label(box,str(amounts[i]),w-111,top+42,48,40,20,K.INK,true,CENTER)
+	K.place(K.panel(box,K.EDGE),24,585,w-48,1)
 	var home: String=Orders.Housing.HOMES[Orders.Housing.current(c)].title
-	Art.icon(box,"pin",K.MUTED,24,550,23)
-	_label(box,"Дом  ·  "+home,57,539,w-80,45,20,K.MUTED,false)
-	_label(box,"Товары  ×  %d"%count,24,588,w-158,35,21,K.MUTED,false)
-	_label(box,"$%d"%maxi(0,total-place.fee),w-132,588,108,35,22,K.INK,true,RIGHT)
-	_label(box,"Доставка",24,628,w-158,35,21,K.MUTED,false)
-	_label(box,"$%d"%place.fee,w-132,628,108,35,22,K.INK,true,RIGHT)
+	_label(box,"Товары  ×  %d"%count,24,598,w-158,35,21,K.MUTED,false)
+	_label(box,"$%d"%maxi(0,total-place.fee),w-132,598,108,35,22,K.INK,true,RIGHT)
+	_label(box,"Доставка  ·  "+home,24,638,w-158,35,21,K.MUTED,false)
+	_label(box,"$%d"%place.fee,w-132,638,108,35,22,K.INK,true,RIGHT)
 	var left := Orders.remaining(c)
 	var reason := ""
 	if left>0: reason="Дождись текущего заказа"
@@ -287,7 +299,7 @@ func _receipt(x: float, y: float, w: float) -> void:
 	if c.has("delivery_order"):
 		var lines := PackedStringArray()
 		for id in c.delivery_order.contents:
-			lines.append("%s × %d"%[Items.get(id,{}).get("title",id),c.delivery_order.contents[id]])
+			lines.append("%s × %d"%[Orders.receipt_title(c.delivery_order,id),c.delivery_order.contents[id]])
 		status.tooltip_text="Последний заказ\n"+"\n".join(lines)
 		status.mouse_filter=MOUSE_FILTER_STOP
 	var order := K.button(box,"Оформить заказ" if reason.is_empty() else reason,accent,K.CLEAR,accent,12,true)
@@ -323,7 +335,7 @@ func _ask() -> void:
 		_cancel()
 		return
 	var lines := PackedStringArray([place.title])
-	for i in 2:
+	for i in amounts.size():
 		if amounts[i]>0: lines.append("%s × %d"%[Items[place.items[i]].title,amounts[i]])
 	lines.append("Доставка за %d мин · $%d"%[place.minutes,place.fee])
 	lines.append("К оплате $%d. Останется $%d."%[quote,Orders.Housing.balance(game.career)-quote])

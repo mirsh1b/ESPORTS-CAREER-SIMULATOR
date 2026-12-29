@@ -7,9 +7,13 @@ const SCREEN_MARGIN := 24
 var _actions: BoxContainer
 var _finished := false
 var _cover:=false
+var _columns:=0
+var _cards:GridContainer
+const Card=preload("res://scripts/mix_cover_card.gd")
 
-static func choose(ui:Control,offer:Dictionary)->String:
+static func choose(ui:Control,offer:Dictionary,career:Dictionary={})->String:
 	var request:=offer.duplicate(true)
+	request["career"]=career
 	var confirmed:=await ask(ui,request,false,"")
 	return str(request.get("selected","")) if confirmed else ""
 
@@ -105,12 +109,14 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 		decline.pressed.connect(refuse)
 		close_requested.connect(refuse)
 
-func _build_cover(f:Dictionary,bar:Control,body:Control,scroll:ScrollContainer)->void:
-	Desk.line(bar,"КАПИТАН   /   BO%d"%f.bo,15,Desk.MINT,false)
-	_text(body,"Выбери замену на серию",28,Desk.TEXT)
-	var details:=Desk.card(body,1.0,Desk.WELL,14)
-	_text(details,"%s не сыграет · %s"%[f.missing,f.why],20,Color("#ffb17a"))
-	_text(details,"Среднее ELO пятёрки — %d   ·   Лимит замены — %d"%[f.avg,f.limit],17,Desk.MINT)
+func _build_cover(f:Dictionary,bar:Control,body:Control,_scroll:ScrollContainer)->void:
+	_columns=f.candidates.size()
+	Desk.line(bar,"%s   /   BO%d"%[f.title,f.bo],16,Desk.MINT,false)
+	_text(body,"Выбери замену на серию",32,Desk.TEXT)
+	var details:=Desk.h(body,14)
+	_text(details,"%s не сыграет · %s"%[f.missing,f.why],18,Color("#ffb17a"))
+	Desk.line(details,"Среднее ELO   %d"%f.avg,17,Desk.DIM,false)
+	Desk.line(details,"Лимит   %d ELO"%f.limit,17,Desk.MINT,false)
 	var empty:bool=f.candidates.is_empty()
 	if empty:
 		_text(body,"Среди друзей и знакомых команды нет свободных игроков, подходящих по ELO и правилам турнира. Команда не сможет выйти на матч.",18,Desk.DIM)
@@ -119,30 +125,18 @@ func _build_cover(f:Dictionary,bar:Control,body:Control,scroll:ScrollContainer)-
 		ok.pressed.connect(_finish.bind(false))
 		close_requested.connect(_finish.bind(false))
 		return
-	_text(body,"Свободные друзья и знакомые команды",17,Desk.DIM)
-	var roles:={"AWP":"Снайпер","ENTRY":"Энтри","IGL":"Капитан","RIFLER":"Рифлер","SUPPORT":"Поддержка"}
-	for i in f.candidates.size():
+	_cards=GridContainer.new()
+	_cards.add_theme_constant_override("h_separation",18)
+	_cards.add_theme_constant_override("v_separation",16)
+	body.add_child(_cards)
+	for i in _columns:
 		var candidate:Dictionary=f.candidates[i]
-		var role:=str(roles.get(candidate.role,"Без роли"))
-		var title:="%s    ·    %s    ·    %d ELO"%[candidate.name,role,candidate.elo]
-		var button:=_button(body,"",false)
-		button.name="CoverCandidate%d"%i
-		button.tooltip_text=title
-		button.clip_text=true
-		button.accessibility_name=title
-		var row:=Desk.h(button,12)
-		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT,Control.PRESET_MODE_MINSIZE,12)
-		row.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		var nick:=Desk.line(row,candidate.name,18,Desk.TEXT)
-		nick.clip_text=true
-		nick.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		if get_parent().get_viewport().get_visible_rect().size.x>540: Desk.line(row,role,16,Desk.DIM,false)
-		Desk.line(row,"%d ELO   ›"%candidate.elo,17,Desk.MINT,false)
-		for label in row.get_children(): label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var button:=Card.build(_cards,f.get("career",{}),candidate,i)
 		button.pressed.connect(_pick.bind(f,candidate.id))
 		if i==0: button.grab_focus.call_deferred()
-	var notice:=_text(body,"Нажми на игрока, чтобы взять его на серию. Основной состав сохранится.",16,Desk.DIM)
+	var notice:=_text(_actions,"Статистика за последние 20 матчей FACEIT. Замена действует одну серию.",16,Desk.DIM)
 	var skip:=_button(_actions,"Отказаться от замены",false)
+	skip.size_flags_horizontal=Control.SIZE_SHRINK_END
 	skip.name="CoverDecline"
 	var refuse:=func():
 		if skip.has_meta("confirm"):
@@ -152,7 +146,6 @@ func _build_cover(f:Dictionary,bar:Control,body:Control,scroll:ScrollContainer)-
 		skip.text="Да, отказаться"
 		notice.text="Без замены команда не выйдет на матч. Подтвердить отказ?"
 		notice.add_theme_color_override("font_color",Color("#ffb17a"))
-		scroll.ensure_control_visible.call_deferred(notice)
 	skip.pressed.connect(refuse)
 	close_requested.connect(refuse)
 
@@ -163,8 +156,9 @@ func _pick(f:Dictionary,id:String)->void:
 
 func _fit_size() -> Vector2i:
 	var available:=get_parent().get_viewport().get_visible_rect().size
-	var preferred:=Vector2i(700,600) if _cover else PREFERRED_SIZE
+	var preferred:=Vector2i(maxi(710,464*_columns+44),761 if _columns else 370) if _cover else PREFERRED_SIZE
 	var target:=Vector2i(mini(preferred.x,maxi(1,int(available.x)-SCREEN_MARGIN*2)),mini(preferred.y,maxi(1,int(available.y)-SCREEN_MARGIN*2)))
+	if _cards!=null: _cards.columns=clampi(floori((target.x-44)/420.0),1,_columns)
 	_actions.vertical=target.x<560
 	return target
 

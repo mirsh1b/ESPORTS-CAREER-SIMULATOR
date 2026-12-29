@@ -51,17 +51,29 @@ func _closed(choice: bool) -> void:
 	_check(result.has("choice") and result.get("choice") == choice,"decision must preserve result")
 	_check(not is_instance_valid(ui.get_node_or_null("MixMatchPrompt")),"completed dialog must be removed")
 
+var sample_career:Dictionary
 func _pick(offer:Dictionary)->void:
-	result["selected"]=await Prompt.choose(ui,offer)
+	result["selected"]=await Prompt.choose(ui,offer,sample_career)
 
 func _cover_test()->void:
 	var offer:={"team":"Север","title":"FACEIT Community Clash","missing":"Mistral","why":"травма","bo":3,"avg":2200,"limit":2400,
 		"candidates":[{"name":"CloudStep","role":"AWP","elo":2248,"id":"a"},{"name":"Volna","role":"RIFLER","elo":2180,"id":"b"},{"name":"NorthWind","role":"SUPPORT","elo":2136,"id":"c"}]}
+	sample_career={"faceit_players":[]}
+	for i in 3:
+		var p:Dictionary=offer.candidates[i]
+		p.id="npc_%04d"%(i+4)
+		var history:=[]
+		for j in 21:
+			history.append({"kills":100 if j==0 else 21-i*2,"deaths":15+i,"rounds":25,"damage":2125-125*i,"rating":1.24-i*.11,"won":(j+i)%5<4-i})
+		sample_career.faceit_players.append({"id":p.id,"name":p.name,"history":history,"matches":856-135*i})
 	var source:=offer.duplicate(true)
 	result.clear()
 	_pick(offer)
 	await _frame_settle()
 	var popup:=ui.get_node("MixMatchPrompt") as Window
+	var first:=popup.find_child("Candidate0",true,false)
+	_check(first.find_child("Value",true,false).text=="21.0","AVG только по последним двадцати")
+	_check(first.find_child("Portrait",true,false).texture!=null,"Портрет")
 	for dims in [Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1920,1080)]:
 		root.size=dims
 		await _frame_settle()
@@ -75,12 +87,25 @@ func _cover_test()->void:
 			_check(root.get_texture().get_image().save_png("res://test-output/cover-%d.png"%dims.x)==OK,"Снимок выбора")
 	(popup.find_child("CoverCandidate1",true,false) as Button).pressed.emit()
 	await _frame_settle()
-	_check(result.get("selected")=="b" and source==offer,"Выбор второго игрока")
+	_check(result.get("selected")=="npc_0005" and source==offer,"Выбор второго игрока")
 	result.clear()
 	offer.candidates.resize(1)
+	sample_career.faceit_players[0].history=[{"kills":16,"deaths":0,"won":true}]
 	_pick(offer)
 	await _frame_settle()
 	popup=ui.get_node("MixMatchPrompt")
+	_check(popup.find_child("Sample",true,false).text.ends_with("1 ИЗ 20"),"Неполная история")
+	var values:=popup.find_children("Value","Label",true,false)
+	_check(values[0].text=="16.0" and values[1].text=="—" and values[2].text=="—","Ноль смертей и неизвестный урон")
+	(popup.find_child("CoverCandidate0",true,false) as Button).pressed.emit()
+	await _frame_settle()
+	result.clear()
+	sample_career.faceit_players[0].history=[]
+	offer.candidates[0].name="Сверхдлинный ник для проверки обрезки"
+	_pick(offer)
+	await _frame_settle()
+	popup=ui.get_node("MixMatchPrompt")
+	_check(popup.find_child("Sample",true,false).text.contains("НЕТ МАТЧЕЙ"),"Пустая история")
 	_check(popup.find_child("CoverCandidate1",true,false)==null,"Без заполнения случайными игроками")
 	popup.close_requested.emit()
 	_check(result.is_empty(),"Отказ нужно подтвердить")

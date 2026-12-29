@@ -245,7 +245,7 @@ func _mix_prompt(info: Dictionary,warning: bool,reason: String) -> bool:
 	return await preload("res://scripts/mix_match_prompt.gd").ask(ui,info,warning,reason)
 
 func _cover_prompt(offer: Dictionary) -> String:
-	return await preload("res://scripts/mix_match_prompt.gd").choose(ui,offer)
+	return await preload("res://scripts/mix_match_prompt.gd").choose(ui,offer,ui.career)
 
 func _scrim_prompt(stage: String,slot: Dictionary,why: String,action) -> bool:
 	var popup=load("res://scripts/scrim_prompt.gd")

@@ -42,8 +42,15 @@ const LIGHT_SHADERS:={
 	"tournament_wall":preload("res://apartment_preview/room/tournament_wall.gdshader")
 }
 var circuits:Dictionary={}
+var _hide:ShaderMaterial
 
 func finish_material(id:String) -> Material:
+	if id=="starter_hide":
+		if _hide==null:
+			_hide=ShaderMaterial.new()
+			_hide.shader=preload("res://apartment_preview/room/starter_hide.gdshader")
+			_hide.set_shader_parameter("hide",_image("starter_grain"))
+		return _hide
 	if id=="starter_photo":
 		if not _pool.has(id):
 			var lcd:=ShaderMaterial.new()

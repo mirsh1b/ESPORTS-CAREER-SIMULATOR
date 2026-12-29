@@ -2,9 +2,18 @@ extends "res://apartment_preview/room/surfaces.gd"
 ## Acoustically damped powder coat, satin-machined edges, lightly tinted
 ## tempered glass. No decorative RGB or generative UI texture.
 var _premium := {}
+var side_glass:ShaderMaterial
+
+func finish_material(id:String) -> Material:
+	if id!="starter_smoke":return super.finish_material(id)
+	if side_glass==null:
+		side_glass=ShaderMaterial.new()
+		side_glass.shader=preload("res://apartment_preview/tiers/high/pc/starter_glass.gdshader")
+		side_glass.render_priority=3
+	return side_glass
 
 func get_surface(id:String) -> StandardMaterial3D:
-	if id not in ["pc_powder", "pc_alloy", "pc_glass", "starter_smoke", "starter_glass", "pc_frit", "desk_oak", "desk_edge", "pc_braid","pc_white","pc_legend","mouse_graphite"]:
+	if id not in ["pc_powder", "pc_alloy", "starter_steel", "pc_glass", "starter_glass", "pc_frit", "desk_oak", "desk_edge", "pc_braid","pc_white","pc_legend","mouse_graphite"]:
 		return super.get_surface(id)
 	if _premium.has(id):
 		return _premium[id]
@@ -28,13 +37,13 @@ func get_surface(id:String) -> StandardMaterial3D:
 		"pc_frit":
 			m.metallic=.04
 			m.roughness=.36
-		"starter_smoke":
-			m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-			m.albedo_color=Color(.075,.082,.107,.32)
-			m.metallic_specular=.36
-			m.roughness=.205
-			m.cull_mode=BaseMaterial3D.CULL_DISABLED
-			m.render_priority=3
+		"starter_steel":
+			m.metallic=.34
+			m.roughness=.42
+			m.metallic_specular=.32
+			m.normal_enabled=true
+			m.normal_texture=super.get_surface("case_powder").normal_texture
+			m.normal_scale=.165
 		"starter_glass":
 			# The smoked side panel has less glare than the panoramic case.
 			m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA

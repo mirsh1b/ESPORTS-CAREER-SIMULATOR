@@ -57,15 +57,16 @@ static func headphones(d,p:Vector3) -> void:
 	d.ring(Y*.006,Y,.081,.0011,"metal",ALLOY,48,6)
 	d.cylinder(Y*.015,Y*.231,.009,SATIN,CHARCOAL,24)
 	d.cylinder(Y*.017,Y*.052,.014,"rubber",DARK,24,.01)
-	d.box(Y*.226,Vector3(.166,.011,.04),SATIN,CHARCOAL,.005)
-	for side:float in [-1.,1.]:
-		d.push(X*.055*side,Basis(Y,1.42+.18*side))
-		_headset(d,side>0)
-		d.pop()
+	# Centre the cradle under the arch of a single headset.
+	d.push(Vector3.ZERO,Basis(Y,.82))
+	d.box(Y*.220,Vector3(.058,.013,.047),SATIN,CHARCOAL,.006)
+	d.box(Y*.227,Vector3(.055,.007,.046),"rubber",DARK,.003)
+	_headset(d)
+	d.pop()
 	d.pop()
 
-static func _headset(d,studio:bool) -> void:
-	var color:=Color("585b68") if studio else Color("262632")
+static func _headset(d) -> void:
+	var color:=Color("484a54")
 	# Moulded arch with a flatter padded underside and rolled edges.
 	var arch:=PackedVector3Array()
 	var colors:=PackedColorArray()
@@ -73,7 +74,7 @@ static func _headset(d,studio:bool) -> void:
 		var t:=PI*j/34.
 		var outward:=Vector3(cos(t),sin(t),0)
 		var center:=Vector3(.078*cos(t),.151+.088*sin(t),0)
-		var half_width:=(.022 if studio else .016)*(.78+.22*sin(t))
+		var half_width:=.021*(.78+.22*sin(t))
 		for k in 17:
 			var a:=TAU*k/16.
 			var lateral:=signf(cos(a))*pow(absf(cos(a)),.52)
@@ -84,17 +85,14 @@ static func _headset(d,studio:bool) -> void:
 	for side:float in [-1.,1.]:
 		var c:=Vector3(.079*side,.106,0)
 		d.push(c,Basis(Z,-side*1.52))
-		var radius:=.044 if studio else .041
+		var radius:=.044
 		# A stepped cup with a brushed rim, recessed centre and soft earpad.
 		d.lathe(Vector3.ZERO,[Vector2(.035,-.016),Vector2(radius,-.012),Vector2(radius+.001,-.006),Vector2(radius,.005),Vector2(.039,.012),Vector2(.034,.016),Vector2(0,.016)],SATIN,color,40)
 		d.ring(-Y*.017,Y,.034,.011,HIDE,CHARCOAL,44,12)
 		d.cylinder(-Y*.017,-Y*.015,.027,"speaker_cone",DARK,32)
 		d.ring(Y*.007,Y,radius-.0004,.0012,"metal",ALLOY,44,7)
 		d.cylinder(Y*.015,Y*.017,.034,SATIN,DARK,40)
-		if studio:
-			for i in 8:d.ring(Y*.017,Y,.016+i*.0022,.00068,SATIN,Color("4e505c"),36,5)
-		else:
-			d.ring(Y*.017,Y,.029,.0008,SATIN,CHARCOAL,40,6)
+		for i in 7:d.ring(Y*.017,Y,.016+i*.0022,.00068,SATIN,Color("4e505c"),36,5)
 		d.cylinder(Y*.017,Y*.019,.013,SATIN,color,24)
 		d.ring(Y*.019,Y,.012,.0007,"metal",ALLOY,28,5)
 		for j in 3:d.box(Vector3((j-1)*.003,.0194,0),Vector3(.0013,.0006,.009-j*.001),SATIN,ALLOY)

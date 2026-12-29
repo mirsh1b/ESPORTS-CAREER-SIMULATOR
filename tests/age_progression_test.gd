@@ -25,8 +25,12 @@ func _paired_age() -> void:
 					if signature: expected=maxf(expected,potential-0.8)
 					var progress := clampf((years-peak-4.0)/(36.0-peak),0.0,1.0)
 					expected=maxf(15.0,expected-float(potential)/99.0*(24.0*pow(progress,1.15)+maxf(0.0,years-40.0)*2.4))
-					assert(is_equal_approx(A.age_ceiling(human),expected))
-					assert(A.age_ceiling(human)==A.age_ceiling(npc))
+					assert(is_equal_approx(A.age_ceiling(npc),expected))
+					if years>=peak:
+						assert(A.age_ceiling(human)==A.age_ceiling(npc))
+					else:
+						var hero_cap := 85.0+4.0*clampf(years-18.0,0.0,2.0)+3.5*clampf(years-20.0,0.0,1.0)+2.5*clampf(years-21.0,0.0,1.0)
+						assert(is_equal_approx(A.age_ceiling(human),minf(potential,hero_cap)))
 					A.AgeModel.decay(human,previous,years,["aim"],["utility"])
 					A.AgeModel.decay(npc,previous,years,["aim"],["utility"])
 					assert(human["attributes"]==npc["attributes"])
@@ -39,6 +43,24 @@ func _paired_age() -> void:
 				assert(A.AgeModel.growth_budget(human,["aim","utility"])<0.0003)
 	print("PASS: ",checkpoints," paired age checkpoints")
 
+func _player_training_cap() -> void:
+	var human := Data.fresh_career()
+	var d := A.ensure(human)
+	d["peak_age"]=25
+	d["attributes"]["aim"]=70.0
+	d["attributes"]["spray"]=84.999
+	d["attributes"]["reaction"]=86.0
+	var saved: Dictionary=JSON.parse_string(JSON.stringify(human))
+	var loaded: Dictionary=saved["development"]["attributes"].duplicate()
+	var restored := A.ensure(saved)
+	assert(restored["attributes"]==loaded)
+	assert(A.age_ceiling(restored)==85.0)
+	A.train(saved,"AIM",1.0)
+	assert(restored["attributes"]["aim"]>70.0)
+	assert(restored["attributes"]["spray"]==85.0)
+	assert(restored["attributes"]["reaction"]==86.0)
+	print("PASS: hero gains above old cap, stops at 85 and keeps earned skills")
+
 func _career_pair() -> void:
 	var human := Data.fresh_career()
 	var data := A.ensure(human)
@@ -47,14 +69,14 @@ func _career_pair() -> void:
 	var npc := human.duplicate(true)
 	npc["id"]="age_qa_npc"
 	npc["development"]["is_player"]=false
-	# Same age and existing caps, same workload; identity is only an adapter.
+	# Keep individual limits below both age curves to isolate workload and decay.
 	var nd: Dictionary=npc["development"]
 	for p in [human,npc]:
 		p["development"]["talent_class"]="ORDINARY"
 		p["development"]["potential"]=83.0
 		for key in A.MECHANICS+A.MENTAL:
 			p["development"]["attributes"][key]=35.0
-			p["development"]["attribute_caps"][key]=83.0
+			p["development"]["attribute_caps"][key]=58.0
 		for role in Roles.ROLES: p["role_skills"][role]=50.0
 	var prime_attributes: Dictionary={}
 	for day in range(1,20*366+1):
@@ -72,7 +94,10 @@ func _career_pair() -> void:
 		assert(data["attributes"]==nd["attributes"] and data["maps"]==nd["maps"])
 		assert(human["role_skills"]==npc["role_skills"])
 		assert(data["peak_age"]==23 and nd["peak_age"]==23)
-		assert(A.age_ceiling(data)==A.age_ceiling(nd))
+		if data["age_exact"]<23.0:
+			assert(A.age_ceiling(data)==83.0 and A.age_ceiling(nd)<83.0)
+		else:
+			assert(A.age_ceiling(data)==A.age_ceiling(nd))
 		if day==8*366:
 			prime_attributes=data["attributes"].duplicate(true)
 		if day==365*15:
@@ -128,6 +153,7 @@ func _veteran_training_cap() -> void:
 
 func _initialize() -> void:
 	_paired_age()
+	_player_training_cap()
 	_veteran_training_cap()
 	_career_pair()
 	var fresh := Data.fresh_career()
@@ -160,5 +186,5 @@ func _initialize() -> void:
 	var old_ovr := float(npc["skill"])
 	A.sync_age(npc, old_day + 367)
 	assert(float(npc["skill"]) == old_ovr)
-	print("PASS: shared age ceiling, birthdays, decline, NPC aging, migration and save persistence.")
+	print("PASS: hero and NPC ceilings, birthdays, decline, NPC aging, migration and save persistence.")
 	quit()

@@ -37,6 +37,9 @@ func _run() -> void:
 			if age!=18: arrival[Birth.PENDING_FIELD]=birth
 			assert(Task._apply_arrival_birth(arrival,start))
 			assert(development["age_exact"]==float(age) and development["training_start_day"]==start)
+			var expected_cap := float([85.0,89.0,93.0,96.5,99.0,99.0][age-18])
+			assert(Attributes.age_ceiling(development)==expected_cap)
+			assert(development["history_v1"][0]["age_ceiling"]==expected_cap)
 			assert(development["history_v1"].size()==1 and development["history_v1"][0]["day"]==start)
 	assert(Birth.resolved_day(Vector3i(2008,12,2),quick)!=Dates.INVALID_DAY) # exactly 18
 	assert(Birth.resolved_day(Vector3i(2008,12,3),quick)==Dates.INVALID_DAY) # a day before 18
@@ -53,8 +56,12 @@ func _run() -> void:
 	# A year from November 2027 spans 366 days. With no stored end_day,
 	# even a previously custom birthday must be reset to the date of entry.
 	var prior := {"day":full+365,"world_prehistory":{"days":360.0},"development":{"birth_day":Dates.day_from_date(Vector3i(2004,2,29))}}
+	var diary := {"history_v1":[{"day":full,"peak_age":24,"potential":99.0,"age_ceiling":69.3}]}
+	Birth.migrate_player(prior,diary)
+	assert(diary["history_v1"][0]["age_ceiling"]==85.0)
 	var repaired := Attributes.ensure(prior)
 	assert(repaired["age"]==18 and is_equal_approx(repaired["age_exact"],18.0+365.0/366.0))
+	assert(is_equal_approx(Attributes.age_ceiling(repaired),85.0+4.0*365.0/366.0))
 	assert(AgeUI.years(prior,full+366)==19)
 	print("PASS: new-career date bounds, six history lengths and Gregorian date validation")
 

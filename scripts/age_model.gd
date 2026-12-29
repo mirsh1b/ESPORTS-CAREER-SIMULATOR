@@ -17,9 +17,19 @@ static func decline_loss(data: Dictionary, age: float) -> float:
 	var scale := clampf(float(data["potential"]),0.0,99.0)/99.0
 	return scale*(MAX_PEAK_LOSS*pow(progress,1.15)+maxf(0.0,age-40.0)*2.4)
 
+# The hero reaches full potential at 22 regardless of the rolled peak.
+# Fractional years follow the actual interval between birthdays.
+static func _player_ceiling(age: float) -> float:
+	if age<20.0: return lerpf(85.0,93.0,clampf((age-MATURITY_START)/2.0,0.0,1.0))
+	if age<21.0: return lerpf(93.0,96.5,age-20.0)
+	if age<22.0: return lerpf(96.5,99.0,age-21.0)
+	return 99.0
+
 static func ceiling(data: Dictionary) -> float:
 	var potential := minf(99.0,float(data["potential"]))
 	var age := float(data["age_exact"])
+	if bool(data.get("is_player",false)):
+		return maxf(15.0,minf(potential,_player_ceiling(age))-decline_loss(data,age))
 	var peak := float(data["peak_age"])
 	var maturity := clampf((age-MATURITY_START)/maxf(1.0,peak-MATURITY_START),0.0,1.0)
 	var cap := potential*lerpf(0.70,1.0,maturity)

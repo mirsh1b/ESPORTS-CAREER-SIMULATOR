@@ -12,11 +12,15 @@ var _ground: float
 var _steam := ShaderMaterial.new()
 var _elapsed := 0.
 var _wheel: Node3D
+var _cabins: MultiMesh
+var _axles := PackedVector3Array()
+var _frontages: Array[ShaderMaterial] = []
 
 func build(id: StringName, ground: float) -> void:
 	_ground = ground
 	_rng.seed = 218573
 	_facade.shader = preload("res://apartment_preview/streets/common/residential.gdshader")
+	_facade.set_shader_parameter("concrete",preload("res://apartment_preview/streets/textures/panel.png"))
 	_roofs.swatch("concrete", "647182")
 	_roofs.swatch("snow", "c4d2db")
 	_roofs.swatch("metal", "374454", .47, .36)
@@ -27,6 +31,7 @@ func build(id: StringName, ground: float) -> void:
 	_walls.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match id:
 		&"starter":
+			_front("panel",Vector3(-21.52,11.12,-28.15),41.55,13.78,15,5)
 			_rooftop(Vector3(-7.2,11.,-31.6),.84)
 			_parapet(Vector3(0.,11.1,-29.12),31.6)
 			_rooftop(Vector3(5.8,11.,-32.2),.72)
@@ -41,6 +46,8 @@ func build(id: StringName, ground: float) -> void:
 		&"middle":
 			var left := lerpf(ground,14.61,STOREY_RATIO)
 			var right := lerpf(ground,11.72,STOREY_RATIO)
+			_front("brick",Vector3(-18.55,left,-43.66),16.47,left-ground,6,13)
+			_front("limestone",Vector3(1.42,right,-37.49),16.22,right-ground,6,12)
 			_rooftop(Vector3(-12.2,left,-48.),1.1)
 			_parapet(Vector3(-10.32,left,-44.39),16.34)
 			_parapet(Vector3(9.54,right,-38.62),16.15)
@@ -54,6 +61,8 @@ func build(id: StringName, ground: float) -> void:
 			_mast(Vector3(-.72,ground,-100.), 75.)
 			_observation_wheel(Vector3(-17.7,ground,-75.),25.9)
 		&"high":
+			_front("brick",Vector3(-48.74,-4.09,-70.8),21.85,35.6,8,12)
+			_front("limestone",Vector3(12.05,-1.99,-88.57),23.,37.6,8,13)
 			_rooftop(Vector3(-36.,-4.45,-77.),1.63)
 			_rooftop(Vector3(19.,-1.6,-95.),1.55)
 			_rooftop(Vector3(45.,7.6,-80.),1.78)
@@ -71,7 +80,11 @@ func build(id: StringName, ground: float) -> void:
 	_roofs.bake()
 	_walls.clear()
 
-func set_phase(fade: float, midnight: bool) -> void:
+func set_phase(fade: float, midnight: bool, dawn: bool = false) -> void:
+	for material in _frontages:
+		material.set_shader_parameter("dusk",fade)
+		material.set_shader_parameter("late",midnight)
+		material.set_shader_parameter("dawn",dawn)
 	_steam.set_shader_parameter("night",fade)
 	_facade.set_shader_parameter("night",fade)
 	_facade.set_shader_parameter("late",midnight)
@@ -84,7 +97,8 @@ func set_phase(fade: float, midnight: bool) -> void:
 func _process(delta: float) -> void:
 	_elapsed += delta
 	if _wheel:
-		_wheel.rotate_z(delta * TAU / 360.)
+		_wheel.rotation.z = fposmod(_elapsed,360.) * TAU / 360.
+		_level_cabins()
 	_steam.set_shader_parameter("drift",_elapsed)
 
 func _rooftop(p: Vector3, size: float) -> void:
@@ -154,8 +168,8 @@ func _mast(base: Vector3, height: float) -> void:
 		if j in [4,7,9]:
 			_roofs.cyl(self,p+UP*height*.029,.39*unit,.86*unit,"signal",8)
 
-# Twin steel rims, tension cables and spherical glazed pods rotate as one
-# mesh. The A-frames and shaft stay in the static roof batch.
+# Twin steel rims and tension cables rotate in the frame's local plane.
+# The axles move with the wheel while the cabin floors stay horizontal.
 func _observation_wheel(base: Vector3, radius: float) -> void:
 	_roofs.swatch("porcelain","8bfaff",.23,.16,3.8)
 	_roofs.swatch("rose","ff6087",.25,.1,3.8)
@@ -184,8 +198,39 @@ func _observation_wheel(base: Vector3, radius: float) -> void:
 		_roofs.rod(_wheel,p+Vector3.BACK,q-Vector3.BACK,.08,"metal",4)
 		if i%2==0:
 			_roofs.rod(_wheel,p-Vector3.BACK,p+Vector3.BACK,.21,"snow",6)
-			_roofs.egg(_wheel,p+ray*.7,Vector3(1.09,1.09,1.48),"metal",10,6)
-			_roofs.egg(_wheel,p+ray*.7+Vector3.BACK*1.09,Vector3(.68,.68,.46),"band",8,4)
+			_axles.append(p+Vector3.BACK*1.22)
+	_build_cabins()
+
+func _build_cabins() -> void:
+	var shape := Node3D.new()
+	var shell := Craft.new()
+	shell.materials = _roofs.materials
+	shell.box(shape,Vector3(0,-.17,.54),Vector3(2.12,1.66,1.26),"metal",.23)
+	shell.box(shape,Vector3(0,.69,.54),Vector3(2.17,.14,1.32),"snow",.06)
+	shell.box(shape,Vector3(0,-.93,.54),Vector3(2.14,.28,1.32),"concrete",.07)
+	for side: int in [-1,1]:
+		shell.box(shape,Vector3(.46*side,-.04,1.18),Vector3(.82,.93,.055),"band",.025)
+		shell.box(shape,Vector3(1.055*side,-.04,.54),Vector3(.05,.91,.86),"band",.02)
+		shell.box(shape,Vector3(.46*side,-.06,1.22),Vector3(.063,.96,.04),"metal")
+	shell.bake()
+	_cabins = MultiMesh.new()
+	_cabins.transform_format = MultiMesh.TRANSFORM_3D
+	_cabins.mesh = (shape.get_node("Craft") as MeshInstance3D).mesh
+	shape.free()
+	_cabins.instance_count = _axles.size()
+	var pods := MultiMeshInstance3D.new()
+	pods.name = "Cabins"
+	pods.multimesh = _cabins
+	pods.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wheel.add_child(pods)
+	_level_cabins()
+
+func cabin_transform(index: int) -> Transform3D:
+	return Transform3D(Basis(Vector3.BACK,-_wheel.rotation.z),_axles[index])
+
+func _level_cabins() -> void:
+	for i in _axles.size():
+		_cabins.set_instance_transform(i,cabin_transform(i))
 
 # Safety rail and wind-blown snow along the street-facing roof edges.
 func _parapet(center: Vector3, width: float) -> void:
@@ -199,3 +244,41 @@ func _parapet(center: Vector3, width: float) -> void:
 			_roofs.egg(self,foot,Vector3(1.34,.23,.47),"snow",9,4)
 	for h: float in [.34,.75]:
 		_roofs.rod(self,start+UP*h,start+UP*h+Vector3.RIGHT*width,.036,"metal",6)
+
+# New street-facing skins sit outside the imported bays, with wrapped
+# corners, a snow lip, slab returns and actual depth at each balcony.
+func _front(key: String, origin: Vector3, width: float, height: float, bays: int, levels: int) -> void:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://apartment_preview/streets/common/frontage.gdshader")
+	var panel := key == "panel"
+	material.set_shader_parameter("facade",preload("res://apartment_preview/streets/textures/panel.png") if panel else preload("res://apartment_preview/streets/textures/brick.png"))
+	material.set_shader_parameter("brick",not panel)
+	material.set_shader_parameter("limestone",key == "limestone")
+	_frontages.append(material)
+	_roofs.materials[key] = material
+	var across := Vector3.RIGHT*width/bays
+	var down := Vector3.DOWN*height/levels
+	var back := Vector3.FORWARD*1.72
+	var offset := 2 if key == "limestone" else 0
+	var rail := origin+across*bays*.5
+	_roofs.box(self,rail+back*.46,Vector3(width+.12,.19,1.92),"snow")
+	for side: int in [0,bays]:
+		var start := origin+across*side
+		_roofs.box(self,start+down*levels*.5+back*.5,Vector3(.1,height,1.74),"concrete")
+	for row in levels:
+		for col in bays:
+			var p := origin+across*col+down*row
+			var rect := Rect2(col+offset,row,1.,1.)
+			_roofs.quad(self,p+down,p+down+across,p+across,p,key,rect)
+			var corner := p+across*.5
+			if panel:
+				if not (col%10 in [[2,6,8],[4,8],[1,6],[3,6,8],[2,5,8]][row]): continue
+			var lip := corner+down*(.976 if panel else .965)+Vector3.BACK*.13
+			var span := across.x*(.91 if panel else .79)
+			_roofs.box(self,lip,Vector3(span,.103,.35),"concrete")
+			_roofs.box(self,lip+UP*.065,Vector3(span+.016,.041,.37),"snow")
+			if not panel:
+				for side: int in [-1,1]:
+					var anchor := lip+Vector3(side*span*.485,0.,.16)
+					_roofs.rod(self,anchor,anchor+UP*1.05,.023,"metal",4)
+				_roofs.box(self,lip+Vector3(0,1.05,.16),Vector3(span,.033,.055),"metal")

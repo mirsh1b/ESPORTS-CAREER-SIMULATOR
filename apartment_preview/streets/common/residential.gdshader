@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform float night = 0.0;
 uniform bool late = false;
+uniform sampler2D concrete : source_color, filter_linear_mipmap, repeat_enable;
 
 float hash(vec2 p) {
 	vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -39,5 +40,8 @@ void fragment() {
 	mullion=max(mullion,1.-smoothstep(.002,.016+aa.y,abs(f.y-.64)));
 	glass=mix(glass,plaster*.53,mullion*.64);
 	float sill=(1.-smoothstep(.01,.042+aa.y,abs(f.y-.208)))*opening.x;
-	ALBEDO=mix(plaster,glass,opening.x*opening.y)+sill*plaster*.38;
+	vec3 ageing = texture(concrete,UV*vec2(.1,-.2)+vec2(floor(block*9.)*.1,0.)).rgb;
+	vec3 wall = plaster*(.49+1.07*ageing);
+	vec3 rooms = glass*mix(vec3(.57),vec3(1.37),smoothstep(.04,.48,ageing.r));
+	ALBEDO=mix(wall,rooms,opening.x*opening.y)+sill*plaster*.31;
 }

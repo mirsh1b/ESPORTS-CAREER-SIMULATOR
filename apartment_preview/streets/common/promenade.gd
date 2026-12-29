@@ -131,8 +131,8 @@ func _courtyard() -> void:
 		_craft.card(_light,Vector3(x,-.29,-28.43),Vector2.ONE*2.1,"aureole")
 
 func _gardens() -> void:
-	# Two occupied balconies, distinct from the distant street lamps.
-	for at: Vector3 in [Vector3(-17.98,7.86,-43.69),Vector3(-10.6,2.,-43.69),Vector3(2.07,5.,-37.57)]:
+	# Three occupied balconies, distinct from the distant street lamps.
+	for at: Vector3 in [Vector3(-17.98,7.86,-43.27),Vector3(-10.6,2.,-43.27),Vector3(2.07,5.,-37.1)]:
 		var p := at
 		p.y = lerpf(_ground,p.y,preload("res://apartment_preview/streets/common/skyline.gd").STOREY_RATIO)
 		_festoons(p,p+Vector3.RIGHT*2.65)

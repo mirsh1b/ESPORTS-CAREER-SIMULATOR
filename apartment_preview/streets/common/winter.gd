@@ -16,6 +16,7 @@ func build(id: StringName, road_y: float, geometry: Node3D, world: WorldEnvironm
 	_id = id
 	_env = world.environment
 	_sky.shader = preload("res://apartment_preview/streets/common/winter_sky.gdshader")
+	_sky.set_shader_parameter("cirrus",preload("res://apartment_preview/streets/textures/clouds.png"))
 	_sky.set_shader_parameter("azimuth", {&"starter":-.215,&"middle":.12,&"high":.158}[id])
 	_env.sky.sky_material = _sky
 	_env.fog_depth_begin = {&"starter":12.,&"middle":23.,&"high":44.}[id]
@@ -67,7 +68,7 @@ func set_phase(mode: StringName, fade: float) -> void:
 	_sky.set_shader_parameter("night",float(fade == 1.))
 	_sky.set_shader_parameter("twilight",1. if mode == &"sunset" else (-1. if mode == &"dawn" else 0.))
 	_sky.set_shader_parameter("midnight",mode == &"night")
-	_skyline.set_phase(fade,mode == &"night")
+	_skyline.set_phase(fade,mode == &"night",mode == &"dawn")
 	_promenade.set_evening(mode != &"day")
 	var haze: String = {&"day":"9fb8d0",&"dawn":"b992ad",&"sunset":"be7469",
 		&"evening":"394773",&"night":"182951"}[mode]

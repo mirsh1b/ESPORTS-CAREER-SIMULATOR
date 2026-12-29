@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+uniform sampler2D offices : source_color, filter_linear_mipmap, repeat_enable;
 uniform float night : hint_range(0.0,1.0) = 1.0;
 
 float noise2(vec2 cell) {
@@ -11,7 +12,7 @@ float noise2(vec2 cell) {
 void fragment() {
 	vec2 cell = floor(UV);
 	vec2 local = fract(UV);
-	float suite = noise2(vec2(floor(cell.x/3.0),cell.y));
+	float suite = noise2(vec2(floor(cell.x/5.0),cell.y));
 	float pane = noise2(cell);
 	float floor_tone = noise2(vec2(32.,cell.y));
 	float reflection = pow(abs(dot(normalize(NORMAL),VIEW)),3.);
@@ -49,15 +50,21 @@ void fragment() {
 	vec3 neon = mix(vec3(.018,.36,.95),vec3(.92,.088,.21),COLOR.r);
 	glass += neon*night*(.23+.46*COLOR.b)*exp(-21.*abs(mirrored.x+1.48));
 	glass += night*neon*.075*(1.-horizon);
-	float lit = step(.67+floor_tone*.13,suite)*step(.12,pane);
-	float blind = step(.1+.45*noise2(cell.yx),local.y);
-	float strip = 1.0-smoothstep(.04,.115,abs(local.y-.79));
-	float frame = smoothstep(.015,.085,min(local.x,1.-local.x))*smoothstep(.05,.13,min(local.y,1.-local.y));
-	float detail = clamp(1.35-max(fwidth(UV.x),fwidth(UV.y)),.0,1.);
-	float mullion = mix(.76,frame,detail);
-	glass += lit*light*(.15+.85*night)*(.15+.85*pane)*(.26+.36*blind+.85*strip);
-	glass *= .19+.81*mullion;
-	glass += vec3(.08,.15,.23)*(1.-smoothstep(.01,.045,local.y))*(1.-.72*night);
+	// Vary the starting bay by floor, while preserving the original
+	// mullion pitch. The photograph has non-uniform slab spacing.
+	const float slab[9] = float[9](0.,.142,.275,.406,.527,.646,.758,.871,.997);
+	int row = int(floor(floor_tone*7.999));
+	float y = mix(slab[row],slab[row+1],1.-local.y);
+	vec2 coord = vec2((UV.x+floor(floor_tone*24.))/24.,y);
+	vec3 rooms = textureGrad(offices,coord,dFdx(UV)*vec2(.04167,-.125),dFdy(UV)*vec2(.04167,-.125)).rgb;
+	float occupancy = smoothstep(.042,.23,rooms.r)*(.24+.76*smoothstep(.04,.33,suite));
+	vec3 office = rooms*(.27+.79*night)*(.57+.6*floor_tone);
+	office *= mix(vec3(1.,.82,.64),vec3(.69,.88,1.14),suite);
+	glass = mix(glass,office,.24+.47*night);
+	glass *= mix(vec3(.75,.95,1.),vec3(1.26,.94,.76),COLOR.r);
+	glass += rooms*occupancy*light*(.23+night*1.13);
+	float frame = smoothstep(.0,.046,min(local.x,1.-local.x))*smoothstep(.0,.053,min(local.y,1.-local.y));
+	glass *= .42+.58*frame;
 	float bulkhead = 1.-smoothstep(.055,.105,local.y);
 	float atrium = step(.855,floor_tone)*smoothstep(.06,.13,local.y)*(1.-smoothstep(.16,.27,local.y));
 	glass *= 1.-.51*bulkhead;

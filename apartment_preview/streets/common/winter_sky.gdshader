@@ -20,16 +20,7 @@ float noise(vec2 p) {
 		mix(hash(i+vec2(0,1)),hash(i+1.0),f.x),f.y);
 }
 
-float clouds(vec2 p) {
-	float n = 0.0;
-	float weight = .55;
-	for (int i=0; i<6; i++) {
-		n += weight * noise(p);
-		p = mat2(vec2(1.71,1.19),vec2(-1.19,1.71))*p+17.9;
-		weight *= .49;
-	}
-	return n;
-}
+uniform sampler2D cirrus : source_color, filter_linear_mipmap, repeat_disable;
 
 void sky() {
 	vec3 d = EYEDIR;
@@ -52,37 +43,29 @@ void sky() {
 	if (midnight) glow *= .36;
 	base += glow*(exp(-r*4.8)+.53*exp(-r*16.0));
 	if (d.y>0.0) {
-		vec2 p = d.xz/(h+.09)*vec2(1.6,2.4);
-		float layer = clouds(p+vec2(9.7,3.8));
-		float veil = clouds(p*vec2(.71,2.87)+82.1);
-		// Striated high cirrus behind the heavier low cloud deck.
-		float density = layer*.73+veil*.27;
-		float cover = smoothstep(.414,.63,density)*smoothstep(.0,.13,h);
-		float edge = smoothstep(.38,.47,density)*(1.-smoothstep(.47,.58,density));
-		float feather = smoothstep(.47,.72,veil);
-		base += feather*mix(vec3(.24,.23,.21),vec3(.027,.018,.042),night)*smoothstep(.06,.35,h);
-		base += glow*exp(-abs(h-.194)*12.)*.32*warmth;
-		vec3 rim = mix(vec3(1.77,1.39,1.08),vec3(.20,.124,.19),night);
-		vec3 shade = mix(vec3(.22,.33,.51),vec3(.021,.027,.077),night);
-		rim = mix(rim,horizon*vec3(.87,.86,1.32),warmth);
-		shade = mix(shade,vec3(.084,.041,.139),warmth);
-		if (midnight) {
-			rim *= .18;
-			shade *= .32;
-		}
-		vec3 vapor = mix(rim,shade,smoothstep(.43,.75,layer+.18*h));
-		vapor += glow*.67*exp(-r*3.75);
-		vapor += edge * (glow + rim*.5) * (.28+1.23*exp(-r*4.2));
-		vapor *= .84+.3*veil;
+		// Project onto the hemisphere. Blend out before the poles and
+		// rear seam, including for the cubemap seen in the window glass.
+		vec2 uv = vec2(.5+atan(d.x,-d.z)*.46, 1.-asin(clamp(h,0.,1.))*1.13);
+		vec3 plate = texture(cirrus,uv).rgb;
+		float weight = smoothstep(.01,.1,h)*(1.-smoothstep(.38,.50,abs(uv.x-.5)))*smoothstep(.0,.13,uv.y);
+		float density = smoothstep(.013,.43,plate.r);
+		vec3 daylight = plate*vec3(1.37,1.66,1.89) + vec3(.032,.075,.132);
+		vec3 afterglow = plate*vec3(2.1,.7,.47)+vec3(.025,.037,.14);
+		afterglow += horizon*exp(-h*4.8)*.89;
+		daylight = mix(daylight,afterglow,warmth);
+		vec3 moonlight = plate*vec3(.157,.187,.246)+vec3(.004,.012,.042);
+		moonlight += vec3(.27,.076,.064)*exp(-h*7.8);
+		if (midnight) moonlight *= vec3(.18,.24,.43);
+		vec3 vapour = mix(daylight,moonlight,night);
+		base = mix(base,vapour,weight*.92);
+		base += glow*(.23+.6*density)*exp(-r*6.8);
 		vec2 stars = d.xy*167.0;
 		float sparkle = smoothstep(.976,1.0,hash(floor(stars)));
 		base += night*sparkle*(1.0-smoothstep(.02,.245,length(fract(stars)-.5)))*smoothstep(.13,.5,h);
-		float disc = 1.0-smoothstep(.023,.025,r/(1.+.33*warmth));
+		float disc = 1.0-smoothstep(.012,.0135,r/(1.+.47*warmth));
 		base += glow*(.73*exp(-28.*r)+.06*exp(-85.*abs(r-.066))*night);
 		float maria = noise(d.xy*226.)*.25+noise(d.xy*95.)*.6;
 		base += disc*(1.-night*.46*maria)*mix(vec3(6.,4.,2.),vec3(1.36,1.87,2.4),night);
-		base = mix(base,vapor,cover*.88);
-		base += glow*.085*veil;
 	}
 	COLOR = mix(mix(vec3(.21,.26,.33),vec3(.013,.023,.052),night),base,smoothstep(-.17,.03,d.y));
 }

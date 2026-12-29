@@ -1,6 +1,6 @@
 extends MultiMeshInstance3D
-## One ten-metre tree shared by the whole street. Each bough has a dark
-## underside, forked tips and a broken cap of snow on its upper surface.
+## A single instanced, ten-metre spruce. Folded sprays droop under snow.
+## Keep the branch tips in local space for the existing strings of lights.
 const UP := Vector3.UP
 var _tool := SurfaceTool.new()
 var _rng := RandomNumberGenerator.new()
@@ -13,9 +13,16 @@ func plant(sites: Array[Vector3], ground: float, distant: bool) -> void:
 		var a := Vector3.RIGHT.rotated(UP,i*TAU/8.)
 		var b := a.rotated(UP,TAU/8.)
 		_triangle(a*.19,b*.19,UP*9.7,Color("493330"))
-	for layer in 16:
-		var t := layer/16.
-		var count := roundi(13.-6.*t)
+	var trunk := StandardMaterial3D.new()
+	trunk.vertex_color_use_as_albedo = true
+	trunk.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tool.set_material(trunk)
+	var tree := _tool.commit()
+	_tool.clear()
+	_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for layer in 19:
+		var t := layer/19.
+		var count := roundi(14.-7.*t)
 		for j in count:
 			var a := TAU*j/count+layer*2.39+_rng.randf_range(-.14,.14)
 			var radial := Vector3.RIGHT.rotated(UP,a)
@@ -24,14 +31,15 @@ func plant(sites: Array[Vector3], ground: float, distant: bool) -> void:
 			var end := start+radial*reach-UP*(reach*.38-.09)
 			if layer > 0 and layer < 15 and (layer+j)%2==0:
 				tips.append(end)
-			_spray(start,end,radial,reach*.25)
-			for side: int in [-1,1]:
-				for k in range(0,3,2 if distant else 1):
-					var v := radial.rotated(UP,side*(.83-k*.14))
-					var stem := start.lerp(end,.13+k*.24)
-					var tip := stem+v*reach*_rng.randf_range(.32,.54)-UP*reach*_rng.randf_range(.15,.43)
-					_spray(stem,tip,v,reach*.135)
+			_spray(start,end,radial,reach*.36)
+			if not distant:
+				var fork := radial.rotated(UP,.68)
+				_spray(start.lerp(end,.31),end+fork*reach*.17-UP*reach*.22,fork,reach*.23)
 	var leaves := StandardMaterial3D.new()
+	leaves.albedo_texture = preload("res://apartment_preview/streets/textures/spruce.png")
+	leaves.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	leaves.alpha_scissor_threshold = .36
+	leaves.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	leaves.vertex_color_use_as_albedo = true
 	leaves.vertex_color_is_srgb = true
 	leaves.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -39,7 +47,7 @@ func plant(sites: Array[Vector3], ground: float, distant: bool) -> void:
 	_tool.set_material(leaves)
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = _tool.commit()
+	multimesh.mesh = _tool.commit(tree)
 	_tool.clear()
 	multimesh.instance_count = sites.size()
 	for i in sites.size():
@@ -49,20 +57,18 @@ func plant(sites: Array[Vector3], ground: float, distant: bool) -> void:
 
 func _spray(stem: Vector3, end: Vector3, axis: Vector3, width: float) -> void:
 	var side := axis.cross(UP)*width
-	var center := stem.lerp(end,.64)
-	var ridge := center+UP*width*.49
-	var green := Color("102b32").lerp(Color("386158"),_rng.randf())
-	var snow := Color("597790").lerp(Color("e5f1ff"),_rng.randf())
-	for signum: int in [-1,1]:
-		var edge := center+side*signum
-		_triangle(stem,edge,end-UP*width*.77,green)
-		_triangle(edge,ridge,end,green.lightened(.05))
-		_triangle(stem,ridge,edge,green)
-		if _rng.randf()>.22:
-			var cap := ridge+UP*.031
-			var lip := ridge.lerp(edge,.71)+UP*.019
-			_triangle(stem+UP*.03,cap,lip,snow)
-			_triangle(cap,lip,end+UP*.025,snow)
+	var tint := Color.WHITE*_rng.randf_range(.66,1.)
+	tint.a = 1.
+	# Two folded halves keep the center line above tips on both sides.
+	for hand: int in [-1,1]:
+		var edge := side*hand-UP*width*_rng.randf_range(.6,1.34)
+		var normal := (end-stem).cross(edge).normalized()
+		_tool.set_normal(normal if normal.y>0. else -normal)
+		_tool.set_color(tint)
+		var u := .5+.5*hand
+		for point: Vector2 in [Vector2(.5,0.),Vector2(u,0.),Vector2(u,1.),Vector2(u,1.),Vector2(.5,1.),Vector2(.5,0.)]:
+			_tool.set_uv(point)
+			_tool.add_vertex(stem.lerp(end,point.y)+(edge if point.x==u else Vector3.ZERO))
 
 func _triangle(a: Vector3,b: Vector3,c: Vector3,tint: Color) -> void:
 	var normal := (b-a).cross(c-a).normalized()

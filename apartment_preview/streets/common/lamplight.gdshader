@@ -8,7 +8,11 @@ uniform bool bulb = false;
 void fragment() {
 	vec2 p = UV*2.-1.;
 	float r = dot(p,p);
-	float light = exp(-4.3*r)*(1.-smoothstep(.72,1.,r));
+	float light = (.42*exp(-4.6*r)+.65*exp(-29.*r))*(1.-smoothstep(.58,1.,r));
+	if (!bulb && !wet) {
+		float grain = fract(52.982*fract(dot(floor(UV*vec2(117.,143.)),vec2(.06711,.00584))));
+		light *= .82+.29*grain;
+	}
 	if (wet) {
 		// Broken streaks across the wet wheel tracks.
 		float ripples = fract(sin(floor(UV.y*81.)*37.81)*147.68);

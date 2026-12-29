@@ -11,6 +11,7 @@ var light_pools:Node3D
 
 func _ready() -> void:
 	glazing.shader=preload("res://apartment_preview/streets/high/glass.gdshader")
+	glazing.set_shader_parameter("offices",preload("res://apartment_preview/streets/textures/office.png"))
 	craft.swatch("basalt","192434",.42,.26)
 	craft.swatch("alloy","788792",.32,.56)
 	craft.swatch("oak","99724a")

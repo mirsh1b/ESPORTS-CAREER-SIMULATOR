@@ -3,7 +3,31 @@ const Cal=preload("res://scripts/career_calendar.gd")
 const Form=preload("res://scripts/player_form.gd")
 const Rules=preload("res://scripts/match_controller_rules.gd")
 
+const World=preload("res://scripts/living_world.gd")
+const Activity=preload("res://scripts/npc_activity.gd")
+
+func _early_shift() -> void:
+	var day:=23
+	var worker:={"id":"npc_0450","staff_start":7,"condition":{"sleep_debt_minutes":720.0}}
+	var wake:=Activity.work_window(worker,day).x
+	var goal:=Form.npc_sleep_target(worker,day)
+	var span:=Activity.sleep_window(worker,day)
+	assert(wake==420 and span.y<=wake and span.y-span.x>=goal)
+	for late in [false,true]:
+		var p:=worker.duplicate(true)
+		var state:={"personal_clock_day":day,"sleep_slots":{}}
+		var c:={"day":day,"faceit_players":[p],"living_world":state}
+		World._plan_personal_sleep(state,p,day)
+		if late: Activity.LifeTime.reserve(p,day,span.y-210,30,"IN MATCH")
+		World.advance_personal(c,day,span.y)
+		var sleep:Dictionary=Activity.LifeTime.entries(p)[-1]
+		assert(sleep.kind=="SLEEPING" and sleep.end==Activity.LifeTime.stamp(day,span.y))
+		assert(sleep.end-sleep.start==(180 if late else goal))
+		assert(int(p.condition.sleep_debt_minutes)==(720 if late else mini(720,1200-goal)))
+	print("PASS early shift respects the commute and late match settlement")
+
 func _initialize() -> void:
+	_early_shift()
 	var legacy:={"day":320,"condition":{"sleep_debt_minutes":120.0},"calendar":{"history":[{"activity":"SLEEP","day":320}]}}
 	var forecast:=Cal.sleep_projection(legacy,320,60,true,60)
 	assert(forecast.hours==1.0 and not legacy.calendar.has("sleep_credit_day"))

@@ -16,7 +16,11 @@ func _check(p: Dictionary,day: int) -> void:
 		start=mini(start,today.x-duration)
 	var end:=clampi(ceili(float(start+duration)/15.0)*15,15,1440-15)
 	var work:=Presence.work_window(p,day)
-	if work!=Vector2i.ZERO: end=mini(end,work.x)
+	if work!=Vector2i.ZERO:
+		end=mini(end,work.x)
+		if end-start<duration:
+			start=maxi(end-duration,Presence.work_window(p,day-1).y-1440)
+		assert(start<end and end<=work.x)
 	assert(Presence.sleep_window(p,day)==Vector2i(start,end))
 
 func _initialize() -> void:
@@ -34,6 +38,11 @@ func _initialize() -> void:
 				p.career_life.club="unknown"
 				p.ranked_psychology.reaction="CHASE"
 				_check(p,day)
+		for id in Presence.Athlete.DATA:
+			var athlete:={"id":id,"condition":{"sleep_debt_minutes":720.0}}
+			for day in [1,2,7,320,500]:
+				var span:=Presence.sleep_window(athlete,day)
+				assert(span.y==420 and span.y-span.x>=Presence.Form.npc_sleep_target(athlete,day))
 	Presence.native_daily_enabled=native
 	print("PASS sleep windows and training availability, native=",native)
 	quit()

@@ -215,8 +215,15 @@ static func sleep_window(p: Dictionary,day: int) -> Vector2i:
 		start=mini(start,today.x-duration)
 	var end:=clampi(ceili(float(start+duration)/15.0)*15,15,1440-15)
 	var work:=work_window(p,day)
-	if work!=Vector2i.ZERO: end=mini(end,work.x)
 	if athlete: end=420
+	elif work!=Vector2i.ZERO: end=mini(end,work.x)
+	if (athlete or work!=Vector2i.ZERO) and start+duration>end:
+		# An optional late queue window is not a played match. Plan backwards
+		# from the commute. Actual bookings still shorten sleep at settlement.
+		start=end-duration
+		if start<0 and not athlete:
+			var prior:=work_window(p,day-1)
+			start=maxi(start,prior.y-1440)
 	return Vector2i(start,end)
 
 static func training_today(c: Dictionary, p: Dictionary, day: int) -> bool:

@@ -29,6 +29,26 @@ void fragment() {
 	float sunset = 4.*night*(1.-night);
 	glass += sunset*vec3(1.13,.263,.071)*(.26+glint)*(.56+.38*wave)*(.64+.36*pane);
 	glass += sunset*vec3(.39,.085,.023)*exp(-9.*abs(world_ray.y-.18));
+	// A second, reflected street on the opposite side of the glass.
+	// Its skyline moves with the player's eye, while offices stay fixed.
+	vec2 mirrored = world_ray.xy / (.64 + abs(world_ray.z)) * vec2(10.,7.);
+	mirrored.x += (pane-.5)*.043;
+	float column = floor(mirrored.x);
+	float tower = noise2(vec2(column,19.));
+	float roof = .19 + tower*1.63;
+	float shade = 1.-smoothstep(roof-.016,roof+.016,mirrored.y);
+	vec2 reflected = mirrored*vec2(14.,21.);
+	float lights = noise2(floor(reflected));
+	vec2 footprint = abs(fract(reflected)-.5);
+	float dot_light = (1.-smoothstep(.085,.29,max(footprint.x,footprint.y)));
+	dot_light *= 1.-smoothstep(.25,.85,max(fwidth(reflected.x),fwidth(reflected.y)));
+	glass *= mix(vec3(.74,1.,1.16),vec3(1.15,.88,.79),COLOR.r);
+	glass *= 1.-.42*shade;
+	glass += night*shade*dot_light*step(.65,lights)*vec3(.052,.073,.11);
+	// A strip of colour follows the curved curtain wall at dusk.
+	vec3 neon = mix(vec3(.018,.36,.95),vec3(.92,.088,.21),COLOR.r);
+	glass += neon*night*(.23+.46*COLOR.b)*exp(-21.*abs(mirrored.x+1.48));
+	glass += night*neon*.075*(1.-horizon);
 	float lit = step(.67+floor_tone*.13,suite)*step(.12,pane);
 	float blind = step(.1+.45*noise2(cell.yx),local.y);
 	float strip = 1.0-smoothstep(.04,.115,abs(local.y-.79));
@@ -38,5 +58,10 @@ void fragment() {
 	glass += lit*light*(.15+.85*night)*(.15+.85*pane)*(.26+.36*blind+.85*strip);
 	glass *= .19+.81*mullion;
 	glass += vec3(.08,.15,.23)*(1.-smoothstep(.01,.045,local.y))*(1.-.72*night);
+	float bulkhead = 1.-smoothstep(.055,.105,local.y);
+	float atrium = step(.855,floor_tone)*smoothstep(.06,.13,local.y)*(1.-smoothstep(.16,.27,local.y));
+	glass *= 1.-.51*bulkhead;
+	glass += neon*night*atrium*(.25+.8*COLOR.b);
+	glass *= .62+.38*smoothstep(.04,.53,COLOR.g);
 	ALBEDO = glass;
 }

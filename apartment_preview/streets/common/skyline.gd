@@ -1,8 +1,9 @@
 extends Node3D
-## Entire outer district in two meshes. Window coordinates are in bays and
+## Static district in two meshes, plus a rotating wheel in Scandi. Window coordinates are in bays and
 ## storeys, independent of resolution. All elevations are local to Street.
 const Craft := preload("res://apartment_preview/kitchen/craft.gd")
 const UP := Vector3.UP
+const STOREY_RATIO := .88 # 2.58 m between slabs on the neighbouring blocks
 var _facade := ShaderMaterial.new()
 var _roofs := Craft.new()
 var _walls := SurfaceTool.new()
@@ -10,6 +11,7 @@ var _rng := RandomNumberGenerator.new()
 var _ground: float
 var _steam := ShaderMaterial.new()
 var _elapsed := 0.
+var _wheel: Node3D
 
 func build(id: StringName, ground: float) -> void:
 	_ground = ground
@@ -26,6 +28,7 @@ func build(id: StringName, ground: float) -> void:
 	match id:
 		&"starter":
 			_rooftop(Vector3(-7.2,11.,-31.6),.84)
+			_parapet(Vector3(0.,11.1,-29.12),31.6)
 			_rooftop(Vector3(5.8,11.,-32.2),.72)
 			for side: int in [-1,1]:
 				_block(side*24., -34., 13., 11., 6 if side<0 else 8)
@@ -36,8 +39,12 @@ func build(id: StringName, ground: float) -> void:
 			_row(68., 12., 6, 8, 12)
 			_mast(Vector3(7.4,ground,-53.), 37.)
 		&"middle":
-			_rooftop(Vector3(-12.2,15.,-48.),1.1)
-			_rooftop(Vector3(8.7,12.,-43.),1.)
+			var left := lerpf(ground,14.61,STOREY_RATIO)
+			var right := lerpf(ground,11.72,STOREY_RATIO)
+			_rooftop(Vector3(-12.2,left,-48.),1.1)
+			_parapet(Vector3(-10.32,left,-44.39),16.34)
+			_parapet(Vector3(9.54,right,-38.62),16.15)
+			_rooftop(Vector3(8.7,right,-43.),1.)
 			for side: int in [-1,1]:
 				_block(side*28.,-40.,14.,11.,6)
 				_block(side*49.,-46.,17.,15.,12 if side<0 else 10)
@@ -45,6 +52,7 @@ func build(id: StringName, ground: float) -> void:
 			_row(105.,17.,7,11,19)
 			_row(151.,20.,9,14,24)
 			_mast(Vector3(-.72,ground,-100.), 75.)
+			_observation_wheel(Vector3(-17.7,ground,-75.),25.9)
 		&"high":
 			_rooftop(Vector3(-36.,-4.45,-77.),1.63)
 			_rooftop(Vector3(19.,-1.6,-95.),1.55)
@@ -68,9 +76,15 @@ func set_phase(fade: float, midnight: bool) -> void:
 	_facade.set_shader_parameter("night",fade)
 	_facade.set_shader_parameter("late",midnight)
 	_roofs.materials.band.emission_enabled = fade > .0
+	if _wheel:
+		for key in ["porcelain","rose"]:
+			_roofs.materials[key].emission_enabled = fade > 0.
+			_roofs.materials[key].emission_energy_multiplier = 1.65 if midnight else 3.8
 
 func _process(delta: float) -> void:
 	_elapsed += delta
+	if _wheel:
+		_wheel.rotate_z(delta * TAU / 360.)
 	_steam.set_shader_parameter("drift",_elapsed)
 
 func _rooftop(p: Vector3, size: float) -> void:
@@ -139,3 +153,49 @@ func _mast(base: Vector3, height: float) -> void:
 		_roofs.rod(self,p,p+UP*height*.029,unit*(.52-.041*j),"snow" if j%2 else "metal",7)
 		if j in [4,7,9]:
 			_roofs.cyl(self,p+UP*height*.029,.39*unit,.86*unit,"signal",8)
+
+# Twin steel rims, tension cables and spherical glazed pods rotate as one
+# mesh. The A-frames and shaft stay in the static roof batch.
+func _observation_wheel(base: Vector3, radius: float) -> void:
+	_roofs.swatch("porcelain","8bfaff",.23,.16,3.8)
+	_roofs.swatch("rose","ff6087",.25,.1,3.8)
+	var hub := base + UP * (radius + 4.5)
+	var frame := Basis(UP,.56)
+	var axis := frame.z
+	_wheel = _roofs.part(self,"ObservationWheel",hub,.56)
+	_roofs.rod(self,hub-axis*4.,hub+axis*4.,1.02,"metal",16)
+	for side: int in [-1,1]:
+		var bearing := hub+axis*side*3.2
+		for leg: int in [-1,1]:
+			var foot := base+frame.x*leg*9.+axis*side*5.
+			_roofs.rod(self,foot,bearing,.71,"snow",8,.37)
+		_roofs.rod(self,bearing,bearing+axis*side*1.1,1.39,"porcelain",16,.58)
+	for i in 64:
+		var ray := Vector3.RIGHT.rotated(Vector3.BACK,TAU*i/64.)
+		var next := Vector3.RIGHT.rotated(Vector3.BACK,TAU*(i+1)/64.)
+		var p := ray*radius
+		var q := next*radius
+		var tint := "rose" if i%16<8 else "porcelain"
+		for side: int in [-1,1]:
+			var offset := Vector3.BACK*side*1.07
+			_roofs.rod(_wheel,p+offset,q+offset,.16,tint,6)
+			if i%2==0:
+				_roofs.rod(_wheel,offset*2.,p+offset,.062,"snow",4)
+		_roofs.rod(_wheel,p+Vector3.BACK,q-Vector3.BACK,.08,"metal",4)
+		if i%2==0:
+			_roofs.rod(_wheel,p-Vector3.BACK,p+Vector3.BACK,.21,"snow",6)
+			_roofs.egg(_wheel,p+ray*.7,Vector3(1.09,1.09,1.48),"metal",10,6)
+			_roofs.egg(_wheel,p+ray*.7+Vector3.BACK*1.09,Vector3(.68,.68,.46),"band",8,4)
+
+# Safety rail and wind-blown snow along the street-facing roof edges.
+func _parapet(center: Vector3, width: float) -> void:
+	var start := center-Vector3.RIGHT*width*.5
+	var steps := ceili(width/1.82)
+	_roofs.box(self,center,Vector3(width,.17,.85),"snow")
+	for i in steps+1:
+		var foot := start+Vector3.RIGHT*width*i/steps
+		_roofs.rod(self,foot-UP*.19,foot+UP*.75,.04,"metal",5)
+		if i%4==2:
+			_roofs.egg(self,foot,Vector3(1.34,.23,.47),"snow",9,4)
+	for h: float in [.34,.75]:
+		_roofs.rod(self,start+UP*h,start+UP*h+Vector3.RIGHT*width,.036,"metal",6)

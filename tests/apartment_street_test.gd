@@ -23,6 +23,8 @@ func _run() -> void:
 		for mesh: VisualInstance3D in winter.find_children("*","VisualInstance3D",true,false):
 			assert(mesh.layers == Street.LAYER)
 			assert(mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		var wheel := winter.get_node_or_null("Skyline/ObservationWheel") as Node3D
+		assert(is_instance_valid(wheel) == (id == &"middle"))
 		var daylight: Dictionary = room.get_node("Lighting").daylight
 		var sky: Light3D = daylight.room.sky
 		var noon := 0.
@@ -32,6 +34,10 @@ func _run() -> void:
 			var changed := street.set_clock_minute(minute)
 			assert(changed and street.phase == cycle[minute])
 			assert(glow.visible == (street.phase != &"day"))
+			if wheel:
+				assert(winter.get_node("Skyline")._roofs.materials.rose.emission_enabled == (street.phase != &"day"))
+			if id == &"starter":
+				assert(winter._pane.get_shader_parameter("late") == (street.phase == &"night"))
 			if minute == 720: noon = sky.light_energy
 			if street.phase == &"day":
 				assert(is_equal_approx(noon,sky.light_energy))
@@ -46,18 +52,21 @@ func _run() -> void:
 		assert(is_equal_approx(noon,sky.light_energy))
 		work.phase = "covering"
 		work._suspend()
+		var angle := wheel.rotation.z if wheel else 0.
 		var frozen: float = fall.elapsed
 		var steam: float = winter.get_node("Skyline")._elapsed
 		await process_frame
 		await process_frame
 		assert(not street.can_process() and fall.elapsed == frozen)
 		assert(winter.get_node("Skyline")._elapsed == steam)
+		if wheel: assert(is_equal_approx(angle,wheel.rotation.z))
 		assert(not street.set_preview_phase(&"evening"))
 		work._resume()
 		await process_frame
 		await process_frame
 		assert(street.can_process() and fall.elapsed > frozen)
 		assert(winter.get_node("Skyline")._elapsed > steam)
+		if wheel: assert(not is_equal_approx(angle,wheel.rotation.z))
 		print("Apartment street OK ",id)
 		room.queue_free()
 		await process_frame

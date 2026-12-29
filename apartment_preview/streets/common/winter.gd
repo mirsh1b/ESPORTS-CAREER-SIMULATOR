@@ -24,6 +24,11 @@ func build(id: StringName, road_y: float, geometry: Node3D, world: WorldEnvironm
 	_env.fog_sky_affect = .025
 	_skyline.name = "Skyline"
 	add_child(_skyline)
+	# Keep the pavement fixed when adapting the neighbouring storey height.
+	# The shared mesh resources themselves are never modified.
+	if id == &"middle":
+		geometry.scale.y = Skyline.STOREY_RATIO
+		geometry.position.y = road_y*(1.-Skyline.STOREY_RATIO)
 	_skyline.build(id,road_y)
 	_promenade.name = "Promenade"
 	add_child(_promenade)
@@ -70,5 +75,6 @@ func set_phase(mode: StringName, fade: float) -> void:
 	_snow.albedo_color = Color.WHITE.lerp(Color("9db5d4"),fade)
 	if _pane.shader:
 		_pane.set_shader_parameter("night",fade)
+		_pane.set_shader_parameter("late",mode == &"night")
 	for lamp in _lamps:
 		lamp.emission_energy_multiplier = lerpf(.18,1.48,fade)

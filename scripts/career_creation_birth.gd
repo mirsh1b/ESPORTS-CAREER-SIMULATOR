@@ -2,14 +2,13 @@ extends RefCounted
 
 const Dates = preload("res://scripts/career_dates.gd")
 const AgeModel = preload("res://scripts/age_model.gd")
-const MIN_AGE := AgeModel.MATURITY_START
-const MAX_AGE := 23
+const START_AGE := AgeModel.MATURITY_START
 # Private creation handoff only. The save keeps the established development.birth_day.
 const PENDING_FIELD := "_creation_birth_day"
 
-static func default_date(start_day: int, age: int = MIN_AGE) -> Vector3i:
+static func default_date(start_day: int) -> Vector3i:
 	var start := Dates.date(start_day)
-	var year := int(start["year"])-age
+	var year := int(start["year"])-START_AGE
 	var month := int(start["month"])
 	return Vector3i(year,month,mini(int(start["day"]),Dates.days_in_month(year,month)))
 
@@ -54,16 +53,11 @@ static func migrate_player(profile: Dictionary, data: Dictionary) -> void:
 			row["age_ceiling"]=AgeModel.ceiling({"is_player":true,"age_exact":exact,"peak_age":row["peak_age"],"potential":row["potential"]})
 
 static func resolved_day(value: Variant, start_day: int) -> int:
-	var parts: Variant = default_date(start_day) if value==null else value
-	if not parts is Vector3i: return Dates.INVALID_DAY
-	var day := Dates.day_from_date(parts)
-	return day if valid_day(day,start_day) else Dates.INVALID_DAY
+	# Only new careers use this rule. Keep previously chosen birthdays on load.
+	var birthday := default_date(start_day)
+	if value!=null and (not value is Vector3i or value!=birthday): return Dates.INVALID_DAY
+	return Dates.day_from_date(birthday)
 
 static func valid_day(value: Variant, start_day: int) -> bool:
-	if not (value is int or value is float) or not is_finite(float(value)):
-		return false
-	# Check the narrow interval before conversion. JSON may restore a whole day as float.
-	if value < start_day-(MAX_AGE+1)*366 or value>=start_day or value!=int(value):
-		return false
-	var age := Dates.completed_years(Dates.date(int(value)),Dates.date(start_day))
-	return age>=MIN_AGE and age<=MAX_AGE
+	# A day restored from JSON can be a whole number represented as a float.
+	return (value is int or value is float) and value==resolved_day(null,start_day)

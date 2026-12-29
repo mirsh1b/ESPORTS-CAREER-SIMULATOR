@@ -6,7 +6,7 @@ func _initialize() -> void:
 	var menu := load("res://scenes/menu.tscn") as PackedScene
 	assert(menu!=null and menu.can_instantiate() and root.has_node("SaveManager"))
 	for file in ["combat_history_recovery", "faceit_world/staff", "npc_activity", "player_attributes", "native_faceit_round",
-			"career_birth_picker", "world_generation_task", "role_choice", "player_portraits"]:
+			"world_generation_task", "role_choice", "player_portraits"]:
 		assert(not ResourceLoader.has_cached("res://scripts/"+file+".gd"), "Unexpected menu dependency: "+file)
 	print("PASS: menu and save browser loaded without career simulation modules")
 

@@ -12,6 +12,7 @@ const MENU_INK := Color("#eef2f8")
 const BRAND_WHITE := Color("#f5f2f1")
 const FAINT := Color("#aeb6c4")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
+const CreationBirth = preload("res://scripts/career_creation_birth.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const BuildInfo = preload("res://scripts/build_info.gd")
 const TEXT := Color("#edf3fa")
@@ -341,7 +342,6 @@ func build_create() -> void:
 	form.add_child(menu.name_input)
 	var hint := make_label("2–20 символов • Стартовый рейтинг 650 Elo",16,FAINT,true)
 	form.add_child(hint)
-	menu._build_birth_picker(form,MENU_ACCENT,BRAND_WHITE,FAINT,RED)
 	var ru: bool = menu.ui_language == "ru"
 	_build_world_history_picker(left)
 	form.add_child(make_label("ИГРОВАЯ РОЛЬ",15,MENU_ACCENT,true))
@@ -414,6 +414,8 @@ func _build_world_history_picker(parent: Control) -> void:
 	panel.add_child(options)
 	var day_label := make_label("", 17, MENU_INK, true)
 	day_label.name = "MenuWorldStartDay"
+	var birth := make_label("", 15, MENU_ACCENT, true)
+	birth.name = "MenuBirthStatus"
 	var detail := make_label("", 13, MENU_MUTED, true)
 	var timeline := ProgressBar.new()
 	timeline.max_value = 360
@@ -422,7 +424,9 @@ func _build_world_history_picker(parent: Control) -> void:
 	timeline.add_theme_stylebox_override("background", editorial_box(MENU_BG, MENU_EDGE, 0))
 	timeline.add_theme_stylebox_override("fill", editorial_box(MENU_ACCENT, MENU_ACCENT, 0))
 	var refresh := func():
-		day_label.text = "Начало карьеры: день %d" % Dates.career_start_day(menu.creation_world_days)
+		var start := Dates.career_start_day(menu.creation_world_days)
+		day_label.text = "Начало карьеры: день %d" % start
+		birth.text = "%s на старте · Дата рождения %s" % [Dates.years_text(CreationBirth.START_AGE),Dates.date_text(CreationBirth.resolved_day(null,start))]
 		timeline.value = menu.creation_world_days
 		detail.text = "NPC проживут %d дн. · Стартовый рейтинг 650 ELO" % menu.creation_world_days
 	var names_ru := ["Мин. история", "Быстрый старт", "Стандарт", "Месяц", "Сезон", "Полный год"]
@@ -449,9 +453,10 @@ func _build_world_history_picker(parent: Control) -> void:
 		options.add_child(item)
 		item.set_pressed_no_signal(days == menu.creation_world_days)
 		item.pressed.connect(func():
-			menu._update_creation_history(days)
+			menu.creation_world_days=days
 			refresh.call())
 	panel.add_child(day_label)
+	panel.add_child(birth)
 	panel.add_child(detail)
 	panel.add_child(timeline)
 	panel.add_child(make_label("90 и 360 дней требуют больше времени и места на диске.", 13, MENU_MUTED, true))

@@ -41,7 +41,6 @@ const MENU_INK := MenuPages.MENU_INK
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const MainScene = "res://scenes/main.tscn"
 const Dates = preload("res://scripts/career_dates.gd")
-const CreationBirth = preload("res://scripts/career_creation_birth.gd")
 const StartupErrorCapture = preload("res://scripts/startup_error_capture.gd")
 const BuildInfo = preload("res://scripts/build_info.gd")
 const LINE := Color("#30435e")
@@ -66,8 +65,6 @@ var creation_role := "ENTRY"
 var creation_portrait := 0
 var creation_role_picker: OptionButton
 var creation_world_days: int = Dates.WORLD_HISTORY_DAYS[0]
-var creation_birth_date := CreationBirth.default_date(Dates.career_start_day(creation_world_days))
-var creation_birth_picker: Control
 var selected_slot := 0
 var transitioning := false
 var _menu_closing := false

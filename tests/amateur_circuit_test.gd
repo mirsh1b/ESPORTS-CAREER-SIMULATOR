@@ -8,7 +8,31 @@ const A=preload("res://scripts/faceit_accounts.gd")
 const Rules=preload("res://scripts/faceit_rules.gd")
 const Activity=preload("res://scripts/npc_activity.gd")
 const Calendar=preload("res://scripts/career_calendar.gd")
+func _check_rotation()->void:
+	var archive: Array=[{"teams":[{"key":"player"}]},{}]
+	var visited: Dictionary={}
+	for draw in range(6):
+		var counts:=C._recent_entries(archive)
+		assert(not counts.has("player"))
+		var pool: Array=[]
+		for i in range(24):
+			var key:="mix_%d"%i
+			pool.append({"team":{"key":key},"entries":counts.get(key,0),"gap":0,"final_busy":0,"draw":i})
+		pool.sort_custom(C._draw_before)
+		var selected: Array=[]
+		for row in pool.slice(0,4):
+			assert(not visited.has(row.team.key))
+			visited[row.team.key]=true
+			selected.append(row.team)
+		archive.push_front({"teams":selected})
+	assert(visited.size()==24 and C._recent_entries(archive).size()==20)
+	var regular:={"entries":5,"gap":0,"final_busy":0,"draw":3}
+	assert(C._draw_before(regular,{"entries":0,"gap":1,"final_busy":0,"draw":0}))
+	assert(C._draw_before(regular,{"entries":0,"gap":0,"final_busy":1,"draw":0}))
+	print("PASS cup rotation, archive window and eligibility priorities")
+
 func _initialize()->void:
+	_check_rotation()
 	var c:=Game.fresh_career()
 	c["matches"]=30
 	World.ensure_world(c)

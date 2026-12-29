@@ -155,10 +155,31 @@ static func _fixture_roles(c: Dictionary,entry: Dictionary,players: Array) -> Di
 	if players.any(func(p):return not p.id in entry.roster): record=record.duplicate()
 	return ClubRoles.stable_plan(players,record,human_role)
 
+const ROTATION_CUPS := 5
+
+# The archive is newest first. Count appearances, never wins or maps.
+static func _recent_entries(archive: Array) -> Dictionary:
+	var counts := {}
+	for i in range(mini(ROTATION_CUPS,archive.size())):
+		for team in archive[i].get("teams",[]):
+			var key:=str(team.get("key",""))
+			if key.is_empty() or key=="player": continue
+			counts[key]=int(counts.get(key,0))+1
+	return counts
+
+static func _draw_before(x: Dictionary,y: Dictionary) -> bool:
+	if x.gap!=y.gap: return x.gap<y.gap
+	if x.final_busy!=y.final_busy: return x.final_busy<y.final_busy
+	if x.entries!=y.entries: return x.entries<y.entries
+	if x.draw!=y.draw: return x.draw<y.draw
+	return x.team.key<y.team.key
+
 # Draw from real, distinct fives. Prioritize a similar rating for the
 # player's bracket and rotate NPC-only fields without consuming match RNG.
 static func field(c: Dictionary,start: int,with_player: bool) -> Array:
-	var rookie: bool=state(c)["archive"].is_empty()
+	var archive: Array=state(c)["archive"]
+	var rookie:=archive.is_empty()
+	var recent:=_recent_entries(archive)
 	var teams: Array=[]
 	var used: Dictionary={}
 	var target:=0.0
@@ -181,13 +202,10 @@ static func field(c: Dictionary,start: int,with_player: bool) -> Array:
 		# Prefer a full starting five on both dates, without closing the
 		# bracket to a team that may need cover in the final.
 		var final_busy:=players.filter(func(p):return not Activity.work_status(p,start+1,TIME).is_empty()).size()
-		var draw:=posmod(("%s/cup/%d"%[key,start]).hash(),2147483647)
+		var draw:=hash([start,str(key)])
 		var gap:=floori(absf(average(players)-target)/100.0) if with_player else 0
-		pool.append({"team":entry,"gap":gap,"draw":draw,"final_busy":final_busy})
-	pool.sort_custom(func(x,y):
-		if x.gap!=y.gap: return x.gap<y.gap
-		if x.final_busy!=y.final_busy: return x.final_busy<y.final_busy
-		return x.draw<y.draw)
+		pool.append({"team":entry,"gap":gap,"draw":draw,"final_busy":final_busy,"entries":recent.get(entry.key,0)})
+	pool.sort_custom(_draw_before)
 	for row in pool:
 		if row.team.roster.any(func(id):return used.has(id)): continue
 		for id in row.team.roster: used[id]=true

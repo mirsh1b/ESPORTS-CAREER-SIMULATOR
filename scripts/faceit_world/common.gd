@@ -187,6 +187,9 @@ static func _append(profile: Dictionary, entry: Dictionary, delta: int, totals: 
 		var period := Rules.season_period(match_day)
 		RecentStats.record_season_peak(profile,entry,period,(period-1)*Rules.SEASON_DAYS+1)
 	if profile.has("career_life"):
+		var peak:=maxi(int(profile.career_life.peak_elo),int(profile.get("peak_elo",old_elo)))
+		if match_day>0 and int(profile.elo)>maxi(old_elo,peak) and not profile.get("is_alias",false):
+			preload("res://scripts/match_controller_rules.gd").milestone(profile,"PEAK",match_day)
 		profile["career_life"]["peak_elo"] = maxi(int(profile["career_life"]["peak_elo"]), int(profile["elo"]))
 	if profile.has("peak_elo"):
 		profile["peak_elo"] = maxi(int(profile["peak_elo"]), int(profile["elo"]))

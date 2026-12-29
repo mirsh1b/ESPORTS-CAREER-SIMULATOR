@@ -44,7 +44,7 @@ static func contacts(c: Dictionary,members: Array) -> Array:
 	var day:=int(c["day"])
 	for raw in view["friends"]:
 		var id:=str(raw)
-		if id.is_empty() or id=="you" or id in members: continue
+		if id.is_empty() or id=="you" or id in members or id in c.get("pro_career",{}).get("amateur",{}).get("reserves",[]): continue
 		# Never resolve an alias to the physical owner's profile.
 		var p: Dictionary=c.get("faceit_accounts",{}).get("npc",{}).get(id,{}) if id.begins_with("npc_alt_") else R.person(c,id,view)
 		var data:=Five.contact(id,p)

@@ -847,8 +847,8 @@ func _can_start_rest() -> bool:
 func _calendar_rest() -> void:
 	activities_controller._calendar_rest()
 
-func _calendar_rest_for(minutes: int, speed: int = 0) -> void:
-	await activities_controller._calendar_rest_for(minutes, speed)
+func _calendar_rest_for(minutes: int, speed: int = 0, nap: bool = false) -> void:
+	await activities_controller._calendar_rest_for(minutes, speed, nap)
 
 func _morning_segment_committed(stamp: int) -> void:
 	activities_controller._morning_segment_committed(stamp)

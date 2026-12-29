@@ -11,7 +11,7 @@ static func _scout_player(c: Dictionary) -> Dictionary:
 	return p
 
 static func _scout_context(c: Dictionary,after_trial: bool=false,ensure_population: bool=false,window: Dictionary={}) -> Dictionary:
-	var candidate:=_scout_player(c)
+	var candidate:=_scout_player(c).duplicate()
 	var w:=window if not window.is_empty() else Review.window(c,int(c["day"]),true)
 	var report:=Review.report(w,candidate)
 	# No world scan and no rewriting a real earlier decision with today's
@@ -81,7 +81,8 @@ static func scout(c: Dictionary) -> void:
 		if i < current_tier and not (i == current_tier - 1 and (DynamicCareer.transfer_approved(c) or int(s["bench_since"]) > 0)):
 			continue
 		var exposure: int = int(Accounts.value(c,"main","matches",0)) if i == 0 else int(s["appearances"].get(TIERS[i - 1], 0))
-		var prospect:=not ranked.is_empty() and Review.ranked_trial(ranked,ranked_role,i,day)
+		var cup_candidate:=i==0 and current.is_empty() and not ranked.is_empty() and day-int(s.get("cup_scout_day",-100))<=14
+		var prospect:=cup_candidate or (not ranked.is_empty() and Review.ranked_trial(ranked,ranked_role,i,day))
 		if not prospect and exposure < (8 if i == 0 else 10): continue
 		var admission: Dictionary={} if prospect else assessment(c,i)
 		if not prospect and not bool(admission["eligible"]): continue
@@ -100,11 +101,17 @@ static func scout(c: Dictionary) -> void:
 			var tag:=str(club_tag)
 			if int(ctx["clubs"][tag].get("tier",-1))!=i: continue
 			if not Review.Staff.STAFF.has(tag) or not ScoutDesk.can_review(s,tag,day,int(ctx["last"])): continue
+			if cup_candidate:
+				var life=load("res://scripts/team_life.gd")
+				var reputation:=int(life.summary(c,life.own_key(c)).get("scout_reputation",0))
+				ctx.applicant["cup_bonus"]=minf(3.0,1.0+reputation*0.02)
 			var fit:=_scout_decision(ctx,tag)
 			if fit.is_empty(): continue
 			if prospect:
 				fit["direct"]=false
-				if fit.get("approved",false) and not fit.get("needs_gain",false):
+				if cup_candidate and fit.get("approved",false):
+					fit["reason"]="После победы в любительском кубке приглашаем тебя на просмотр в Т3."
+				elif fit.get("approved",false) and not fit.get("needs_gain",false):
 					fit["reason"]="На FACEIT у тебя рейтинг %.2f за %d карт на позиции «%s». Хотим посмотреть, как ты сыграешь с командой на трёх картах."%[float(fit.role_rating),int(fit.on_role),Vacancy.ROLES[ranked_role]]
 			fit["source"]="T3_SCOUT" if i==0 else "CLUB_SCOUT"
 			Review.remember(s,tag,fit,ctx["window"])
@@ -140,6 +147,7 @@ static func scout(c: Dictionary) -> void:
 				var invitation: Dictionary={"tag":tag,"expires":day+10,"source":source,"scout_fit":fit.duplicate()}
 				invitation.merge(fit.get("referral",{}))
 				s["invitations"].append(invitation)
+				DynamicCareer.ControllerRules.milestone(c,"INVITE",day)
 				ScoutDesk.mark(s,tag,"INVITE",day)
 				note(c, "Trial invitation from %s." % tag)
 			if s["invitations"].size() + s["offers"].size() >= 3:
@@ -200,6 +208,7 @@ static func recommended_trial(c: Dictionary,sponsor: String) -> bool:
 	Review.remember(s,tag,fit,ctx["window"])
 	if not bool(fit.get("approved",false)): return false
 	ScoutDesk.mark(s,tag,"INVITE",day)
+	DynamicCareer.ControllerRules.milestone(c,"INVITE",day)
 	s["invitations"].append({"tag":tag,"expires":day+10,"recommended_by":sponsor,"recommended_name":str(person["name"]),"source":"NETWORK","scout_fit":fit})
 	# Preserve the regular club workflow and its existing contract test.
 	note(c,"Trial invitation from %s."%tag)

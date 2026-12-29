@@ -13,6 +13,9 @@ func _initialize() -> void:
 	for index in range(5):
 		D.activity(c,"TRAINING")
 	assert(s["goal"]["status"]=="COMPLETED")
+	assert(is_equal_approx(s.motivation,75.0))
+	# A single bad day cannot erase a healthy player's motivation.
+	s.motivation=58.0
 	for index in range(5):
 		D.match_result(c,"FACEIT",0.5,false)
 	assert(s["phase"]=="CAREER CRISIS")
@@ -20,7 +23,11 @@ func _initialize() -> void:
 	var initial := float(s["motivation"])
 	for index in range(3):
 		D.activity(c,"REST")
-	assert(is_equal_approx(float(s["motivation"]),initial+6.0))
+	assert(is_equal_approx(initial,52.0))
+	assert(is_equal_approx(float(s["motivation"]),initial+2.0))
+	D.activity(c,"SLEEP")
+	assert(is_equal_approx(s.motivation,54.0))
+	s.motivation=67.0
 	for index in range(5):
 		D.match_result(c,"FACEIT",1.5,true)
 	assert(s["phase"]=="BREAKTHROUGH")

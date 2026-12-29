@@ -420,7 +420,7 @@ static func _details_snapshot(ui,body: Control,state: Dictionary) -> void:
 	bar.add_theme_stylebox_override("background",Hub._flat(Hub.LINE,4))
 	bar.add_theme_stylebox_override("fill",Hub._flat(GREEN,4))
 	var factors:=Hub.row(card,15)
-	var hint:=Hub.label("Просмотры и праки дают опыт до %.0f. Дальше нужны официалки."%ProGame.PRACTICE_CAP if tight else "Просмотры и клубные праки дают опыт до уровня %.0f. Официальные карты повышают адаптацию даже при поражении."%ProGame.PRACTICE_CAP,15,DIM,true)
+	var hint:=Hub.label("Кубки, праки и просмотры дают опыт до %.0f. Дальше нужны официалки."%ProGame.PRACTICE_CAP if tight else "Кубки любителей, праки и просмотры дают опыт до уровня %.0f. Официальные карты повышают адаптацию даже при поражении."%ProGame.PRACTICE_CAP,15,DIM,true)
 	hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	factors.add_child(hint)
 	for tier in ["T3","T2","T1"]:

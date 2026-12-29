@@ -45,6 +45,8 @@ static func _contacts(c:Dictionary,entry:Dictionary)->Dictionary:
 			if peer=="you" or A.owner_id(peer)!=peer: continue
 			var contact:=Contacts.row(c,mate,A.owner(c,peer),int(c.day))
 			if contact.get("status")!="FORMER" and int(contact.get("cooldown",0))<=int(c.day): known[peer]=true
+	if entry.get("key","")=="player" and R.active(c):
+		for id in c.pro_career.amateur.get("reserves",[]): known[id]=true
 	for peer in denied: known.erase(peer)
 	return known
 
@@ -55,8 +57,10 @@ static func offer(c:Dictionary,e:Dictionary,entry:Dictionary,out:Dictionary,why:
 	if bool(e.get("rookie",c.get("pro_career",{}).get("amateur_circuit",{}).get("archive",[]).is_empty())): limit=mini(limit,999)
 	var busy:=Activity.faceit_busy_index(c)
 	var home:Array=c.get("pro_career",{}).get("amateur",{}).get("roster",[])
+	var reserves:Array=c.pro_career.amateur.get("reserves",[]) if R.active(c) else []
 	var pool:Array=[]
 	for id in _contacts(c,entry):
+		if id in reserves and entry.get("key","")!="player": continue
 		if used.has(id) or busy.has(id) or id in home or not R.membership_reason(c,id).is_empty(): continue
 		var p:=A.owner(c,id)
 		var elo:=int(p.get("elo",0))
@@ -67,6 +71,7 @@ static func offer(c:Dictionary,e:Dictionary,entry:Dictionary,out:Dictionary,why:
 		var link:=Inbox.existing_state(c,id)
 		if entry.roster.any(func(member):return member in other.get("blocked",[]) or member in link.get("blocked",[])): continue
 		var cost:=absi(elo-avg)+(0 if p.get("preferred_role")==out.get("preferred_role") else 100)
+		if id in reserves: cost-=500
 		pool.append({"id":id,"name":str(p.name),"elo":elo,"role":str(p.get("preferred_role","")),"cost":cost})
 	pool.sort_custom(func(x,y):return x.cost<y.cost if x.cost!=y.cost else x.id<y.id)
 	return {"team":entry.name,"title":e.name,"out":out.id,"missing":str(out.name),"why":why,"avg":avg,"limit":limit,"candidates":pool.slice(0,3),"bo":Format.best_of(e)}

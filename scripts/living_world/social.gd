@@ -367,6 +367,7 @@ static func _mix_fixtures(s: Dictionary, by_id: Dictionary, day: int, rng: Rando
 			var match_row: Dictionary = row.duplicate()
 			match_row["map"] = result.get("map","")
 			Chronicle.match_result(person,match_row,day,"AMATEUR")
+			Attributes.ProGame.record(Attributes.ensure(person),"AMATEUR",int(result["round_count"]),"SCRIM")
 			Attributes.practice(person,str(result["map"]),str(row["role"]),float(row["rating"]),true,"AMATEUR",int(result["round_count"]),day)
 			Roles.experience(person,str(row["role"]),0.35)
 			Form.update(person,"MATCH",day,float(row["rating"]),won==(int(row["team"])==0),int(result["round_count"]),true)

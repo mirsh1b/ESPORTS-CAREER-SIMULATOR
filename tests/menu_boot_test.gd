@@ -116,13 +116,15 @@ func _run() -> void:
 	var birth := menu.find_child("MenuBirthDate",true,false) as Control
 	var birth_status := birth.find_child("MenuBirthStatus",true,false) as Label
 	var year := birth.find_child("MenuBirthYear",true,false) as OptionButton
+	var ages := birth.find_child("MenuStartAge",true,false) as OptionButton
 	var month := birth.find_child("MenuBirthMonth",true,false) as OptionButton
 	var date := birth.find_child("MenuBirthDay",true,false) as OptionButton
 	var confirm := menu.find_child("MenuCreateConfirm",true,false) as Button
 	var name_input := menu.get("name_input") as LineEdit
 	assert(birth.is_visible_in_tree() and birth.get_global_rect().position.x<gallery.get_global_rect().position.x)
 	assert(birth_status.text.contains("02.12.2026") and confirm.disabled)
-	assert(year.get_selected_id()==2010 and month.get_selected_id()==12 and date.get_selected_id()==1)
+	assert(ages.item_count==6 and ages.get_selected_id()==18)
+	assert(year.get_selected_id()==2008 and month.get_selected_id()==12 and date.get_selected_id()==2)
 	name_input.text="ДатаРождения"
 	name_input.text_changed.emit(name_input.text)
 	assert(not confirm.disabled)
@@ -131,6 +133,13 @@ func _run() -> void:
 		assert(index>=0 and not picker.is_item_disabled(index))
 		picker.select(index)
 		picker.item_selected.emit(index)
+	for age in range(18,24):
+		choose.call(ages,age)
+		assert(ages.get_selected_id()==age and year.get_selected_id()==2026-age and not confirm.disabled)
+		assert(menu.get("creation_birth_date")==Vector3i(2026-age,12,2))
+	menu.call("_update_creation_history",360)
+	assert(ages.get_selected_id()==23 and menu.get("creation_birth_date")==Vector3i(2004,11,26))
+	menu.call("_update_creation_history",1)
 	choose.call(year,2003)
 	choose.call(month,1)
 	assert(not confirm.disabled and birth_status.text.contains("23 года"))

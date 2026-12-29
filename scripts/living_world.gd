@@ -14,6 +14,7 @@ static func _plan_personal_sleep(s: Dictionary,p: Dictionary,day: int,newcomer: 
 	var window:=Activity.sleep_window(p,day)
 	var ledger:=Activity.ledger(p)
 	ledger["sleep_plan_day"]=day
+	ledger["sleep_target"]=Form.npc_sleep_target(p,day)
 	# The new identity has no recorded time before its debut day.
 	var start:=maxi(0,window.x) if newcomer else window.x
 	ledger["sleep_plan_start"]=Activity.LifeTime.stamp(day,start)
@@ -95,7 +96,8 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 		for field in ["last_end","aim_until","aim_cup_until"]:
 			start=maxi(start,int(ledger.get(field,Activity.LifeTime.NONE)))
 		start=maxi(start,int(p.get("dm_last_end",Activity.LifeTime.NONE)))
-		var minutes:=mini(Form.npc_sleep_target(p,day),maxi(0,at-start))
+		var target:=int(ledger["sleep_target"]) if ledger.has("sleep_target") else Form.npc_sleep_target(p,day)
+		var minutes:=mini(target,maxi(0,at-start))
 		if busy.has(id) or Activity.dm_busy(c,id,day,minute) or Activity.aim_busy(p,day,minute): minutes=0
 		ledger["sleep_plan_end"]=at
 		Form.npc_sleep(p,day,minutes,at)
@@ -222,7 +224,12 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 		if clocked:
 			var club:=str(p.get("career_life",{}).get("club",""))
 			var competitive: bool=bool(club_competition.get(club,false)) if not club.is_empty() else Activity.category(p) in ["TALENT","GRINDER","SEMI_PRO"]
-			condition=Activity.LifePhase.update(p,day,club,not club.is_empty() and not starters.has(str(p["id"])),competitive)
+			var benched:=not club.is_empty() and not starters.has(str(p["id"]))
+			var previous:=str(p.career_life.get("starting_for",""))
+			if benched and previous==club and not Injuries.blocked(p,day):
+				Form.ControllerRules.milestone(p,"BENCHED",day)
+			p.career_life["starting_for"]="" if benched else club
+			condition=Activity.LifePhase.update(p,day,club,benched,competitive)
 		var medical := Injuries.daily(p,day,injury_seed)
 		if not medical.is_empty():
 			var e: Dictionary = medical["episode"]
@@ -233,6 +240,7 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 		if clocked:
 			_plan_personal_sleep(s,p,day)
 		else: condition=Form.npc_sleep(p,day)
+		Form.ControllerRules.daily(p,day)
 		AdaptiveTraining.daily(p,day)
 		var life: Dictionary = p["career_life"]
 		# Age synchronization already normalizes/migrates development and

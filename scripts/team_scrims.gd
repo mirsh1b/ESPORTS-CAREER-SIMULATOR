@@ -33,7 +33,10 @@ static func _entry(c: Dictionary,tag: String,tier: String,human: bool,context: D
 	var lineup: Array
 	if tier=="AMATEUR":
 		var roster: Array=["you"]+c.pro_career.amateur.roster if human else c.living_world.mixes[tag].roster
-		lineup=load("res://scripts/amateur_circuit.gd").lineup(c,{"key":"player" if human else tag,"roster":roster},day,false)
+		if human:
+			var chosen:=Team.AmateurPlan.select(c,Team.AmateurPlan.raw_team(c,tag,roster),day,minute,Slots.LENGTH)
+			return chosen if chosen.ids.size()==5 and "you" in chosen.ids else {}
+		lineup=load("res://scripts/amateur_circuit.gd").lineup(c,{"key":tag,"roster":roster},day,false)
 	else:
 		lineup=load("res://scripts/club_market.gd").lineup(c,tag,human,Callable(),context,true)
 	return Team.entry(c,tag,tier,lineup,day,minute)
@@ -76,6 +79,11 @@ static func opponents(c: Dictionary,day: int) -> Array:
 		result.append({"tag":id,"name":Data.club_display_name(id) if pro else b.get("name",id),
 			"tier":["T3","T2","T1"][int(b.tier)] if pro else "Любители",
 			"order":("%s/%s/%d"%[tag,id,day]).hash()})
+	if not pro:
+		for id in c.get("club_market",{}).get("clubs",{}):
+			var club: Dictionary=c.club_market.clubs[id]
+			if int(club.tier)!=0 or club.roster.size()<5: continue
+			result.append({"tag":id,"name":Data.club_display_name(id),"tier":"T3","order":("%s/%s/%d"%[tag,id,day]).hash()})
 	result.sort_custom(func(a,b):return a.order<b.order)
 	return result
 
@@ -181,15 +189,18 @@ static func _request(c: Dictionary,rival: String,day: int,start: int,map_name: S
 		return _reject("Оставь время на отдых между праками.")
 	if pro and context.is_empty(): context=load("res://scripts/club_market.gd").lineup_context(c,true)
 	var pool: Dictionary=context.clubs if pro else c.get("living_world",{}).get("mixes",{})
-	if rival==tag or not pool.has(rival) or (pro and (not pool.has(tag) or pool[rival].tier!=pool[tag].tier)):
+	var challenge: bool=not pro and not pool.has(rival) and int(c.get("club_market",{}).get("clubs",{}).get(rival,{}).get("tier",-1))==0
+	if rival==tag or (not pool.has(rival) and not challenge) or (pro and (not pool.has(tag) or pool[rival].tier!=pool[tag].tier)):
 		return _reject("Соперник больше не доступен в твоём дивизионе.")
 	var tier: String=["T3","T2","T1"][int(pool[tag].tier)] if pro else "AMATEUR"
 	var slot:={"id":"%s/%s/%d/%d/%s"%[tag,rival,day,start,map_name],"club":tag,"rival":rival,
-		"name":Data.club_display_name(rival) if pro else pool[rival].get("name",rival),
+		"name":Data.club_display_name(rival) if pro or challenge else pool[rival].get("name",rival),
 		"day":day,"start":start,"duration":Slots.LENGTH,"kind":"SCRIM","focus":"SCRIM",
 		"booked":true,"captain_id":leader,"map":map_name,"teams":[],"incoming":invitation}
 	for side in 2:
-		var t:=_entry(c,tag if side==0 else rival,tier,side==0,context,start,day)
+		var side_tier: String="T3" if challenge and side==1 else tier
+		if challenge and side==1: context=load("res://scripts/club_market.gd").lineup_context(c,true)
+		var t:=_entry(c,tag if side==0 else rival,side_tier,side==0,context,start,day)
 		if pro and not t.is_empty():
 			var with_guest:=Team.Tryouts.visiting(c,t,day)
 			if with_guest.has("trial_id") and _conflict(c,with_guest,day,start).is_empty():
@@ -230,7 +241,14 @@ static func ready(c: Dictionary,slot: Dictionary) -> String:
 	var blocked:=reason(c)
 	if not blocked.is_empty(): return blocked
 	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
-	for team in slot.teams:
+	for i in slot.teams.size():
+		var team: Dictionary=slot.teams[i]
+		if team.tier=="AMATEUR" and "you" in team.ids:
+			var ready_team:=Team.AmateurPlan.select(c,team,c.day,slot.start,Slots.LENGTH,live,true)
+			if ready_team.ids.size()!=5 or "you" not in ready_team.ids:
+				return "Нет свободной пятёрки. "+Team.AmateurPlan.reason(c,ready_team)
+			team=ready_team
+			slot.teams[i]=team
 		if Team.lineup(c,team,c.day,live,slot.start).size()!=5:
 			return "Изменился состав или игрок недоступен. Прак отменён."
 	return ""
@@ -257,6 +275,7 @@ static func prepare(c: Dictionary,id: String) -> Dictionary:
 	if pro: lobby["pro_tier"]=tier
 	market.prepare_lobby(lobby,map_name)
 	Team.Chemistry.freeze(c,lobby,day)
+	Team.AmateurPlan.tactics(c,lobby,[home,away],map_name)
 	var sim=load("res://scripts/match_simulator.gd").new()
 	var result: Dictionary=sim.start_match(c,map_name,-1,lobby)
 	var a:={"tag":tag,"name":Team.team_snapshot(c,home).name}
@@ -289,7 +308,9 @@ static func arrive(c: Dictionary,slot: Dictionary,prompt: Callable,busy: bool) -
 		Slots.close(c,slot,"CANCEL","Смена команды")
 		return
 	if c.calendar.minute<slot.start:
-		if prompt.is_valid() and not busy: await prompt.call("REMINDER",slot,"",null)
+		if prompt.is_valid() and not busy:
+			var warning:="" if int(c.calendar.energy)>=Calendar.MATCH_ENERGY and float(Team.Form.ensure(c).fatigue)<48.0 else "До начала лучше отдохнуть. Проверь энергию и усталость."
+			await prompt.call("REMINDER",slot,warning,null)
 		return
 	var why:="Ты занят другой активностью." if busy else ready(c,slot)
 	var joined:=false

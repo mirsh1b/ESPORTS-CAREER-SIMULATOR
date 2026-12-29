@@ -45,7 +45,13 @@ func _worker_budget() -> void:
 	assert(queue.limit==10 and queue.field_limit==9)
 	memory.free=6144*mib-1
 	queue.set_budget(memory,12)
-	assert(queue.limit==5 and queue.field_limit==3)
+	assert(queue.limit==10 and queue.field_limit==3)
+	memory.free=3072*mib
+	queue.set_budget(memory,12)
+	assert(queue.limit==10 and queue.field_limit==2)
+	memory.free-=1
+	queue.set_budget(memory,12)
+	assert(queue.limit==6 and queue.field_limit==2)
 	memory.free=1200*mib
 	assert(queue.set_budget(memory,12)==1200*mib)
 	assert(queue.limit==3 and queue.field_limit==2)
@@ -151,6 +157,42 @@ func _ambiguous_boundary(manager: Node,path: String) -> void:
 	assert(got.data.a.b==42 and got.data.z.length()==16*1024*1024 and got.data.faceit_players[0].id=="npc_1")
 	print("PASS nested field boundary replay")
 
+func _slot_worker(manager: Node,base: String) -> void:
+	var path:=base.get_base_dir().path_join("career_"+str(Time.get_ticks_usec())+".json")
+	var summary:=path+".launcher-profile.json"
+	var file:=FileAccess.open(path,FileAccess.WRITE)
+	file.store_string('{"player_name":"Parallel","elo":850,"day":12,"combat_history_recovery_v1":1,"earned_world_upgrade_v1":1,"padding":"')
+	file.store_string("p".repeat(8*1024*1024))
+	file.store_string('"}')
+	file.close()
+	var hash:=FileAccess.get_sha256(path)
+	var thread:=Thread.new()
+	var error:=thread.start(manager._prepare_scene_slot.bind(path,"res://scenes/main.tscn"))
+	assert(error==OK)
+	var checked: Dictionary=thread.wait_to_finish()
+	assert(checked.normalized and checked.digest==hash and checked.data.elo==850)
+	assert(checked.data.padding.length()==8*1024*1024)
+	var info: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(summary))
+	assert(info.name=="Parallel" and info.day==12 and info.bytes==FileAccess.get_size(path))
+	# Identical summaries require no temp file or atomic replacement.
+	var temp:=FileAccess.open(summary+".tmp",FileAccess.WRITE)
+	temp.store_string("sentinel")
+	temp.close()
+	manager._write_launcher_profile(path,checked.data,true)
+	assert(FileAccess.get_file_as_string(summary+".tmp")=="sentinel")
+	DirAccess.remove_absolute(summary+".tmp")
+	var before:=FileAccess.get_sha256(summary)
+	DirAccess.remove_absolute(path)
+	file=FileAccess.open(path+".bak",FileAccess.WRITE)
+	file.store_string('{"player_name":"Backup","elo":770}')
+	file.close()
+	var backup: Dictionary=manager._prepare_scene_slot(path,"res://scenes/main.tscn")
+	assert(backup.path==path+".bak" and backup.data.elo==770)
+	assert(FileAccess.get_sha256(summary)==before)
+	DirAccess.remove_absolute(summary)
+	DirAccess.remove_absolute(path+".bak")
+	print("PASS worker verifies primary while normalizing, reuses profile and leaves backup metadata alone")
+
 func _check_scene_handover(manager: Node,path: String) -> void:
 	var current:={"player_name":"Scene","elo":850,"combat_history_recovery_v1":1,"earned_world_upgrade_v1":1,
 		"faceit_players":[{"id":"npc_1","elo":391},{"id":"npc_1","elo":710}]}
@@ -226,6 +268,7 @@ func _run() -> void:
 	DirAccess.remove_absolute(path+".bak")
 	_ambiguous_boundary(manager,path)
 	_check_scene_handover(manager,path)
+	_slot_worker(manager,path)
 	manager.free()
 	DirAccess.remove_absolute(path)
 	print("PASS career restore recovery")

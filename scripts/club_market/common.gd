@@ -574,6 +574,11 @@ static func _sync_life(c: Dictionary, s: Dictionary, day: int, known_players: Di
 			continue
 		Chronicle.observe(p,day)
 		data["club"] = next
+		var morale=preload("res://scripts/match_controller_rules.gd")
+		if next.is_empty(): morale.milestone(p,"RELEASED",day)
+		elif old.is_empty() and not data.get("contract_reward",false):
+			data["contract_reward"]=true
+			morale.milestone(p,"CONTRACT",day)
 		if not next.is_empty() and p.get("academy_v1") is Dictionary:
 			var academy_tag:=str(p["academy_v1"].get("club",""))
 			Academy.finish(p,academy_tag,day)

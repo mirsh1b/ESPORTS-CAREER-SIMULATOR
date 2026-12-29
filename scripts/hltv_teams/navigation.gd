@@ -30,6 +30,20 @@ static func draw_nav(parent: Control,pad: float,width: float,current: String,cal
 	K.block(parent,0,0,parent.size.x,85,K.CARD)
 	K.block(parent,0,84,parent.size.x,1,K.LINE)
 	var x:=pad
+	# Keep every section reachable on narrow career pages, including the
+	# personal links which otherwise overlap Results, News and Generations.
+	if width<1550:
+		var logo:=112.0 if width>=1050 else 0.0
+		if logo>0: K.txt(parent,"HLTV",x,4,logo,72,37,K.WHITE,true).add_theme_font_override("font",K.DISPLAY)
+		x+=logo
+		var scale:=(width-logo-32.0)/1356.0
+		for item in TABS+PERSONAL:
+			var w:=floorf(float(item.back())*scale)
+			var active: bool=item[0]==current
+			var button:=_item(parent,item,x,w,active,callback)
+			K.txt(button,item[1],0,0,w,58,16 if scale>=0.74 else 14,K.BG if active else K.INK,true,K.MID)
+			x+=w+4
+		return
 	var large:=width>2340
 	K.icon(parent,"brand",x,19 if large else 26,47 if large else 34,K.BLUE)
 	K.txt(parent,"HLTV",x+(54 if large else 39),4,142,72,61 if large else 48,K.WHITE,true).add_theme_font_override("font",K.DISPLAY)

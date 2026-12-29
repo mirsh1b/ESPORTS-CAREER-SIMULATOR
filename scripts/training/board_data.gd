@@ -44,9 +44,9 @@ static func build(career: Dictionary, development: Dictionary, busy: bool, selec
 		last_session = "Последняя: %s · %s" % [title, Calendar.date_text(forecast.last_day)]
 	return {
 		"embedded": true, "selected_kind": selected, "ready": forecast.ready(), "reason": status,
-		"load": "%.2f / %.1f" % [forecast.used, Attributes.DAILY_PRACTICE_LIMIT],
+		"load": ("%.2f / %.1f" % [forecast.used, Attributes.DAILY_PRACTICE_LIMIT]).replace(".",","),
 		"load_ratio": clampf(forecast.used / Attributes.DAILY_PRACTICE_LIMIT, 0.0, 1.0),
-		"efficiency": "%.0f%%" % (forecast.efficiency * 100.0),
+		"efficiency": ("%.1f%%" % (forecast.efficiency * 100.0)).replace(".",","),
 		"duration": "%d мин" % Calendar.TRAIN_MINUTES, "energy_cost": "−%d" % Calendar.TRAIN_ENERGY,
 		"drills": rows, "week": week, "week_total": forecast.week_total, "week_max": forecast.week_max,
 		"week_partial": forecast.week_partial, "last_session": last_session,

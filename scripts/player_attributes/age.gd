@@ -198,12 +198,15 @@ static func _age_schema(data: Dictionary, profile: Dictionary, identity: String,
 				if not _finite_number(data.get(key)):
 					complete = false
 		if complete and data.get("is_player") is bool:
+			if data["is_player"] and not data.has("player_start_day"):
+				CreationBirth.migrate_player(profile,data)
 			# Retain the saved individual peak and exact last processed date.
 			data["age_model_version"]=AgeModel.VERSION
 			return
 	var id := identity if not identity.is_empty() else str(profile.get("id", "you"))
 	var player := id == "you"
 	var day := maxi(1, int(profile.get("day", 1)))
+	if player: CreationBirth.migrate_player(profile,data)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = (id + "/birthday").hash()
 	# Migration only restores these five numeric fields. Do not copy the
@@ -212,9 +215,9 @@ static func _age_schema(data: Dictionary, profile: Dictionary, identity: String,
 	for key in ["birth_day", "peak_age", "peak_ovr", "peak_reached_age", "start_ceiling"]:
 		var value: Variant=data.get(key)
 		if _finite_number(value): preserved[key]=value
-	var birth_day := 1 - roundi(START_AGE * YEAR_DAYS)
+	var birth_day: int
 	if player:
-		birth_day = Dates.day_from_date(CreationBirth.DEFAULT_DATE)
+		birth_day = int(preserved["birth_day"]) if preserved.has("birth_day") else CreationBirth.resolved_day(null,CreationBirth.player_start_day(profile))
 	else:
 		var old_age := clampi(int(data.get("age", 21)), 16, 40)
 		var life: Dictionary = profile.get("career_life",{}) if profile.get("career_life",{}) is Dictionary else {}
@@ -298,8 +301,9 @@ static func apply_initial_player_birth(profile: Dictionary, birth_day: int, star
 	var data: Variant = profile.get("development")
 	if not data is Dictionary or not bool(data.get("is_player",false)) or not data.has("birth_day"):
 		return false
-	if int(data["birth_day"])==birth_day: return true
 	data["birth_day"]=birth_day
+	data["player_start_day"]=start_day
+	data["training_start_day"]=start_day
 	_refresh_age(data,start_day,false,true)
 	# Existing snapshots came from the absent player's default during world
 	# history; none are lived days for this newly created character.
@@ -314,10 +318,10 @@ static func _refresh_age(data: Dictionary, day: int, decay: bool = true, force: 
 	var previous_day := int(data.get("age_day", day))
 	if not force and day <= previous_day:
 		return -1.0
-	var years := age_on_day(data,day,today_hint)
-	var exact := clampf(float(day - int(data["birth_day"])) / YEAR_DAYS, float(years), float(years) + 0.999)
+	var today := today_hint.parts if today_hint!=null and today_hint.day==day else _date(day)
+	var exact := Dates.exact_years(_date(int(data["birth_day"])),day,today)
 	var previous_exact := float(data.get("age_exact", exact))
-	data["age"] = years
+	data["age"] = floori(exact)
 	data["age_exact"] = exact
 	data["age_day"] = day
 	if decay: AgeModel.decay(data,previous_exact,exact,MECHANICS,MENTAL)

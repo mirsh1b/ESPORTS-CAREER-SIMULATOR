@@ -199,6 +199,9 @@ func _resize_type() -> void:
 		if supported(node): polish(node)
 
 func _on_node_added(node: Node) -> void:
+	# Exact controls already opt out of polish. Tabs and windows still
+	# need their motion hooks, even when they own their typography.
+	if node.has_meta(&"nr_exact_design") and bool(node.get_meta(&"nr_exact_design")) and not (node is TabContainer or node is Window): return
 	var root := get_parent()
 	if root==null or not (supported(node) or node is Window) or not root.is_ancestor_of(node): return
 	_pending.append(weakref(node))

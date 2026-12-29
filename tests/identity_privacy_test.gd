@@ -15,6 +15,12 @@ func _initialize() -> void:
 	var c := {"faceit_players":[p,q],"faceit_accounts":{"account_schema_v5":true,"own":{"main":a,"alt_1":b},"npc":{},"active":"main","signed_in":true},"link_channels":{"registered":true,"nickname":"Test User","link_uid":"link:you"}}
 	var you := {"id":"you"}
 	var before := c.duplicate(true)
+	var verification:=Privacy.visibility_snapshot(c)
+	check(Privacy.person_fields_visible(c,p,"you",verification),"verified public account")
+	check(not Privacy.person_fields_visible(c,q,"you",verification),"private account stays hidden")
+	var conflict:=c.duplicate(true)
+	conflict.faceit_players[1].faceit_account_uid="faceit_primary_npc_0001"
+	check(not Privacy.person_fields_visible(conflict,p,"you",Privacy.visibility_snapshot(conflict)),"conflicting UID stays hidden")
 	check(Privacy.public_npc(c,p),"public NPC")
 	check(not Privacy.public_npc(c,q),"private NPC")
 	check(c==before,"read-only")

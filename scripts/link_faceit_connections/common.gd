@@ -266,7 +266,9 @@ static func _verified_snapshot(c: Dictionary) -> Dictionary:
 	if not active is Dictionary or not workers is Dictionary: return {}
 	for contract in workers.values():
 		if not contract is Dictionary: return {}
-	var snapshot := Foundation.snapshot(c)
+	# Visibility needs the verified account ledger, not the three public
+	# identifiers for each person. Membership and loan checks are identical.
+	var snapshot := Foundation.ownership_snapshot(c)
 	return snapshot if snapshot["issues"].is_empty() else {}
 
 static func _owns_slot(snapshot: Dictionary,person_id: String,slot: String,uid: String) -> bool:

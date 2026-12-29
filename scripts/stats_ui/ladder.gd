@@ -96,21 +96,43 @@ static func _ladder_indices(ui, rankings: Array, season_ranks: Dictionary) -> Ar
 			return (av<bv if ascending else av>bv) if av!=bv else a<b)
 	return indices
 
+const LadderOrder=preload("res://scripts/roster_lookup.gd")
+const Leaders=preload("res://scripts/stats_ui/ladder_leaders.gd")
+
+# Keep only the best visible accounts, in the same ELO/ID order as the
+# full ladder. Do not reorder or hold references to the career roster.
+static func first_page(entries: Array,own_elo: int) -> Dictionary:
+	var top: Array=[]
+	var mine:={"id":"you","elo":own_elo}
+	var signed_in:=false
+	var rank:=1
+	for p in entries:
+		if p.id=="you": signed_in=true
+		elif LadderOrder.precedes(p,mine): rank+=1
+		if top.size()==LADDER_PAGE_SIZE and not LadderOrder.precedes(p,top.back()): continue
+		top.insert(top.bsearch_custom(p,LadderOrder.precedes),p)
+		if top.size()>LADDER_PAGE_SIZE: top.pop_back()
+	return {"top":top,"own_rank":rank if signed_in else 0}
+
 static func build_ladder(ui) -> void:
-	# Preserve the original live global order, filter and stable sort semantics.
-	# Startup has already migrated and validated the whole roster. This
-	# read still ranks live accounts on every click, including aliases.
-	var rankings: Array=World.account_ladder(ui.career) if ui.get("startup_complete")==true else Stats.ranking_profiles(ui.career)
+	var direct: bool=ui.ladder_sort=="ELO" and not ui.ladder_sort_ascending and ui.ladder_filter=="ALL" and ui.ladder_search.is_empty()
+	var indices: Array[int]=[]
+	var restored: bool=ui.get("startup_complete")==true
+	if restored and direct and ui.ladder_page==0:
+		var entries:=World.account_entries(ui.career)
+		var page:=first_page(entries,int(ui.career.get("elo",650)))
+		Leaders.build(ui,page.top,indices,{},true,page.own_rank,entries.size())
+		return
+	# Later pages, filters and alternative orders need the full global ranks.
+	var rankings: Array=World.account_ladder(ui.career) if restored else Stats.ranking_profiles(ui.career)
 	var own_rank:=0
 	for i in range(rankings.size()):
 		if rankings[i]["id"]=="you":
 			own_rank=i+1
 			break
-	var direct: bool=ui.ladder_sort=="ELO" and not ui.ladder_sort_ascending and ui.ladder_filter=="ALL" and ui.ladder_search.is_empty()
 	var season_ranks: Dictionary={}
-	var indices: Array[int]=[]
 	if not direct: indices=_ladder_indices(ui,rankings,season_ranks)
-	preload("res://scripts/stats_ui/ladder_leaders.gd").build(ui,rankings,indices,season_ranks,direct,own_rank)
+	Leaders.build(ui,rankings,indices,season_ranks,direct,own_rank,rankings.size())
 
 static func _stat_label(ui,parent: Control,value: String,px: int=13,tint: Color=STAT_INK,strong: bool=false) -> Label:
 	var label:=StatDesign.caption(ui,value,px,tint,strong)

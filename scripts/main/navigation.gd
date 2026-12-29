@@ -5,6 +5,37 @@ const State = preload("res://scripts/main/state.gd")
 
 var scene: State
 
+# Own at most one detached default ladder for this FACEIT session. A
+# detached page receives neither input nor theme changes from other sites.
+var _spare_ladder: Control
+
+func _drop_ladder() -> void:
+	if is_instance_valid(_spare_ladder): _spare_ladder.queue_free()
+	_spare_ladder=null
+
+func _exit_tree() -> void:
+	_drop_ladder()
+
+func _park_ladder(page_id: String) -> void:
+	if not scene.faceit_workspace or scene.faceit_login_required:
+		_drop_ladder()
+		return
+	if scene.active_page!="LADDER" or page_id=="LADDER": return
+	var page:=scene.page_container.get_node_or_null("FaceitLadderLeaders") as Control
+	if page==null or not page.has_meta("ladder_display"): return
+	_drop_ladder()
+	scene.page_container.remove_child(page)
+	_spare_ladder=page
+
+func take_ladder(display: Array) -> Control:
+	var page:=_spare_ladder
+	_spare_ladder=null
+	if not is_instance_valid(page): return null
+	if not display.is_empty() and page.get_meta("ladder_display",[])==display:
+		return page
+	page.queue_free()
+	return null
+
 
 func _init(parent_scene: State) -> void:
 	scene = parent_scene
@@ -102,6 +133,7 @@ func _show_page(page_id: String, startup: SceneTree=null) -> void:
 	if page_id == "AIM" and changed_page:
 		scene.aim_return_page = scene.active_page if not scene.active_page.is_empty() else "OVERVIEW"
 	if scene.active_page=="LIVE" and page_id!="LIVE": State.ProfileLiveMatch.clear_pin(scene)
+	_park_ladder(page_id)
 	scene.active_page = page_id
 	if scene.page_container == null:
 		return

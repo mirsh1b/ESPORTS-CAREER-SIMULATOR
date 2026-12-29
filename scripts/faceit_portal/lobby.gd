@@ -282,7 +282,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var top_count := 5 if reports or play else (4 if history else (3 if logged_in else 2))
 	if top.get_meta("nr_chrome_signature",[])==signature and sidebar.get_child_count()==(1 if logged_in else 0) and top.get_child_count()==top_count:
 		return
-	_clear(sidebar)
+	if not logged_in: _clear(sidebar)
 	_clear(top)
 	top.set_meta("nr_chrome_signature",signature)
 	if not logged_in:
@@ -297,74 +297,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 		back.clip_text=false
 		top.add_child(back)
 		return
-	var margin := MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	for edge in ["left","right","top","bottom"]:
-		margin.add_theme_constant_override("margin_"+edge,8)
-	sidebar.add_child(margin)
-	var nav := VBoxContainer.new()
-	nav.add_theme_constant_override("separation",5)
-	margin.add_child(nav)
-	if not play:
-		var wordmark := line(ui,nav,"FACEIT",36,WHITE,true)
-		SiteArt.heading(wordmark,ORANGE)
-		wordmark.add_theme_font_override("font",SiteArt.DISPLAY)
-		line(ui,nav,"CS2  ·  EU CENTRAL",11,MUTED,true)
-
-	var items := [
-		["PLAY","Играть",Callable(ui,"_faceit_open_play")],
-		["PROFILE","Профиль",Callable(ui,"_faceit_profile")],
-		["LADDER","Рейтинг",Callable(ui,"_show_page").bind("LADDER")],
-		["FACEIT_MONTHLY","Ладдер месяца",Callable(ui,"_show_page").bind("FACEIT_MONTHLY")],
-		["STATS","Статистика",Callable(ui,"_show_page").bind("STATS")],
-		["MATCHES","История матчей",Callable(ui,"_set_faceit_tab").bind("MATCHES")],
-		["SOCIAL","Друзья",Callable(ui,"_show_page").bind("SOCIAL")],
-		["LFG","Поиск пати",Callable(ui,"_open_faceit_social").bind("LFG")],
-		["LIVE","LIVE · Матчи",Callable(ui,"_open_live_list")],
-		["FACEIT_SEASON","Сезон",Callable(ui,"_show_page").bind("FACEIT_SEASON")],
-		["REPORTS","Жалобы",Callable(ui,"_set_faceit_tab").bind("REPORTS")]
-	]
-	for item in items:
-		var key := str(item[0])
-		if key in ["LADDER","SOCIAL","FACEIT_SEASON"]:
-			nav.add_child(HSeparator.new())
-		var selected: bool = ui.active_page==key or (ui.active_page=="FACEIT" and ui.faceit_tab==key)
-		var button := orange_button(ui,str(item[1]),item[2],false)
-		button.name = "FaceitNav" + key
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.custom_minimum_size.y = 41
-		button.clip_text = true
-		button.icon = Art.nav_icon("FACEIT" if key in ["HOME","PLAY"] else ("PROFILE" if key in ["ACCOUNTS","AVATARS"] else ("SOCIAL" if key in ["REPORTS","LFG"] else "CALENDAR" if key=="MATCHES" else key)),false)
-		button.add_theme_color_override("icon_normal_color",ORANGE if selected else WHITE)
-		button.add_theme_constant_override("icon_max_width",18)
-		button.add_theme_constant_override("h_separation",10)
-		if selected: button.add_theme_font_override("font",UISizes.TextReadability.BOLD)
-		var nav_style := _native_surface(Color("#38251f") if selected else Color.TRANSPARENT,Color.TRANSPARENT)
-		nav_style.set_border_width_all(0)
-		nav_style.content_margin_left=8
-		if selected:
-			nav_style.border_width_left=4
-			nav_style.border_color=ORANGE
-		button.add_theme_stylebox_override("normal",nav_style)
-		var highlighted := nav_style.duplicate() as StyleBoxFlat
-		highlighted.bg_color=Color("#492c1f") if selected else Color("#242831")
-		button.add_theme_stylebox_override("hover",highlighted)
-		button.add_theme_color_override("font_color",Color("#ff9a61") if selected else Color("#dae0ea"))
-		button.disabled = busy or (not logged_in and key!="PLAY")
-		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		SharedSkin.set_button_hint(button,ui._t("Finish the current activity first.") if busy else ui._t("Sign in to FACEIT first."))
-		nav.add_child(button)
-	var exit_button := orange_button(ui,"← В КАРЬЕРУ",Callable(ui,"_exit_faceit_workspace"),false)
-	exit_button.name = "ExitFaceit"
-	exit_button.disabled = busy
-	SharedSkin.set_button_hint(exit_button,ui._t("Finish the current activity first."))
-	nav.add_child(exit_button)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	nav.add_child(spacer)
-	nav.add_child(GameBrand.view(Vector2(0,54),false,"FaceitCareerBrand"))
+	_sidebar(ui,sidebar,busy,play)
 
 	if reports:
 		preload("res://scripts/faceit_ui/report_style.gd").topbar(ui,top,busy)
@@ -423,6 +356,105 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 		elo_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		elo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		elo_label.custom_minimum_size.x = 76
+
+# Only the selected buttons and the play-page wordmark change between tabs.
+# Rebuild for a different language or interaction lock so hints stay current.
+static func _sidebar(ui,sidebar: ScrollContainer,busy: bool,play: bool) -> void:
+	var active:=str(ui.faceit_tab if ui.active_page=="FACEIT" else ui.active_page)
+	var signature: Array=[ui.ui_language,busy]
+	if sidebar.get_child_count()==1:
+		var state: Dictionary=sidebar.get_child(0).get_meta("faceit_nav",{})
+		if state.get("signature")==signature:
+			if state.active!=active:
+				if state.buttons.has(state.active): _highlight_nav(state.buttons[state.active],false)
+				if state.buttons.has(active): _highlight_nav(state.buttons[active],true)
+				state.active=active
+			state.brand.visible=not play
+			state.region.visible=not play
+			return
+	_clear(sidebar)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for edge in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+edge,8)
+	sidebar.add_child(margin)
+	var nav := VBoxContainer.new()
+	nav.add_theme_constant_override("separation",5)
+	margin.add_child(nav)
+	var wordmark := line(ui,nav,"FACEIT",36,WHITE,true)
+	SiteArt.heading(wordmark,ORANGE)
+	wordmark.add_theme_font_override("font",SiteArt.DISPLAY)
+	var region:=line(ui,nav,"CS2  ·  EU CENTRAL",11,MUTED,true)
+	wordmark.visible=not play
+	region.visible=not play
+	var buttons: Dictionary={}
+	margin.set_meta("faceit_nav",{"signature":signature,"active":active,"buttons":buttons,"brand":wordmark,"region":region})
+
+	var items := [
+		["PLAY","Играть",Callable(ui,"_faceit_open_play")],
+		["PROFILE","Профиль",Callable(ui,"_faceit_profile")],
+		["LADDER","Рейтинг",Callable(ui,"_show_page").bind("LADDER")],
+		["FACEIT_MONTHLY","Ладдер месяца",Callable(ui,"_show_page").bind("FACEIT_MONTHLY")],
+		["STATS","Статистика",Callable(ui,"_show_page").bind("STATS")],
+		["MATCHES","История матчей",Callable(ui,"_set_faceit_tab").bind("MATCHES")],
+		["SOCIAL","Друзья",Callable(ui,"_show_page").bind("SOCIAL")],
+		["LFG","Поиск пати",Callable(ui,"_open_faceit_social").bind("LFG")],
+		["LIVE","LIVE · Матчи",Callable(ui,"_open_live_list")],
+		["FACEIT_SEASON","Сезон",Callable(ui,"_show_page").bind("FACEIT_SEASON")],
+		["REPORTS","Жалобы",Callable(ui,"_set_faceit_tab").bind("REPORTS")]
+	]
+	for item in items:
+		var key := str(item[0])
+		if key in ["LADDER","SOCIAL","FACEIT_SEASON"]:
+			nav.add_child(HSeparator.new())
+		var button := orange_button(ui,str(item[1]),item[2],false)
+		button.name = "FaceitNav" + key
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.custom_minimum_size.y = 41
+		button.clip_text = true
+		button.icon = Art.nav_icon("FACEIT" if key in ["HOME","PLAY"] else ("PROFILE" if key in ["ACCOUNTS","AVATARS"] else ("SOCIAL" if key in ["REPORTS","LFG"] else "CALENDAR" if key=="MATCHES" else key)),false)
+		button.add_theme_constant_override("icon_max_width",18)
+		button.add_theme_constant_override("h_separation",10)
+		if button.has_theme_font_override("font"): button.set_meta("nav_idle_font",button.get_theme_font("font"))
+		buttons[key]=button
+		_highlight_nav(button,key==active)
+		button.disabled = busy
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		SharedSkin.set_button_hint(button,ui._t("Finish the current activity first.") if busy else ui._t("Sign in to FACEIT first."))
+		nav.add_child(button)
+	var exit_button := orange_button(ui,"← В КАРЬЕРУ",Callable(ui,"_exit_faceit_workspace"),false)
+	exit_button.name = "ExitFaceit"
+	exit_button.disabled = busy
+	SharedSkin.set_button_hint(exit_button,ui._t("Finish the current activity first."))
+	nav.add_child(exit_button)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	nav.add_child(spacer)
+	nav.add_child(GameBrand.view(Vector2(0,54),false,"FaceitCareerBrand"))
+
+static func _highlight_nav(button: Button,selected: bool) -> void:
+	button.begin_bulk_theme_override()
+	button.add_theme_color_override("icon_normal_color",ORANGE if selected else WHITE)
+	if selected:
+		button.add_theme_font_override("font",UISizes.TextReadability.BOLD)
+	elif button.has_meta("nav_idle_font"):
+		button.add_theme_font_override("font",button.get_meta("nav_idle_font"))
+	else:
+		button.remove_theme_font_override("font")
+	var nav_style := _native_surface(Color("#38251f") if selected else Color.TRANSPARENT,Color.TRANSPARENT)
+	nav_style.set_border_width_all(0)
+	nav_style.content_margin_left=8
+	if selected:
+		nav_style.border_width_left=4
+		nav_style.border_color=ORANGE
+	button.add_theme_stylebox_override("normal",nav_style)
+	var highlighted := nav_style.duplicate() as StyleBoxFlat
+	highlighted.bg_color=Color("#492c1f") if selected else Color("#242831")
+	button.add_theme_stylebox_override("hover",highlighted)
+	button.add_theme_color_override("font_color",Color("#ff9a61") if selected else Color("#dae0ea"))
+	button.end_bulk_theme_override()
 
 static func _submit_search(_value: String, ui, entry: LineEdit) -> void:
 	ui._faceit_search_player(entry)

@@ -178,7 +178,7 @@ static func _pin_x(node: Control,left: float=0.0,right: float=1.0) -> void:
 	node.offset_left=origin-left*width
 	node.offset_right=end-right*width
 
-static func leaders(parent: Control,ui,rankings: Array,own_rank: int,width: float,context: Dictionary) -> void:
+static func leaders(parent: Control,ui,rankings: Array,own_rank: int,width: float,context: Dictionary,population: int) -> void:
 	var root:=Control.new();exact(root);root.name="LadderLeaderCards";parent.add_child(root)
 	# Bind immutable card content once. Only geometry follows the parent
 	# while the browser, sidebar and vertical scroll bar settle.
@@ -208,7 +208,7 @@ static func leaders(parent: Control,ui,rankings: Array,own_rank: int,width: floa
 			_pin_x(text_in(card,"МОЁ МЕСТО",13,u(16),u(13),w-u(32),u(20),AMBER,true))
 			var own_elo:=int(ui.career.get("elo",0))
 			_pin_x(text_in(card,"#%d"%own_rank if own_rank>0 else "—",44,u(16),u(28),w*0.43,u(55),PAPER,true,HORIZONTAL_ALIGNMENT_LEFT,MANROPE),0.0,0.43)
-			_pin_x(text_in(card,"из %d · TOP %s"%[rankings.size(),Kit.Stats.percent(own_rank,rankings.size()).replace(".",",")] if own_rank>0 else "Нет позиции",14,u(16),u(76),w*0.48,u(19),MUTED),0.0,0.48)
+			_pin_x(text_in(card,"из %d · TOP %s"%[population,Kit.Stats.percent(own_rank,population).replace(".",",")] if own_rank>0 else "Нет позиции",14,u(16),u(76),w*0.48,u(19),MUTED),0.0,0.48)
 			var bx:=w*badge_anchor
 			_pin_x(badge(card,own_elo,own_rank,bx,u(41),u(47)),badge_anchor,badge_anchor)
 			_pin_x(text_in(card,"%d ELO"%own_elo,26,bx+u(59),u(44),maxf(1,w-bx-u(71)),u(44),ORANGE,true),badge_anchor)
@@ -358,25 +358,61 @@ static func table(parent: Control,ui,rows: Array,context: Dictionary) -> void:
 				x+=cw
 	canvas.resized.connect(adjust);scroll.resized.connect(adjust);adjust.call_deferred()
 
-static func build(ui,rankings: Array,indices: Array[int],season_ranks: Dictionary,direct: bool,own_rank: int) -> void:
+# Compare only the values displayed by the ten rows and three leaders.
+# The transient ownership snapshot and live player dictionaries must never
+# survive this build. Recheck badges, portraits and ranks on every return.
+static func _display_key(ui,rows: Array,population: int,own_rank: int,wide: bool,context: Dictionary) -> Array:
+	var day:=int(ui.career.get("day",1))
+	var key: Array=[population,own_rank,int(ui.career.get("elo",0)),day,wide,ui.ui_language,ui.page_container.theme,rows]
+	for row in rows:
+		var id:=str(row[0].id)
+		var meta:=person_meta(ui,id)
+		key.append([meta[1],meta[2],Kit.AgeUI.hint(meta[0],day,"ru"),meta[0].is_empty(),
+			Kit.ClubBadge.current(ui,id,false,context),Art.account_avatar(ui.career,id)])
+	return key
+
+static func build(ui,rankings: Array,indices: Array[int],season_ranks: Dictionary,direct: bool,own_rank: int,population: int) -> void:
 	# Isolated body in the actual page; shared FACEIT shell remains responsible
 	# for navigation and the real browser/time chrome.
-	var width:=Kit.Layout.workspace_size(ui).x;var wide:=width>=u(1330);var total:=rankings.size() if direct else indices.size();var pages:=maxi(1,ceili(float(total)/Kit.LADDER_PAGE_SIZE))
+	var width:=Kit.Layout.workspace_size(ui).x;var wide:=width>=u(1330);var total:=population if direct else indices.size();var pages:=maxi(1,ceili(float(total)/Kit.LADDER_PAGE_SIZE))
 	ui.ladder_page=clampi(int(ui.ladder_page),0,pages-1)
+	var rows:Array=[];var offset:=int(ui.ladder_page)*Kit.LADDER_PAGE_SIZE
+	for i in range(offset,mini(offset+Kit.LADDER_PAGE_SIZE,total)):
+		var j:int=i if direct else indices[i];var e:=Kit.Stats.ranking_row(ui.career,rankings[j],j+1)
+		rows.append([e,int(season_ranks[e["id"]] if ui.ladder_sort=="SEASON ELO" else e["rank"])])
+	var context:=Kit.ClubBadge.ui_context(ui.career)
+	var display: Array=[]
+	if ui.get("navigation_controller")!=null:
+		if direct and ui.ladder_page==0:
+			display=_display_key(ui,rows,population,own_rank,wide,context)
+		var saved: Control=ui.navigation_controller.take_ladder(display)
+		if saved!=null:
+			ui.page_container.add_child(saved)
+			return
 	var outer:=MarginContainer.new();exact(outer);outer.name="FaceitLadderLeaders";outer.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	# Keep the theme local to the detached page across tab changes.
+	outer.theme=ui.page_container.theme
 	outer.add_theme_constant_override("margin_left",roundi(u(12)));outer.add_theme_constant_override("margin_right",roundi(u(12)))
-	var body:=box(outer,true,8);var context:=Kit.ClubBadge.ui_context(ui.career)
-	header(body,rankings.size(),width);leaders(body,ui,rankings,own_rank,width,context)
+	var body:=box(outer,true,8)
+	header(body,population,width);leaders(body,ui,rankings,own_rank,width,context,population)
 	var shell:=PanelContainer.new();exact(shell);shell.add_theme_stylebox_override("panel",skin(PANEL,LINE,10));body.add_child(shell)
 	var margin:=MarginContainer.new();exact(margin);margin.add_theme_constant_override("margin_left",roundi(u(15)));margin.add_theme_constant_override("margin_right",roundi(u(15)));margin.add_theme_constant_override("margin_top",roundi(u(5)));margin.add_theme_constant_override("margin_bottom",roundi(u(11)));shell.add_child(margin)
 	var content:=box(margin,true);var title_row:=box(content,not wide,4)
 	var title:=label("Все игроки",20,PAPER,true);title.custom_minimum_size.y=u(26);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title_row.add_child(title)
 	var note:=label("Матчи — за карьеру · показатели — последние 20 матчей",12,MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT if wide else HORIZONTAL_ALIGNMENT_LEFT);title_row.add_child(note)
 	spacer(content,3);controls(content,ui,wide);spacer(content,5);navigation(content,ui,pages,total,own_rank,"Top",wide);spacer(content,5)
-	var rows:Array=[];var offset:=int(ui.ladder_page)*Kit.LADDER_PAGE_SIZE
-	for i in range(offset,mini(offset+Kit.LADDER_PAGE_SIZE,total)):
-		var j:int=i if direct else indices[i];var e:=Kit.Stats.ranking_row(ui.career,rankings[j],j+1)
-		rows.append([e,int(season_ranks[e["id"]] if ui.ladder_sort=="SEASON ELO" else e["rank"])])
 	table(content,ui,rows,context);spacer(content,9);navigation(content,ui,pages,total,own_rank,"Bottom",wide)
 	var footer:=label("Данные текущей карьеры · Общий рейтинг аккаунтов",12,FAINT);footer.custom_minimum_size.y=u(18);body.add_child(footer)
+	if not display.is_empty():
+		outer.set_meta("ladder_display",display)
+		# Never restore an unsubmitted search, a typed page number, or scroll.
+		var invalidate:=func(_value): outer.remove_meta("ladder_display")
+		var search:=outer.find_child("FaceitLadderSearch",true,false) as LineEdit
+		search.text_changed.connect(invalidate)
+		for suffix in ["Top","Bottom"]:
+			var jump:=outer.find_child("LadderPageJump"+suffix,true,false) as SpinBox
+			jump.get_line_edit().text_changed.connect(invalidate)
+			jump.value_changed.connect(invalidate)
+		var scroll:=outer.find_child("LadderTableScroll",true,false) as ScrollContainer
+		scroll.get_h_scroll_bar().value_changed.connect(invalidate)
 	ui.page_container.add_child(outer)

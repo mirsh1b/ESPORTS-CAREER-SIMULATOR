@@ -10,6 +10,8 @@ const Calendar=preload("res://scripts/career_calendar.gd")
 static func reason(code: String,until: int=0) -> String:
 	match code:
 		"ACCEPTED": return "Принято"
+		"MARKET": return "Игрок хочет рассмотреть предложения клубов."
+		"COUNTER": return "Условия изменились. Обсуди срок заново."
 		"DECLINED": return "Отказ"
 		"COOLDOWN": return "Повтор с "+Calendar.date_text(until) if until>0 else "Повтор через 7 дней после ответа"
 		"PRO CLUB": return "Контракт с клубом"

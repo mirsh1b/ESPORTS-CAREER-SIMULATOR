@@ -1,4 +1,5 @@
 extends RefCounted
+const MixTerm=preload("res://scripts/mix_commitment.gd")
 
 const Staff = preload("res://scripts/club_staff.gd")
 const Special = preload("res://scripts/special_npc.gd")
@@ -266,7 +267,7 @@ static func state(c: Dictionary) -> Dictionary:
 			s[key] = defaults[key]
 	var used := {}
 	var life: Dictionary = c.get("living_world",{})
-	var reserved := {}
+	var reserved:=MixTerm.protected_ids(c,int(c.get("day",1)))
 	for tag in life.get("clubs",{}):
 		for id in life["clubs"][tag].get("roster", []):
 			reserved[str(id)] = true

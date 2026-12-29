@@ -523,6 +523,12 @@ static func observation(w: Dictionary,p: Dictionary,tag: String,position: Dictio
 	Board.annotate(fit,r,position,style,false)
 	return fit
 
+# Scouting interest only. Never change skill, match ratings or signing grades.
+static func youth_interest(p: Dictionary,tier: int,official: int) -> float:
+	if tier!=0 or official>0: return 0.0
+	var age:=int(p.get("development",{}).get("age",0))
+	return clampf((22-age)*0.6,0.0,3.0) if age>=14 and age<=21 else 0.0
+
 # A dated, private explanation for the applicant, never an agreement to sign.
 # The same staff member also compares NPC applicants with the same squad.
 static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary,alternative: Dictionary={},trial_mean: float=-1.0,fixed_role: String="",position: Dictionary={}) -> Dictionary:
@@ -533,7 +539,10 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 	if scout.is_empty() or tier<0 or tier>=TIERS.size() or role not in Roles.ROLES: return {}
 	var team:=squad(w,b,index)
 	var own:=grade(w,p,role,tier,tag)
-	if tier==0 and trial_mean<0.0: own+=clampf(float(p.get("cup_bonus",0.0)),0.0,3.0)
+	if tier==0 and trial_mean<0.0:
+		own+=clampf(float(p.get("cup_bonus",0.0)),0.0,3.0)
+		# Only the invitation benefits. The final comparison still uses actual trial maps.
+		if p.get("unsigned_rookie",false) and int(report(w,p).pro)==0: own+=youth_interest(p,tier,0)
 	var rival:=float(team["best"].get(role,0.0))
 	var other:=grade(w,alternative,role,tier,tag) if not alternative.is_empty() else 0.0
 	var coverage:=int(team["count"].get(role,0))

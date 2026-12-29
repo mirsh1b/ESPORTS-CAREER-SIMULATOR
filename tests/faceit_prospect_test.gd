@@ -7,6 +7,10 @@ const Market=preload("res://scripts/club_market.gd")
 const Tryouts=preload("res://scripts/club_tryouts.gd")
 
 func _initialize() -> void:
+	var young:={"development":{"age":17}}
+	assert(Review.youth_interest(young,0,0)==3.0)
+	assert(Review.youth_interest(young,1,0)==0.0 and Review.youth_interest(young,0,1)==0.0)
+	assert(Review.youth_interest({"development":{"age":22}},0,0)==0.0)
 	var c:=Data.fresh_career()
 	c.day=30
 	c.elo=4500
@@ -57,6 +61,7 @@ func _initialize() -> void:
 	assert(Pro.sign(c))
 	assert(s.contract.tier=="T2")
 	print("PASS FACEIT to T2 trial and signed contract")
+	_parallel_trials()
 	_entry_level()
 	_npc(1,20,1.35)
 	_npc(0,8,1.13)
@@ -193,3 +198,35 @@ func _npc(tier: int,games: int,rating: float) -> void:
 	assert(Tryouts.review(c,s,b,w,Market.free_agents(c,false),index))
 	assert(b.roster.any(func(d):return d.id==p.id and d.role=="AWP"))
 	print("PASS free FACEIT NPC, T",3-tier," tryout, rejection and signing")
+
+func _parallel_trials() -> void:
+	var c:=Data.fresh_career()
+	c.day=30
+	c.elo=4500
+	c.matches=20
+	var s:=Pro.state(c)
+	Fixture.ranked(c,20,1.4)
+	Pro._world_script().ensure_world(c)
+	Fixture.rotation(c,1)
+	Fixture.rotation(c,0)
+	s.next_scout=c.day
+	Pro.scout(c)
+	var tiers: Array=s.invitations.map(func(x):return x.scout_fit.tier)
+	assert(tiers.size()<=3 and "T2" in tiers and "T3" in tiers,str(tiers))
+	var lower: Dictionary=s.invitations[tiers.find("T3")]
+	var tag:=str(s.invitations[tiers.find("T2")].tag)
+	assert(Pro.start_trial(c,tag))
+	for map_name in ["MIRAGE","NUKE","ANCIENT"]:
+		Pro.record(c,true,{"player_rating":0.65,"won":false,"opponent":"TEST","map":map_name,"our_score":8,"enemy_score":16})
+	assert(s.trial.is_empty() and lower in s.invitations and s.t3_review_day==31)
+	var reports: Array=c.player_mail.messages.filter(func(x):return x.subject=="TRIAL_REPORT")
+	assert(reports.size()==1)
+	for value in ["MIRAGE","NUKE","ANCIENT","0.650","8:16","TEST"]:
+		assert(value in reports[0].detail)
+	var regular:=int(s.next_scout)
+	c.day=31
+	Pro.scout(c)
+	assert(not s.has("t3_review_day") and s.next_scout==regular)
+	assert(lower in s.invitations and s.invitations.size()<=3)
+	assert(s.invitations.any(func(x):return x.tag!=lower.tag and x.scout_fit.tier=="T3"))
+	print("PASS simultaneous T2/T3, coach letter and independent T3 follow-up")

@@ -166,7 +166,9 @@ static func _review_mixes(s: Dictionary, by_id: Dictionary, day: int, rng: Rando
 		if members.size()<4 or not members.all(func(member: Variant) -> bool: return by_id.has(member)) or (members.size()==5 and day-int(mix["created"])>=21 and rng.randf()<0.10):
 			_dissolve(s, by_id, str(id), day)
 	var player_team: Dictionary = c.get("pro_career",{}).get("amateur",{})
-	var player_roster: Array = player_team.get("roster",[]) if c.get("pro_career",{}).get("contract",{}).is_empty() and not bool(player_team.get("archived",false)) else []
+	var player_roster: Array=[]
+	if c.get("pro_career",{}).get("contract",{}).is_empty() and not bool(player_team.get("archived",false)):
+		player_roster=player_team.get("roster",[])+player_team.get("reserves",[])
 	var free: Array = by_id.values().filter(func(p: Dictionary) -> bool: return not Staff.is_staff(str(p["id"])) and not p["id"] in player_roster and str(p.get("npc_category",""))!="ATHLETE" and not Special.is_identity(str(p["id"])) and str(p["career_life"]["club"]).is_empty() and str(p["career_life"]["mix"]).is_empty() and p["career_life"]["offer"].is_empty())
 	# Open vacancies for at least a week. NPCs use the same rating compatibility
 	# as applications and do not recruit a player from another roster.
@@ -211,6 +213,7 @@ static func recruit_for_cup(c: Dictionary,start: int,shortfall: int,rookie: bool
 	var roster=load("res://scripts/amateur_roster.gd")
 	var excluded: Array=roster.members(c).duplicate()
 	excluded.append_array(roster.draft(c).members)
+	if roster.active(c): excluded.append_array(c.pro_career.amateur.get("reserves",[]))
 	var free: Array=[]
 	for p in c.get("faceit_players",[]):
 		var id:=str(p.get("id",""))

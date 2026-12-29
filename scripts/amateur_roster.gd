@@ -10,6 +10,7 @@ const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Special = preload("res://scripts/special_npc.gd")
 const Format = preload("res://scripts/amateur_format.gd")
 const Cooldown := 7
+const Commitment=preload("res://scripts/mix_commitment.gd")
 
 static func draft(c: Dictionary) -> Dictionary:
 	var s := Data.state(c)
@@ -98,7 +99,33 @@ static func recruitment_lock(c: Dictionary) -> String:
 static func can_recruit(c: Dictionary) -> bool:
 	return recruitment_lock(c).is_empty()
 
-static func invite(c: Dictionary,id: String) -> String:
+static func proposal(c: Dictionary,id: String) -> Dictionary:
+	var social:=Rules.social(c)
+	var link:=_relation(social,id,true)
+	var a: Dictionary=Data.state(c).amateur
+	var reserve: bool=active(c) and (id in a.get("reserves",[]) or (id not in a.roster and a.roster.size()>=4))
+	var old: Dictionary=a.get("commitments",{}).get(id,{}) if active(c) else {}
+	var count:=int(old.get("renewals",0)) if int(c.day)<int(old.get("until",0))+7 else 0
+	return Commitment.proposal(Accounts.owner(c,id),int(Accounts.primary(c,"elo",650)),int(link.trust),int(link.tension),int(social.get("shared_matches",{}).get(id,{}).get("played",0)),reserve,count)
+
+static func renew_term(c: Dictionary,id: String,days: int) -> String:
+	if not active(c) or not can_recruit(c): return "LOCKED"
+	var a: Dictionary=Data.state(c).amateur
+	if not str(a.get("origin_mix","")).is_empty(): return "LOCKED"
+	if not id in a.roster and not id in a.get("reserves",[]): return "LOCKED"
+	var day:=int(c.day)
+	var end:=Commitment.until_day(a,id)
+	var old: Dictionary=a.get("commitments",{}).get(id,{})
+	if day<end-2 or day<=int(old.get("start",0)): return "LOCKED"
+	var why:=reason(c,id)
+	if not why.is_empty(): return why
+	var limit:=int(proposal(c,id).days)
+	if limit==0: return "MARKET"
+	if not days in Commitment.TERMS or days>limit: return "COUNTER"
+	Commitment.agree(a,id,day,days,true)
+	return "ACCEPTED"
+
+static func invite(c: Dictionary,id: String,days: int=0) -> String:
 	if not can_recruit(c): return "LOCKED"
 	var d := draft(c)
 	var roster := members(c)
@@ -116,6 +143,9 @@ static func invite(c: Dictionary,id: String) -> String:
 	var day := int(c["day"])
 	var previous: Dictionary = d["requests"].get(id,{})
 	if day<int(previous.get("day",-Cooldown))+Cooldown: return "COOLDOWN"
+	var terms:=proposal(c,id)
+	if days==0: days=int(terms.days)
+	if not days in Commitment.TERMS or days>int(terms.days): return "COUNTER"
 	var social := Rules.social(c)
 	var b := Dialogue.bond(social,id)
 	var shared := int(social["shared_matches"].get(id,{}).get("played",0))
@@ -124,10 +154,14 @@ static func invite(c: Dictionary,id: String) -> String:
 	var chance := clampf(0.30+float(b["trust"])*0.007+mini(20,shared)*0.012-float(b["tension"])*0.007-maxf(0.0,float(gap-350))/2400.0,0.08,0.95)
 	var accepted := float(posmod((id+"/amateur/"+str(day)).hash(),10000))/10000.0<chance
 	var result := "ACCEPTED" if accepted else "DECLINED"
-	d["requests"][id] = {"day":day,"status":result}
-	if accepted: roster.append(id)
+	d["requests"][id] = {"day":day,"status":result,"days":days}
+	if accepted:
+		roster.append(id)
+		if active(c): Commitment.agree(Data.state(c).amateur,id,day,days)
 	var msg := Dialogue.emit(c,social,id,"ACCEPT" if accepted else "BUSY","AMATEUR")
-	if not msg.is_empty(): msg["reply"] = {"ru":"Готов вступить в состав. Давай попробуем играть турниры вместе." if accepted else "Пока не готов вступать в команду. Давай вернёмся к этому позже.","en":"I'm in. Let's try playing tournaments together." if accepted else "I'm not ready to commit to a team yet. Let's talk later."}
+	if not msg.is_empty():
+		var reply:="Договорились. Остаюсь в составе на %d дн. с момента вступления. %s"%[days,terms.why] if accepted else "Пока не готов вступать в команду. Давай вернёмся к этому позже."
+		msg["reply"]={"ru":reply}
 	return result
 
 static func remove(c: Dictionary,id: String) -> bool:
@@ -139,6 +173,7 @@ static func remove(c: Dictionary,id: String) -> bool:
 		roster=Data.state(c).amateur.get("reserves",[])
 		if id not in roster: return false
 	roster.erase(id)
+	if active(c): Data.state(c).amateur.get("commitments",{}).erase(id)
 	return true
 
 static func found(c: Dictionary,title: String) -> bool:
@@ -157,6 +192,9 @@ static func found(c: Dictionary,title: String) -> bool:
 		s["amateur_archive"].push_front(s["amateur"].duplicate(true))
 		s["amateur_archive"].resize(mini(20,s["amateur_archive"].size()))
 	s["amateur"] = {"name":name,"roster":roster.duplicate(),"matches":0,"wins":0,"titles":0,"cup_round":0,"next_day":int(c["day"]),"created":int(c["day"]),"recruitment_v1":true,"departures":[]}
+	for id in roster:
+		var days:=int(d.requests[id].get("days",3))
+		Commitment.agree(s.amateur,id,int(c.day),days if days in Commitment.TERMS else 3)
 	d["members"] = []
 	d["name"] = ""
 	return true
@@ -173,11 +211,14 @@ static func reconcile(c: Dictionary) -> void:
 			if not membership_reason(c,str(id)).is_empty(): d["members"].erase(id)
 	if not active(c) or not bool(a.get("recruitment_v1",false)): return
 	for id in a.get("reserves",[]).duplicate():
-		if id in a.roster or not membership_reason(c,id).is_empty(): a.reserves.erase(id)
+		if id in a.roster or not membership_reason(c,id).is_empty():
+			a.reserves.erase(id)
+			if not id in a.roster: a.get("commitments",{}).erase(id)
 	for id in a["roster"].duplicate():
 		var why := membership_reason(c,str(id))
 		if why.is_empty(): continue
 		a["roster"].erase(id)
+		a.get("commitments",{}).erase(id)
 		if not a.get("departures") is Array: a["departures"] = []
 		a["departures"].push_front({"id":id,"day":int(c["day"]),"reason":why})
 		if a["departures"].size()>20: a["departures"].pop_back()
@@ -265,7 +306,9 @@ static func apply_to_mix(c: Dictionary,key: String) -> String:
 		s["amateur_archive"].resize(mini(20,s["amateur_archive"].size()))
 	var roster: Array=mix["roster"].duplicate()
 	s["amateur"]={"name":mix["name"],"roster":roster,"matches":0,"wins":0,"titles":0,"prior_maps":int(mix.get("maps",0)),"prior_wins":int(mix.get("wins",0)),"prior_titles":int(mix.get("titles",0)),"created":int(mix.get("created",day)),"joined":day,"origin_mix":key,"captain":str(roster[0]),"cup_round":0,"next_day":day,"recruitment_v1":true,"departures":[],"team_life":mix.get("team_life",{}).duplicate(true)}
-	for id in roster: Accounts.owner(c,str(id))["career_life"]["mix"]=""
+	for id in roster:
+		Accounts.owner(c,str(id))["career_life"]["mix"]=""
+		Commitment.agree(s.amateur,id,day,3)
 	life["mixes"].erase(key)
 	d["members"]=[]
 	d["name"]=""

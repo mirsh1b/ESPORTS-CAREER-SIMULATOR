@@ -58,7 +58,7 @@ static func record_map(c: Dictionary, tag: String, board: Array, won: bool, seed
 
 static func free_agents(c: Dictionary,sort_by_skill: bool=true) -> Array:
 	var day:=int(c.get("day",1))
-	var used := {}
+	var used:=MixTerm.protected_ids(c,day)
 	for b in state(c)["clubs"].values():
 		for d in b["roster"]:
 			used[d["id"]] = true

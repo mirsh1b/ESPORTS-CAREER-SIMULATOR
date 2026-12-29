@@ -62,9 +62,11 @@ static func propose(_c: Dictionary,b: Dictionary,w: Dictionary,p: Dictionary,rol
 	var member: Dictionary=w.get("referrals",{}).get(p.id,{})
 	var scout:=Scouts.for_club(b.tag)
 	if scout.is_empty(): return
+	# Prefer a promising rookie among eligible trials. Keep the actual gap for signing.
+	var interest:=preload("res://scripts/club_scout_review.gd").youth_interest(p,int(b.tier),int(p.get("career_life",{}).get("pro_maps",0)))
 	w.tryout_offers.append({"tag":b.tag,"id":p.id,"name":p.name,"role":role,
 		"scout":scout.name,"scout_id":scout.id,"sponsor":member.get("name",scout.name),
-		"sponsor_id":member.get("id",scout.id),"priority":(2.0 if not member.is_empty() else 0.0)-gap,
+		"sponsor_id":member.get("id",scout.id),"priority":(2.0 if not member.is_empty() else 0.0)-gap+interest,
 		"gap":maxf(0.0,gap),"issued":w.day,"expires":w.day+14,"maps":[]})
 
 static func _vacant(c: Dictionary,b: Dictionary,t: Dictionary,day: int) -> bool:
@@ -133,6 +135,7 @@ static func review(c: Dictionary,s: Dictionary,b: Dictionary,w: Dictionary,pool:
 
 static func valid(c: Dictionary,team: Dictionary,day: int) -> bool:
 	var t: Dictionary=c.get("club_market",{}).get("clubs",{}).get(team.key,{}).get("tryout",{})
+	if not t.is_empty() and preload("res://scripts/mix_commitment.gd").protected_ids(c,day).has(t.id): return false
 	if t.is_empty() or t.maps.size()>=MAPS or day<int(t.issued) or day>=int(t.expires): return false
 	if team.get("trial_id")!=t.id or team.get("issued")!=t.issued or team.roles.get(t.id)!=t.role: return false
 	var p:=Accounts.owner(c,t.id)

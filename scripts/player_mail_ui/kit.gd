@@ -14,6 +14,7 @@ const Cal = preload("res://scripts/career_calendar.gd")
 static func subject(ui,m: Dictionary) -> String:
 	match str(m.get("subject","")):
 		"WELCOME_MAIL": return "Добро пожаловать в карьерную почту"
+		"TRIAL_REPORT": return "Отчёт тренера после просмотра"
 		"TRIAL_INVITE": return "Просмотр по рекомендации" if not str(m.get("terms",{}).get("recommended_name","")).is_empty() else "Приглашение на просмотр"
 		"NETWORK_INTRO": return "Знакомство через друга"
 		"NETWORK_MIX": return "FACEIT · приглашение в трио"

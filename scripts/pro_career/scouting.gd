@@ -60,7 +60,10 @@ static func scout(c: Dictionary) -> void:
 	var day := int(c["day"])
 	var qualification: Dictionary = c.get("faceit_social", {}).get("qualification", {})
 	var fast_track: bool = QualificationIdentity.until(c,"you",day,qualification)>0
-	if day < int(s["next_scout"]) and not fast_track:
+	var followup:=int(s.get("t3_review_day",0))
+	var revisit: bool=followup>0 and day>=followup and s["contract"].is_empty()
+	var t3_only: bool=revisit and day<int(s["next_scout"]) and not fast_track
+	if day < int(s["next_scout"]) and not fast_track and not revisit:
 		return
 	var current: Dictionary = s["contract"]
 	var current_tier: int = -1 if current.is_empty() else TIERS.find(GameData.current_tier(c,str(current["tag"]),str(current["tier"])))
@@ -69,6 +72,10 @@ static func scout(c: Dictionary) -> void:
 	if int(s.get("last_scout_pass_v1",-1))==day and day<int(s["next_scout"]): return
 	# Keep standard progression intact. A free agent can also earn a
 	# tryout on verified ranked evidence, never a contract from this shortcut.
+	var queues: Dictionary={}
+	var counts: Dictionary={}
+	var initial: int=s.invitations.size()+s.offers.size()
+	if revisit: s.erase("t3_review_day")
 	var window: Dictionary={}
 	var ranked: Dictionary={}
 	var ranked_role:=""
@@ -78,6 +85,7 @@ static func scout(c: Dictionary) -> void:
 		window=Review.window(c,day,true)
 		ranked=Review.report(window,candidate)
 	for i in range(2, -1, -1):
+		if t3_only and i!=0: continue
 		if i < current_tier and not (i == current_tier - 1 and (DynamicCareer.transfer_approved(c) or int(s["bench_since"]) > 0)):
 			continue
 		var exposure: int = int(Accounts.value(c,"main","matches",0)) if i == 0 else int(s["appearances"].get(TIERS[i - 1], 0))
@@ -86,13 +94,14 @@ static func scout(c: Dictionary) -> void:
 		if not prospect and exposure < (8 if i == 0 else 10): continue
 		var admission: Dictionary={} if prospect else assessment(c,i)
 		if not prospect and not bool(admission["eligible"]): continue
-		var count_before: int = s["invitations"].size() + s["offers"].size()
 		if ctx.is_empty():
 			ctx=_scout_context(c,false,true,window)
 			s["last_scout_pass_v1"]=day
 			if ctx.is_empty():
-				s["next_scout"]=day+7
+				if not t3_only: s["next_scout"]=day+7
 				return
+		if i==0 and current.is_empty() and int(s.get("matches",0))==0:
+			ctx.applicant["unsigned_rookie"]=true
 		var shortlist: Dictionary={}
 		var teams: Array=[]
 		# Prefer a real need over the old day-based club rotation. Consult the
@@ -125,39 +134,56 @@ static func scout(c: Dictionary) -> void:
 			var x:=float(shortlist[a]["need"])+int(shortlist[a].has("referral"))
 			var y:=float(shortlist[b]["need"])+int(shortlist[b].has("referral"))
 			return x>y if x!=y else str(a)<str(b))
+		var queue: Array=[]
 		for club_tag in teams:
 			var tag:=str(club_tag)
 			if not market.affordable(c,tag,int(terms(tag,c)["daily"]),DynamicCareer.transfer_fee(c)):
 				ScoutDesk.mark(s,tag,"BUDGET",day)
 				continue
 			var fit: Dictionary=shortlist[tag]
-			var source:=str(fit["source"])
+			var offer: Dictionary={}
 			if not prospect and bool(fit["direct"]) and (current_tier >= 0 or (i>0 and Respect.score(c)>=65.0)) and float(admission["score"]) >= 70.0:
-				var offer:=_offer(c,tag,str(fit["role"]))
-				if not market.affordable(c,tag,int(offer["daily"]),DynamicCareer.transfer_fee(c),int(offer.get("win_bonus",0))):
+				offer=_offer(c,tag,str(fit["role"]))
+				if offer.is_empty() or not market.affordable(c,tag,int(offer["daily"]),DynamicCareer.transfer_fee(c),int(offer.get("win_bonus",0))):
 					ScoutDesk.mark(s,tag,"BUDGET",day)
 					continue
-				offer["scout_fit"]=fit.duplicate()
-				ScoutDesk.mark(s,tag,"OFFER",day)
-				offer["source"]=source
-				offer.merge(fit.get("referral",{}))
-				s["offers"].append(offer)
-				note(c, "Direct contract offer from %s." % tag)
-			else:
-				var invitation: Dictionary={"tag":tag,"expires":day+10,"source":source,"scout_fit":fit.duplicate()}
-				invitation.merge(fit.get("referral",{}))
-				s["invitations"].append(invitation)
-				DynamicCareer.ControllerRules.milestone(c,"INVITE",day)
-				ScoutDesk.mark(s,tag,"INVITE",day)
-				note(c, "Trial invitation from %s." % tag)
-			if s["invitations"].size() + s["offers"].size() >= 3:
-				break
-		if s["invitations"].size()+s["offers"].size()==count_before: continue
+			queue.append({"tag":tag,"fit":fit,"offer":offer})
+		if not queue.is_empty():
+			queues[i]=queue
+			counts[i]=0
+			for pending in s.invitations+s.offers:
+				if int(ctx.clubs.get(pending.tag,{}).get("tier",-1))==i: counts[i]+=1
+	# All divisions finish their comparisons before the shared inbox is filled.
+	while s.invitations.size()+s.offers.size()<3:
+		var tier:=-1
+		for i in range(2,-1,-1):
+			if queues.get(i,[]).is_empty(): continue
+			if tier<0 or counts[i]<counts[tier]: tier=i
+		if tier<0: break
+		var pick: Dictionary=queues[tier].pop_front()
+		counts[tier]+=1
+		var tag:=str(pick.tag)
+		var fit: Dictionary=pick.fit
+		var offer: Dictionary=pick.offer
+		var direct:=not offer.is_empty()
+		var item:=offer if direct else {"tag":tag,"expires":day+10}
+		item["source"]=fit.source
+		item["scout_fit"]=fit.duplicate()
+		item.merge(fit.get("referral",{}))
+		if direct:
+			s.offers.append(item)
+			ScoutDesk.mark(s,tag,"OFFER",day)
+			note(c,"Direct contract offer from %s."%tag)
+		else:
+			s.invitations.append(item)
+			DynamicCareer.ControllerRules.milestone(c,"INVITE",day)
+			ScoutDesk.mark(s,tag,"INVITE",day)
+			note(c,"Trial invitation from %s."%tag)
+	if s.invitations.size()+s.offers.size()>initial:
 		Mail.sync(c)
-		s["next_scout"] = day + maxi(6,14-roundi(Respect.score(c)/12.5))
+		if not t3_only: s["next_scout"]=day+maxi(6,14-roundi(Respect.score(c)/12.5))
 		if fast_track: QualificationIdentity.consume(c,"you",qualification)
-		return
-	if not ctx.is_empty(): s["next_scout"]=day+7
+	elif not ctx.is_empty() and not t3_only: s["next_scout"]=day+7
 
 # A genuine club teammate can get a qualified or nearly qualified player a
 # three-map trial. Financial and competitive requirements remain intact.

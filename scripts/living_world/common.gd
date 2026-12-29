@@ -111,7 +111,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 					if not details.has(key) or not Schema.compatible(details[key], fields[key]):
 						details[key] = fields[key]
 			var available := index(c)
-			var claimed := {}
+			var claimed:=preload("res://scripts/mix_commitment.gd").protected_ids(c,day)
 			for current_club in s["clubs"].values():
 				if current_club is Dictionary and current_club.get("roster",[]) is Array:
 					for member in current_club.get("roster",[]):

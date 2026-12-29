@@ -76,7 +76,7 @@ static func _sign_pick(c: Dictionary,s: Dictionary,b: Dictionary,choice: Diction
 	var day:=int(w["day"])
 	var p: Dictionary=choice["person"]
 	var id:=str(p["id"])
-	if Staff.is_staff(id) or w["taken"].has(id): return false
+	if Staff.is_staff(id) or w["taken"].has(id) or MixTerm.protected_ids(c,day).has(id): return false
 	var deal:=_new_deal(p,int(b["tier"]),role,day,0,maxi(0,int(b["cash"])))
 	if not affordable(c,tag,int(deal["daily"])):
 		Board.stage(w,role,"BUDGET")
@@ -377,6 +377,7 @@ static func replace_retiree(c: Dictionary, id: String, day: int, reason: String 
 	var candidate: Dictionary = {}
 	var best := -INF
 	var reports:=Review.window(c,day)
+	used.merge(MixTerm.protected_ids(c,day))
 	for p in c.get("faceit_players", []):
 		if used.has(p["id"]) or Transfers._ac_excluded(p) or Injuries.blocked(p,day) or (not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)) or p.has("retired_day") or str(p.get("npc_category",""))=="ATHLETE" or int(p.get("development", {}).get("age", 25)) >= 35:
 			continue

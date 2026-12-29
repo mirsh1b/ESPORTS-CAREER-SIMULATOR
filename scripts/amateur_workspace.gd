@@ -31,6 +31,8 @@ var expanded: String=""
 var expanded_detail: VBoxContainer
 var expanded_toggle: Button
 var expanded_roster_ids: Array=[]
+var terms_box: VBoxContainer
+var terms_day:=-1
 var pending:=false
 var last_busy:=false
 
@@ -97,6 +99,9 @@ func build() -> void:
 	if ui.has_meta("amateur_notice"): ui.remove_meta("amateur_notice")
 	notices=K.line(ui,self,notice,K.GOLD,14,true,true)
 	notices.visible=not notice.is_empty()
+	terms_box=D.column(self)
+	terms_box.visible=false
+	terms_day=int(c.day)
 	contents=K.block(self,K.EDGE,7) if current in ["TEAM","INVITE","MIX","REPLIES"] else D.column(self)
 	contents.add_theme_constant_override("separation",5)
 	match current:
@@ -126,6 +131,9 @@ func _message(value: String) -> void:
 	notices.visible=not value.is_empty()
 
 func refresh_visible() -> void:
+	if terms_day!=int(ui.career.day) and (current=="TEAM" or terms_box.visible):
+		build()
+		return
 	# A live interval can change a friend's rating or a mix while the user
 	# browses. No hidden list is rebuilt and filters retain focus/order.
 	if current not in ["INVITE","MIX"] or not is_instance_valid(list): return
@@ -156,7 +164,7 @@ func clock_controls(force: bool=false) -> void:
 	last_busy=busy
 	live_tip.visible=busy and lock.is_empty() and current in ["TEAM","INVITE","MIX","CUP","PROMOTION"]
 	# This runs on a transition, never once per player per frame.
-	for b in contents.find_children("*","Button",true,false):
+	for b in contents.find_children("*","Button",true,false)+terms_box.find_children("*","Button",true,false):
 		if b is Button and b.has_meta("amateur_action"):
 			b.disabled=busy or not bool(b.get_meta("amateur_action"))
 
@@ -196,8 +204,14 @@ func _team() -> void:
 	var can_edit:=not joined and lock.is_empty()
 	var entries:=["you"]+members
 	Five.build(ui,contents,entries,width,_confirm_remove if can_edit else Callable(),_choose.bind("INVITE") if lock.is_empty() else Callable(),false,joined)
+	if not active and not members.is_empty():
+		var agreed:=PackedStringArray()
+		for id in members:
+			agreed.append("%s · %d дн."%[A.owner(c,id).get("name",id),int(editing.requests.get(id,{}).get("days",3))])
+		K.line(ui,contents,"После создания команды    "+"     ".join(agreed),K.TEAL,14,false,true)
 	if active:
 		if not joined: _reserve_panel(can_edit)
+		_term_list(can_edit)
 		var footer:=D.row(contents,width>=620,6)
 		var subtitle:="За состав отвечает капитан микса." if joined else "Свою пятёрку можно менять между кубками."
 		var missing:=R.match_reason(c)
@@ -429,9 +443,72 @@ func _invite(id: String,uid: String) -> void:
 	if not bool(target["known"]) or target["uid"]!=uid:
 		_message("Профиль изменился. Открой список заново.")
 		return
-	var result:=R.invite(ui.career,id)
+	_terms(id,uid,str(target.nick),false)
+
+func _term_list(can_edit: bool) -> void:
+	var bar:=K.flow(contents)
+	K.line(ui,bar,"Обязательства",K.TEAL,14,true)
+	for id in members+club.get("reserves",[]):
+		var nick:=str(A.owner(ui.career,str(id)).get("name",id))
+		var until:=R.Commitment.until_day(club,str(id))
+		var left:=until-int(ui.career.day)
+		var text:=nick+" · "+("по "+Dates.date_text(until-1) if left>0 else "свободен")
+		if can_edit and left<=2 and int(ui.career.day)>int(club.get("commitments",{}).get(id,{}).get("start",0)):
+			var button:=K.button(ui,bar,text+" · Обсудить",_terms.bind(str(id),"",nick,true))
+			button.set_meta("amateur_action",true)
+		else:
+			K.line(ui,bar,text,K.DIM if left>2 else K.GOLD,14)
+	K.line(ui,contents,"До указанной даты включительно игрок не уйдёт в клуб. Потом он останется в миксе, но сможет принять предложение.",K.DIM,13,false,true)
+
+func _terms(id: String,uid: String,nick: String,renew: bool) -> void:
+	if not _mutable(): return
+	var proposal:=R.proposal(ui.career,id)
+	K.clear(terms_box)
+	terms_box.visible=true
+	var panel:=K.block(terms_box,K.TEAL)
+	K.line(ui,panel,nick+"  ·  "+("Продление" if renew else "Срок в составе"),K.TEAL,16,true,true)
+	if int(proposal.days)==0:
+		K.line(ui,panel,proposal.why+" Вернёмся к разговору с "+Dates.date_text(R.Commitment.until_day(club,id)+7)+".",K.GOLD,14,false,true)
+		K.button(ui,panel,"Закрыть",terms_box.hide)
+		K.top(ui)
+		return
+	K.line(ui,panel,"«%s Больше чем на %d дн. сейчас не подпишусь.»"%[proposal.why,int(proposal.days)],K.INK,14,false,true)
+	var start:=int(ui.career.day)
+	if renew: start=maxi(start,R.Commitment.until_day(club,id))
+	var hint:="Срок начнётся после создания команды." if not active else "Отсчёт с "+Dates.date_text(start)+"."
+	K.line(ui,panel,hint+" В этот период игрок не перейдёт в клуб.",K.DIM,14,false,true)
+	var bar:=K.flow(panel)
+	var reply:=K.line(ui,panel,"",K.GOLD,14,false,true)
+	reply.hide()
+	for days in R.Commitment.TERMS:
+		var action:=_agree.bind(id,uid,nick,renew,days)
+		if days>int(proposal.days):
+			action=_counter.bind(reply,int(proposal.days))
+		K.button(ui,bar,"%d дн."%days,action,days==int(proposal.days)).set_meta("amateur_action",true)
+	K.button(ui,bar,"Отмена",terms_box.hide)
+	K.top(ui)
+
+func _counter(reply: Label,limit: int) -> void:
+	reply.text="«Так долго не готов. Давай на %d дн. или меньше?»"%limit
+	reply.show()
+
+func _agree(id: String,uid: String,nick: String,renew: bool,days: int) -> void:
+	if not _mutable(): return
+	if terms_day!=int(ui.career.day):
+		build()
+		return
+	if renew:
+		var answer:=R.renew_term(ui.career,id,days)
+		var msg:="Договорились по "+Dates.date_text(R.Commitment.until_day(club,id)-1) if answer=="ACCEPTED" else Directory.reason(answer)
+		_done(nick+" · "+msg)
+		return
+	var target:=Five.contact(id,R.Rules.contact_profile(ui.career,id))
+	if not bool(target["known"]) or target["uid"]!=uid:
+		_message("Профиль изменился. Открой список заново.")
+		return
+	var result:=R.invite(ui.career,id,days)
 	var message:=Directory.reason(result)
-	if result=="ACCEPTED": message="Вступил в запас" if id in club.get("reserves",[]) else "Вступил в пятёрку"
+	if result=="ACCEPTED": message=("Вступил в запас" if id in club.get("reserves",[]) else "Принял приглашение")+" · %d дн."%days
 	elif result=="DECLINED": message="Отклонил приглашение. Повтор с "+Dates.date_text(int(ui.career["day"])+R.Cooldown)
 	_done(str(target["nick"])+"  ·  "+message)
 

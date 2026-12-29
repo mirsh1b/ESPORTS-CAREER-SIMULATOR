@@ -341,6 +341,7 @@ static func sign(c: Dictionary, tag: String = "") -> bool:
 	s["confidence"] = 60
 	s["bench_since"] = 0
 	s["coach_relation"] = 65
+	s.erase("t3_review_day")
 	s["next_scout"] = int(c["day"]) + 14
 	DynamicCareer.signed(c, tag, str(previous.get("tag", "")))
 	return true
@@ -571,6 +572,53 @@ static func _review_trial(c: Dictionary,s: Dictionary,deal: Dictionary,mean: flo
 	deal["scout_fit"]=fit
 	return outcome
 
+# Freeze the evidence in the letter before the next scouting pass replaces it.
+static func _coach_report(c: Dictionary,s: Dictionary,deal: Dictionary,mean: float,threshold: float,selection_ok: bool,closed: String) -> void:
+	var tag:=str(deal.tag)
+	var day:=int(c.day)
+	var fit: Dictionary=deal.get("scout_fit",{})
+	var reviewed: bool=fit.get("source","")=="TRIAL" and int(fit.get("day",0))==day
+	var why:=closed
+	if why.is_empty() and reviewed: why=str(fit.get("reason",""))
+	if why.is_empty():
+		why="Не хватило среднего рейтинга." if mean<threshold else ("Не удалось обойти основу." if not selection_ok else "Клуб не подтвердил место в составе.")
+	var lines:=PackedStringArray([why,"","Победы — %d из 3. Средний рейтинг %.3f, проходной %.3f."%[int(deal.wins),mean,threshold]])
+	var role:=str(fit.get("role",""))
+	if reviewed and fit.has("trial_known"): lines.append(ScoutDesk.trial_line(fit))
+	if reviewed and fit.has("place") and int(fit.get("field",0))>0:
+		lines.append("Среди кандидатов на позицию — %d из %d."%[int(fit.place),int(fit.field)+1])
+	var cards: Array=deal.get("review_maps",[])
+	if cards.size()!=3:
+		cards=[]
+		for row in s.history:
+			if not row.get("trial",false) or row.get("tag")!=tag: break
+			cards.push_front(row)
+			if cards.size()==3: break
+	lines.append("")
+	var low: Dictionary={}
+	var high: Dictionary={}
+	for card in cards:
+		var detail:=str(card.get("facts",""))
+		var pos:=str(card.get("role",""))
+		if not pos.is_empty(): detail=ScoutDesk.role_name(pos)+"  "+detail
+		lines.append("%s · %s · %s · %.2f  %s"%[card.map,card.get("opponent_name",card.get("opponent","")),card.score,float(card.rating),detail.strip_edges()])
+		if low.is_empty() or float(card.rating)<float(low.rating): low=card
+		if high.is_empty() or float(card.rating)>float(high.rating): high=card
+	lines.append("")
+	if not low.is_empty() and float(high.rating)-float(low.rating)>=0.25:
+		lines.append("Самая сильная карта — %s против %s. Разница с худшей картой составила %.2f по рейтингу."%[high.map,high.get("opponent_name",high.get("opponent","")),float(high.rating)-float(low.rating)])
+	if not closed.is_empty():
+		lines.append("Место закрыто. Новое приглашение зависит от вакансии клуба.")
+	elif reviewed and int(fit.get("trial_known",0))-int(fit.get("trial_on_role",0))>=2:
+		lines.append("На следующем просмотре сыграй минимум две карты на позиции «%s»."%ScoutDesk.role_name(role))
+	elif mean<threshold and low.is_empty():
+		lines.append("Для следующего просмотра ориентируйся на средний рейтинг %.3f при таком же числе побед."%threshold)
+	elif mean<threshold:
+		lines.append("Начни разбор с %s против %s. Чтобы пройти по рейтингу с тем же числом побед, нужно прибавить %.3f в среднем."%[low.map,low.get("opponent_name",low.get("opponent","")),threshold-mean])
+	else:
+		lines.append("Порог по рейтингу пройден. Сыграй свежую серию на своей позиции, чтобы скаут сравнил её с игрой конкурентов.")
+	Mail.send(c,"trial_report:%s:%d:%d"%[tag,day,int(deal.get("expires",0))],"CAREER","Тренер · "+GameData.club_display_name(tag),"TRIAL_REPORT","\n".join(lines),tag)
+
 static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void:
 	var s := state(c)
 	var deal: Dictionary = s["trial"] if trial_match else s["contract"]
@@ -616,12 +664,15 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 				var invited_role:=str(brief.get("role","")) if brief.get("division")=="T3" else ""
 				var competition: Dictionary=_market_script().competition(c,str(deal["tag"]),invited_role)
 				selection_ok=float(competition["score"])+(mean-1.0)*25.0>=float(competition["best"])-8.0
-			var passed_trial:=mean>=1.0-Respect.score(c)*0.0007 or (int(deal["wins"])>=2 and mean>=0.90)
+			var threshold:=1.0-Respect.score(c)*0.0007
+			if int(deal.wins)>=2: threshold=minf(threshold,0.90)
+			var passed_trial:=mean>=threshold
 			var verdict:=_review_trial(c,s,deal,mean,passed_trial,selection_ok)
 			if not str(verdict["closed"]).is_empty():
 				var reason:=str(verdict["closed"])
 				ScoutDesk.close(s,str(deal["tag"]),reason,int(c["day"]))
-				note(c,"%s: %s"%[GameData.club_display_name(str(deal["tag"])),reason])
+				note(c,"%s: %s"%[GameData.club_display_name(str(deal["tag"])),reason],false)
+				_coach_report(c,s,deal,mean,threshold,selection_ok,reason)
 				s["trial"]={}
 			elif bool(verdict["passed"]):
 				deal["offer"] = true
@@ -632,7 +683,10 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 			else:
 				ScoutDesk.mark(s,str(deal["tag"]),"FAILED",int(c["day"]))
 				DynamicCareer.event(c, "TRIAL FAILED", str(deal["tag"]))
-				note(c, "%s declined after the trial." % deal["tag"])
+				note(c, "%s declined after the trial." % deal["tag"],false)
+				_coach_report(c,s,deal,mean,threshold,selection_ok,"")
+				if map_tier=="T2" and s.contract.is_empty():
+					s["t3_review_day"]=int(c.day)+1
 				s["trial"] = {}
 				s["next_scout"] = maxi(int(s["next_scout"]), int(c["day"]) + 7)
 		return

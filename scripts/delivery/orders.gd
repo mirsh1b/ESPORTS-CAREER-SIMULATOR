@@ -28,7 +28,7 @@ const ITEMS := {
 	"sesame":{"title":"Калифорния в кунжуте", "detail":"Огурец, кунжут · 8 шт.", "price":7},
 	"energy":{"title":"Flash Up Оригинал", "detail":"Энергетик · 450 мл", "price":3},
 	"orange":{"title":"Flash Up Апельсиновый ритм", "detail":"Энергетик · 450 мл", "price":4},
-	"ultra":{"title":"Flash Up Ультра", "detail":"Энергетик · 450 мл", "price":4},
+	"ultra":{"title":"Flash Up Ultra Energy", "detail":"Энергетик · 450 мл", "price":4},
 	"berry":{"title":"Flash Up Гранат и малина", "detail":"Энергетик · 450 мл", "price":4},
 	"smoke":{"title":"Ява Золотая", "detail":"Сигареты · 20 шт.", "price":5},
 	"don":{"title":"Донской табак", "detail":"Сигареты · 20 шт.", "price":4},

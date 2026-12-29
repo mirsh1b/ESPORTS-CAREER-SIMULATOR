@@ -59,6 +59,16 @@ func _run() -> void:
 	for i in 6: await process_frame
 	var start:=game.find_child("StartSite_achievements",true,false) as Button
 	assert(start and start.visible)
+	var count:=start.get_node("GraniCount") as Label
+	var progress:=start.get_node("GraniProgress") as ProgressBar
+	assert(count.text=="0 / 47" and progress.value==0 and progress.max_value==47)
+	var home:=game.find_child("BrowserStartPage",true,false)
+	var snapshot:=preload("res://scripts/start_page_summary.gd").snapshot(game.career)
+	for n in [12,47,0]:
+		snapshot.metrics.achievements=[n,47]
+		home.present(snapshot)
+		assert(count.text=="%d / 47"%n and is_equal_approx(progress.ratio,float(n)/47))
+		assert(not count.get_rect().intersects(progress.get_rect()))
 	start.pressed.emit()
 	for i in 6: await process_frame
 	assert(game.active_page=="ACHIEVEMENTS")

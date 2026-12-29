@@ -244,6 +244,17 @@ func _build_card(item: Array, large: bool) -> void:
 		f.badge = K.panel(b,Art.surface_color(id),accent.darkened(0.45),7)
 		f.unread = K.label(f.badge,"",19,Art.secondary(id),true,HORIZONTAL_ALIGNMENT_CENTER)
 		f.unread.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if id == "achievements":
+		f.count = K.label(b,"",19,accent,true,HORIZONTAL_ALIGNMENT_CENTER)
+		f.count.name = "GraniCount"
+		var progress := ProgressBar.new()
+		progress.name = "GraniProgress"
+		progress.show_percentage = false
+		progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		progress.add_theme_stylebox_override("background",K.skin(Color("#383451"),K.CLEAR,3))
+		progress.add_theme_stylebox_override("fill",K.skin(accent,K.CLEAR,3))
+		b.add_child(progress)
+		f.progress = progress
 	f.mark = K.texture(b,Art.icon(id,64))
 	f.mark.name = "TextureRect"
 	f.title = K.label(b,item[1],24,K.INK if not locked else K.MUTED,true)
@@ -303,6 +314,12 @@ func present(data: Dictionary, level_art: Texture2D = null, busy: bool = false) 
 		var f: Dictionary = _cards[id]
 		f.subtitle.text = str(tiles.get(id,f.fallback))
 		f.button.accessibility_name = item[1] + "\n" + f.subtitle.text
+		if id == "achievements":
+			var pair: Array = metrics.get(id,[0,0])
+			f.count.text = "%d / %d" % pair
+			f.progress.max_value = pair[1]
+			f.progress.value = pair[0]
+			f.button.accessibility_name += "\nОткрыто %d из %d" % pair
 		if not busy or id=="twitch": f.button.tooltip_text = f.button.accessibility_name
 		if id == "mail":
 			var count: String = f.subtitle.text.get_slice(" · ",1)
@@ -408,6 +425,7 @@ func _position_card(id: String, w: float, h: float, large: bool) -> void:
 		return
 	var glyph := 62 if large else 52
 	var top := 27.0 if large else (h-glyph)/2.0
+	if id == "achievements": top -= 10
 	var text_x := edge+glyph+16
 	var text_w := w-text_x-47
 	K.place(f.mark,edge,top,glyph,glyph)
@@ -430,6 +448,14 @@ func _position_card(id: String, w: float, h: float, large: bool) -> void:
 	else:
 		K.place(f.subtitle,text_x,top+29,w-text_x-12,32)
 		K.fit(f.subtitle,w-text_x-12,19,15)
+		if id == "achievements":
+			var compact := text_w < 158
+			f.subtitle.visible = not compact
+			var x := text_x if compact else text_x+K.BOLD.get_string_size(f.title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x+13
+			var cw := minf(80,w-x-(12 if compact else 47))
+			K.place(f.count,x,top+29 if compact else top-3,cw,34)
+			K.fit(f.count,cw,19,15)
+			K.place(f.progress,edge,h-22,w-2*edge,6)
 		if id == "mail":
 			var bw := 28 if f.unread.text.length()<2 else (39 if f.unread.text.length()<3 else 61)
 			if f.badge.visible: K.fit(f.title,text_w-bw-10,22,15)

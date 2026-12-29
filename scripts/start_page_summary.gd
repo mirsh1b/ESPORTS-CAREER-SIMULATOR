@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Collection = preload("res://scripts/grani/data.gd")
 const Mail = preload("res://scripts/player_mail.gd")
 const ClubNames = preload("res://scripts/game_data.gd")
 const Planner = preload("res://scripts/career_planner.gd")
@@ -45,6 +46,9 @@ static func snapshot(c: Dictionary) -> Dictionary:
 
 	var tiles := {"mail":"Непрочитанных писем · %d" % unread if unread else "Нет новых писем"}
 	var metrics := {"scene":["Без команды","Контракты и турниры"]}
+	var collection := Collection.new()
+	collection.collect(c)
+	metrics.achievements = [collection.opened,collection.cards.size()]
 	var signed_in := bool(section(c,"faceit_accounts").get("signed_in",true))
 	var matches := rows(c,"match_archive")
 	if signed_in and c.has("elo"):

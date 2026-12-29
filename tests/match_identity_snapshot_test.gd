@@ -47,6 +47,19 @@ func _check() -> bool:
 	assert(is_same(boards["0"].npc_0000,boards["1"].npc_0000))
 	assert(boards["0"].is_read_only() and boards["0"].npc_0000.is_read_only())
 	assert(not boards["8"].is_read_only() and not boards["9"].is_read_only())
+	var encoder:=Identities.ExitEncoder.new()
+	for id in ["0","1","2","3","4","5","6","7","8","9","0"]:
+		assert(encoder.board(boards[id])==JSON.stringify(boards[id],"",true,true))
+	# A sealed board alone does not certify its rows. Changes in a mutable
+	# row must remain visible even between consecutive calls for one player.
+	var custom:=_board()
+	custom["новый \"игрок\""]=custom.npc_0009
+	custom.erase("npc_0009")
+	custom.make_read_only()
+	assert(encoder.board(custom)==JSON.stringify(custom,"",true,true))
+	custom.npc_0000.nick="Смена\nимени 🎮"
+	assert(encoder.board(custom)==JSON.stringify(custom,"",true,true))
+	print("PASS exact match JSON, reused identities and mutable replacements")
 	var periodic:=save._autosave_snapshot(loaded)
 	assert(save._match_identities.verified.size()==8)
 	assert(var_to_bytes(save._autosave_snapshot(loaded))==original)

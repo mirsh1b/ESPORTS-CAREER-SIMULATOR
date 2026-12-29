@@ -53,6 +53,35 @@ static func compact_owned(career: Dictionary) -> void:
 # directory of ten rows and every scalar leaf in it. Drop pruned boards.
 var verified: Dictionary={}
 
+# Only the capture owner reads these boards. A single immutable identity
+# can appear in thousands of matches. Reuse its exact JSON, including the
+# escaped player key, only while the board points at the same scalar row.
+class ExitEncoder:
+	var _rows: Dictionary={}
+	var _parts: Dictionary={}
+
+	func board(value: Variant) -> String:
+		if not value is Dictionary or not value.is_read_only() or value.size()!=10:
+			return JSON.stringify(value,"",true,true)
+		var keys: Array=value.keys()
+		for key in keys:
+			if not key is String: return JSON.stringify(value,"",true,true)
+		keys.sort()
+		var parts:=PackedStringArray()
+		for key in keys:
+			var row: Variant=value[key]
+			if row is Dictionary and is_same(_rows.get(key),row):
+				parts.append(_parts[key])
+				continue
+			var text:=JSON.stringify(key)+":"+JSON.stringify(row,"",true,true)
+			parts.append(text)
+			if not row is Dictionary or not row.is_read_only() or row.size()!=FIELDS.size(): continue
+			if not row.has_all(FIELDS) or not row.values().all(func(v): return v is String): continue
+			if text.length()>1024 or (_rows.size()>=MAX_PLAYERS and not _rows.has(key)): continue
+			_rows[key]=row
+			_parts[key]=text
+		return "{"+",".join(parts)+"}"
+
 func capture(matches: Dictionary) -> Dictionary:
 	var previous:=verified
 	verified={}

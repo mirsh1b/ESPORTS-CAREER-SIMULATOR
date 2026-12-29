@@ -767,6 +767,20 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 		var length:=local[-1].length()
 		probe=length>=512 and length<=StreamCheckpoint.FRAME_CHARS*4
 		width=6 if length<=16384 else (2 if length<=256*1024 else 1)
+		# Short cards cost less than dispatching a pool job. Append a run
+		# with one buffer update, preserving the sorted IDs and precision.
+		# Stop at a large card so the next run can use the parallel path.
+		if archive_maps and length<512 and cursor<count and Time.get_ticks_usec()<int(guard["deadline"]):
+			var parts:=PackedStringArray()
+			for index in range(cursor,mini(cursor+24,count)):
+				var card:=JSON.stringify(_exit_row(rows,keys,index,false,false),"",true,true)
+				parts.append(","+JSON.stringify(keys[index])+":"+card)
+				cursor+=1
+				if card.length()>=512:
+					probe=card.length()<=StreamCheckpoint.FRAME_CHARS*4
+					width=1
+					break
+			out.append("".join(parts))
 		if Time.get_ticks_usec()>=int(guard["deadline"]):
 			# Only the byte compressor can cross a frame. Its input is
 			# detached, and every borrowed row has already been joined.

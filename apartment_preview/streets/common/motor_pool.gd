@@ -9,7 +9,7 @@ var optics: Array[ShaderMaterial] = []
 
 # Shares one transparent surface between the lenses and wet-road light.
 # Cars in a lane all instance the same mesh, including the two light cones.
-func light_mesh(nose: float, span: float, height: float) -> ArrayMesh:
+func light_mesh(nose: float, span: float, height: float, tail_height := .68) -> ArrayMesh:
 	var light := ShaderMaterial.new()
 	light.shader = preload("res://apartment_preview/streets/common/vehicle_lights.gdshader")
 	light.set_shader_parameter("nose",nose)
@@ -24,16 +24,16 @@ func light_mesh(nose: float, span: float, height: float) -> ArrayMesh:
 		var midpoint := Vector3((nose+reach*.5-.1)*side,.056,0.)
 		builder.card(lamps_node,midpoint,Vector2(reach+.2,4.92),"beam",flat)
 		for edge: int in [-1,1]:
-			var lamp := Vector3((nose+.045)*side,height,edge*span)
+			var lamp := Vector3((nose+.082)*side,height if side>0 else tail_height,edge*span)
 			builder.card(lamps_node,lamp,Vector2.ONE,"beam")
 	builder.bake()
 	var mesh: ArrayMesh = lamps_node.get_child(0).mesh
 	lamps_node.free()
 	return mesh
 
-func fit_lights(parent: Node3D, nose: float, span: float, height: float) -> ShaderMaterial:
+func fit_lights(parent: Node3D, nose: float, span: float, height: float, tail_height: float) -> ShaderMaterial:
 	var lights := MeshInstance3D.new()
-	lights.mesh = light_mesh(nose,span,height)
+	lights.mesh = light_mesh(nose,span,height,tail_height)
 	lights.name = "RunningLights"
 	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(lights)
@@ -85,5 +85,5 @@ func vehicle(model: StringName, paint: String, parked := false) -> MeshInstance3
 	var dim: Vector4 = Coachwork.DIM[model]
 	var lens: Vector2 = Coachwork.LENSES[model]
 	contact(car,Vector2(dim.x*2.+1.16,dim.y*2.+1.06),.042)
-	if not parked: fit_lights(car,dim.x,lens.x,lens.y)
+	if not parked: fit_lights(car,dim.x,lens.x,lens.y,Coachwork.TAIL_HEIGHT[model])
 	return car

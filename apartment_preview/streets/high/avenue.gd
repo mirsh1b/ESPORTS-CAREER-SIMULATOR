@@ -31,8 +31,9 @@ func _ready() -> void:
 		_batch(fleet,pool.build(MODELS[i],PAINT[i]),COUNT)
 		var dim: Vector4 = MotorPool.Coachwork.DIM[MODELS[i]]
 		var lens: Vector2 = MotorPool.Coachwork.LENSES[MODELS[i]]
+		var rear: float = MotorPool.Coachwork.TAIL_HEIGHT[MODELS[i]]
 		for j in COUNT:
-			lights.set_instance_custom_data(j*MODELS.size()+i,Color(dim.x,lens.x,lens.y,1.))
+			lights.set_instance_custom_data(j*MODELS.size()+i,Color(dim.x,lens.x,lens.y,rear))
 		fleets.append(fleet)
 	update_positions(0.)
 

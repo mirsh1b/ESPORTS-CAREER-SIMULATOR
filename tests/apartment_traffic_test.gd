@@ -14,6 +14,7 @@ func _local_route(tier: String) -> void:
 	var second := traffic._local_car as MeshInstance3D
 	if tier=="starter":
 		assert(second.mesh.resource_name=="saloon")
+		assert(traffic._body.has_node("ExteriorTrim"))
 		var parked := 0
 		for node in traffic.get_children():
 			if str(node.name).begins_with("Parked_"):
@@ -49,6 +50,7 @@ func _run() -> void:
 	await process_frame
 	assert(traffic._walkers.size()==2)
 	var smallest := INF
+	assert(traffic._high_root_nodes[0].has_node("ExteriorTrim"))
 	var fleet := traffic._avenue
 	assert(traffic._car.mesh.resource_name=="wedge")
 	assert(Avenue.MODELS.has(&"four_by_four"))
@@ -58,6 +60,13 @@ func _run() -> void:
 		assert(mesh.resource_name==Avenue.MODELS[i])
 		assert(absf(mesh.get_aabb().position.y)<.01)
 		assert(mesh.get_aabb().size.z<2.5)
+		var paint_found := false
+		for surface in mesh.get_surface_count():
+			var material := mesh.surface_get_material(surface) as ShaderMaterial
+			if material and material.shader.resource_path.ends_with("clearcoat.gdshader") and not material.get_shader_parameter("glass"):
+				assert(material.get_shader_parameter("stripes")==(Avenue.MODELS[i]==&"wedge"))
+				paint_found = true
+		assert(paint_found)
 	traffic.set_evening(true)
 	assert(fleet.light_batch.visible)
 	traffic.set_evening(false)

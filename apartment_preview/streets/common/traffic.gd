@@ -2,6 +2,7 @@ extends Node3D
 ## Outdoor visual-only traffic. A verified Blender route, shared meshes, no NPCs/colliders.
 ## Local cars loop at the street ends. High has a continuous signal cycle.
 
+const Trim := preload("res://apartment_preview/streets/common/vehicle_trim.gd")
 const CAR_SCENE: PackedScene = preload("res://apartment_preview/streets/common/car.glb")
 const CAR_CLIP := preload("res://apartment_preview/streets/common/car_clip.gd")
 const HIGH_EXTRA_PATH := "res://apartment_preview/streets/high/traffic_extra.glb"
@@ -139,7 +140,7 @@ func _install_hatchback() -> void:
 		push_error("StreetTraffic missing exact chassis")
 		return
 	_install_car_materials()
-	_running_lights = _pool.fit_lights(_car,2.18,.66,.764)
+	_running_lights = _pool.fit_lights(_car,2.17,.624,.719,.765)
 	_pool.contact(_car,Vector2(5.66,2.93),.042)
 
 func _copy_material(mesh: MeshInstance3D, surface: int) -> StandardMaterial3D:
@@ -151,6 +152,7 @@ func _copy_material(mesh: MeshInstance3D, surface: int) -> StandardMaterial3D:
 	return outgoing
 
 func _install_car_materials() -> void:
+	var paint := _pool.finish("8b322b")
 	var mesh := _body.find_child("BodySurface", true, false) as MeshInstance3D
 	if mesh == null or mesh.mesh == null:
 		return
@@ -163,9 +165,17 @@ func _install_car_materials() -> void:
 			_car_brake.emission_enabled = true
 			_car_brake.emission = Color(0.99, 0.035, 0.009)
 		elif source.resource_name.begins_with(PAINT_NAME):
-			mesh.set_surface_override_material(i,_pool.finish("813c36"))
+			mesh.set_surface_override_material(i,paint)
 		elif "glass" in source.resource_name.to_lower():
 			mesh.set_surface_override_material(i,_pool.finish("122333",true))
+
+	var lights := StandardMaterial3D.new()
+	lights.albedo_color = Color("cceaff")
+	lights.emission_enabled = true
+	lights.emission = lights.albedo_color
+	lights.emission_energy_multiplier = .42
+	_pool.lamps.append(lights)
+	Trim.new().hatchback(_body,paint,lights,_car_brake)
 
 func _park(x: float, paint: String, model: StringName) -> void:
 	var car := _pool.vehicle(model,paint,true)
@@ -209,10 +219,11 @@ func _dress_actors() -> void:
 				var bodywork := _copy_material(mesh,i)
 				bodywork.albedo_color = Color(color)
 				bodywork.clearcoat_enabled = false
-				bodywork.roughness = .86
+				bodywork.roughness = .39
 	var bus := _high_extra.find_child("Bus",true,false) as Node3D
 	if bus:
-		_pool.fit_lights(bus,5.91,.92,1.27)
+		Trim.new().bus(bus,_pool.finish("142d40",true))
+		_pool.fit_lights(bus,5.84,.92,1.27,1.23)
 		_pool.contact(bus,Vector2(13.45,3.8),.044)
 
 func _install_high() -> void:

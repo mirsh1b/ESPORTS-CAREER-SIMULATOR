@@ -19,7 +19,8 @@ void vertex() {
 		VERTEX.x += sign(VERTEX.x)*(lamp.x-nose);
 		if (upright>.5) {
 			VERTEX.z = sign(VERTEX.z)*lamp.y;
-			VERTEX.y = INSTANCE_CUSTOM.z-(UV.y-.5);
+			float height = VERTEX.x>0. ? INSTANCE_CUSTOM.z : INSTANCE_CUSTOM.w;
+			VERTEX.y = height-(UV.y-.5);
 		}
 	}
 	local = VERTEX;

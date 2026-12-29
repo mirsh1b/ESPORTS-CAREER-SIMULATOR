@@ -1,5 +1,6 @@
 shader_type spatial;
 uniform vec2 hub;
+uniform vec3 metal : source_color = vec3(.72,.76,.81);
 
 void vertex() {
 	// Wheel travel follows the actual lane displacement in either direction.
@@ -13,7 +14,8 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = vec3(.52,.56,.63);
+	ALBEDO = metal;
+	EMISSION = vec3(.09,.12,.17)*pow(1.-abs(dot(NORMAL,VIEW)),3.);
 	METALLIC = .55;
 	ROUGHNESS = .25;
 }

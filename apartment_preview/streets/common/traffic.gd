@@ -222,7 +222,7 @@ func _install_residents() -> void:
 		"middle":
 			_resident(Vector3(3.8,-23.637,-27.826),"264857","db8456",4,1.018,0.,1.85)
 			_resident(Vector3(.68,-23.637,-36.36),"935644","debfa7",6,.965,0.,-2.03)
-			_resident(Vector3(-3.11,-23.637,-38.57),"33516b","dfb882",0,1.,0.,-.81)
+			_resident(Vector3(-3.11,-23.637,-38.57),"33516b","dfb882",5,1.,0.,-.81)
 			_resident(Vector3(-.25,-23.637,-26.025),"336c70","e4d7b5",2,1.04,-1.34)
 			_resident(Vector3(12.1,-23.637,-26.05),"993f48","edc48b",3,.94,-1.34)
 			_resident(Vector3(-13.1,-23.637,-26.05),"675044","ce956a",1,.985,-1.34)
@@ -232,7 +232,7 @@ func _install_residents() -> void:
 			# Two clear strips in the pedestrian plaza between seat and lamp rows.
 			_resident(Vector3(2.2,-42.76,-38.55),"b07336","424451",3,.98,1.22)
 			_resident(Vector3(-21.41,-42.76,-38.55),"325264","bd7441",2,1.02,1.22)
-			_resident(Vector3(14.43,-42.76,-37.49),"8b3931","e2d6c6",0,1.,-1.31)
+			_resident(Vector3(14.43,-42.76,-37.49),"8b3931","e2d6c6",5,1.,-1.31)
 			_resident(Vector3(-4.42,-42.76,-37.49),"3f474f","a65b43",4,1.04,-1.31)
 
 func _pose_residents() -> void:
@@ -437,8 +437,17 @@ func _local_flow() -> void:
 	if _oncoming:
 		_oncoming.position = Vector3(wrapf(-16.5+_seconds*7.2,-EDGE,EDGE),MIDDLE_CAR.y,-29.86)
 
+func set_sun(direction: Vector3, daylight: float) -> void:
+	var cast := Vector2(direction.x,direction.z).normalized()*1.34
+	for actor: Pedestrian.Walk in _walkers+_residents:
+		actor.shadow.set_shader_parameter("sunlight",cast)
+		actor.shadow.set_shader_parameter("daylight",daylight)
+
 func set_evening(evening:bool) -> void:
 	_pool.set_evening(evening)
+	for actor: Pedestrian.Walk in _walkers+_residents:
+		var material := actor.body.material_override as ShaderMaterial
+		material.set_shader_parameter("dusk",float(evening))
 	if _avenue:_avenue.set_evening(evening)
 
 func _continue_high(t:float) -> void:

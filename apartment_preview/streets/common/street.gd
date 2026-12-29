@@ -103,6 +103,7 @@ func _ready() -> void:
 	if _traffic:
 		_prepare_surface(_traffic,false)
 		_traffic.call("set_evening",phase!=&"day")
+		_traffic.call("set_sun",-_street_key.global_basis.z,float(phase==&"day"))
 
 func _mount_optional(script_name:String, node_name:String) -> Node3D:
 	var p:=BASE+"common/"+script_name
@@ -229,7 +230,9 @@ func set_preview_phase(mode:StringName) -> bool:
 	phase=mode
 	var fade: float = FADE[mode]
 	var lamps := mode != &"day"
-	if _traffic: _traffic.call("set_evening",lamps)
+	if _traffic:
+		_traffic.call("set_evening",lamps)
+		_traffic.call("set_sun",-_street_key.global_basis.z,1.-fade)
 	if _district:
 		_district.call("set_phase",lamps,fade)
 	if _bounded_shadows: _street_key.shadow_enabled = fade < 1.

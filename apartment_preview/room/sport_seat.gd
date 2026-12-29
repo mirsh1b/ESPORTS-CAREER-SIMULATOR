@@ -17,7 +17,7 @@ var height:float
 
 func build(d,lv:int) -> void:
 	level=lv
-	tone=[Color.WHITE,Color("363a46"),Color("333640"),Color("292632"),Color("d4d8de")][lv]
+	tone=[Color.WHITE,Color("363a46"),Color("333640"),Color("292632"),Color("28292d")][lv]
 	fabric=["","starter_leather",Mono.HIDE,"seat_nappa","seat_nappa"][lv]
 	height=[0.,.774,.778,.728,.824][lv]
 	_cushion(d)
@@ -160,7 +160,7 @@ func _back(d) -> void:
 	var holes:Array[Rect2i]=[]
 	if level in [1,2]:holes=[Rect2i(14,45,8,10),Rect2i(42,45,8,10)]
 	if level==4:holes=[Rect2i(10,45,12,10),Rect2i(42,45,12,10)]
-	var piping:=Mono.SILVER if level==2 else (CRIMSON if level==1 else TRIM)
+	var piping:=Color("d1ff0b") if level==4 else Mono.SILVER if level==2 else (CRIMSON if level==1 else TRIM)
 	for back:bool in [false,true]:
 		var points:=PackedVector3Array()
 		var colors:=PackedColorArray()
@@ -221,7 +221,7 @@ func _back(d) -> void:
 			for j in ROWS+1:
 				if not back and i in [13,51] and j>=43:break
 				seam.append(_skin(i,j,back)+REAR*(.00045 if back else -.00045))
-			d.tube(seam,.0011,fabric,tone.darkened(.32),6)
+			d.tube(seam,.0011,fabric,Color("b8da16") if level==4 else tone.darkened(.32),6)
 			if level==4:
 				for k in range(1,seam.size()-1):
 					d.cylinder(seam[k],seam[k].lerp(seam[k+1],.54),.00042,fabric,Color("edece6"),4)
@@ -250,6 +250,11 @@ func _back(d) -> void:
 				var lip:=PackedVector3Array()
 				for v in rim:lip.append(v+REAR*(.004 if back else -.004))
 				d.tube(lip,.0065,"enamel",CRIMSON,12)
+			elif level==4:
+				d.tube(rim,.007,"rubber",TRIM,12)
+				var lip:=PackedVector3Array()
+				for v in rim:lip.append(v+REAR*(.006 if back else -.006))
+				d.tube(lip,.0018,"enamel",piping,10)
 			elif level!=2:d.tube(rim,.007,"rubber",piping,10)
 		if level==1:
 			var shell:=PackedVector3Array()

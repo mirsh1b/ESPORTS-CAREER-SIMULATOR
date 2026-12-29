@@ -70,7 +70,19 @@ func _shelf() -> void:
 		var z:=c.z+.139+i*.204
 		box(Vector3(c.x,.889,z),Vector3(.289,.174,.183),"cloth",Color("8a9387"),.011)
 		box(Vector3(c.x-.153,.917,z),Vector3(.016,.038,.057),"rubber",Color("55615b"),.006)
-	var j:=Vector3(c.x-.006,1.018,c.z+.119)
+	var tray:=Vector3(c.x,1.012,c.z+.254)
+	box(tray,Vector3(.233,.016,.28),"cloth",Color("455341"),.007)
+	for s in [-1,1]:
+		box(tray+Vector3(.11*s,.01,0),Vector3(.011,.022,.28),"oak",OAK,.004)
+		box(tray+Vector3(0,.01,.134*s),Vector3(.21,.022,.011),"oak",OAK,.004)
+	var tag:=tray+Vector3(-.043,.011,.029)
+	box(tag,Vector3(.098,.005,.073),"rubber",DARK,.002)
+	box(tag+UP*.003,Vector3(.082,.002,.058),"paper",MILK)
+	tube([tag+RIGHT*.046,tag+Vector3(.12,.002,-.04),tag+Vector3(.125,.003,.026),tag+RIGHT*.046],.005,"cloth",TEAL,7)
+	var key:=tray+Vector3(.032,.012,-.072)
+	ring(key,UP,.019,.003,"steel",Color("ffcc72"),24,6)
+	box(key-RIGHT*.047,Vector3(.062,.004,.009),"steel",Color("ffc266"))
+	var j:=Vector3(c.x-.006,1.018,c.z-.117)
 	lathe(j,[Vector2(.0001,.0),Vector2(.039,.0),Vector2(.058,.034),Vector2(.056,.097),Vector2(.047,.128),
 		Vector2(.034,.151),Vector2(.036,.170)],"ceramic",Color("d5d4bd"),25)
 	var stem:=j+UP*.152
@@ -108,22 +120,36 @@ func _leaf_blade(base:Vector3,tip:Vector3,half:float,phase:float) -> void:
 	tube(spine,.00037,"leaf",Color("6d855d"),5)
 
 func _row_of_prints() -> void:
-	# Two hanging graphic letterpress prints built from real ink/paper
-	# planes. Offset and mat glass are physical, not a screen overlay.
+	# A landscape diptych. Each contour crosses the seam at the same height.
 	for j in 2:
-		var c:=Vector3(.145,1.566+float(j)*.117,1.356+float(j)*.482)
-		push(c,Basis(UP,PI*.5))
-		box(Vector3.ZERO,Vector3(.401,.327,.019),"oak",LIGHT_OAK,.0055)
-		box(Vector3(0,0,.0105),Vector3(.364,.287,.0025),"paper",Color("d7d0bc"),.0012)
-		for i in 11:
-			var xx:=-.149+.0289*float(i)
-			var h:=.019+.061*absf(sin(i*.79+j*2.7))+.04*cos(i*.39)
-			var col:=Color("6d8784").lerp(Color("bbab85"),.44+.35*sin(i*.88+j))
-			panel(Vector3(xx,-.046+h*.39,.0122),RIGHT*.029,-UP*h,"paper",col)
-		for i in 3:
-			panel(Vector3(-.053,-.089-.0081*float(i),.0123),RIGHT*(.168-.028*float(i)),-UP*.002,
-				"paper",Color("9d9a88"))
+		push(Vector3(.155,1.54,1.888-float(j)*.593),Basis(UP,PI*.5))
+		box(Vector3.ZERO,Vector3(.552,.828,.025),"oak",Color("efa960"),.005)
+		box(FRONT*.014,Vector3(.515,.791,.007),"paper",Color("ffe7bf"))
+		if j==0:
+			cylinder(Vector3(.06,.172,.018),Vector3(.06,.172,.020),.109,"paper",Color("ef9d59"),48)
+		for layer in 5:
+			var pts:=PackedVector3Array()
+			for k in 64:
+				var x:=float(k)/63.-.5
+				var t:=x+j
+				var h:=.045-.085*layer+.064*sin(t*4.3+layer*1.72)+.012*cos(t*12.+layer*2.83)
+				var z:=.021+.0008*layer
+				pts.append(Vector3(x*.486,h,z))
+				pts.append(Vector3(x*.486,-.37,z))
+			drape(pts,2,"paper",Color("afb08a").lerp(Color("183d31"),layer*.25),FULL)
 		pop()
+	# Reading ledge with a trailing vine over the headboard.
+	box(Vector3(.24,1.61,3.825),Vector3(.215,.036,.625),"oak",OAK,.005)
+	for i in 5:
+		var h:=.154+.056*sin(i*3.71)
+		box(Vector3(.219,1.628+h*.5,3.765+i*.045),Vector3(.139,h,.041),"paper",MILK.lerp(TEAL,i*.23),.003)
+	var pot:=Vector3(.24,1.628,3.592)
+	cylinder(pot,pot+UP*.139,.069,"porcelain",MILK,28,.085)
+	for i in 16:
+		var base:=pot+Vector3(.105,.18-.031*i,.024*sin(i))
+		var tip:=base+Vector3(.044,-.075,.092*cos(i*3.6))
+		cylinder(base,tip,.002,"leaf",TEAL,6)
+		_leaf_blade(base,tip,.033,i*.33)
 
 func _reading_shelf() -> void:
 	# Compact wall shelf above the bed-side walkway, not another night stand.

@@ -37,11 +37,22 @@ var _early: Dictionary = {}
 const LIGHT_SHADERS:={
 	"starter_vent":preload("res://apartment_preview/room/starter_vent.gdshader"),
 	"starter_keys":preload("res://apartment_preview/room/starter_keys.gdshader"),
+	"edge_rgb":preload("res://apartment_preview/room/edge_rgb.gdshader"),
+	"volt_wall":preload("res://apartment_preview/room/volt_wall.gdshader"),
 	"setup_rgb":preload("res://apartment_preview/room/setup_light.gdshader"),
 	"tournament_light":preload("res://apartment_preview/room/tournament_light.gdshader"),
 	"tournament_wall":preload("res://apartment_preview/room/tournament_wall.gdshader")
 }
 var circuits:Dictionary={}
+const FINISH_SHADERS:={
+	"mono_idle":preload("res://apartment_preview/room/mono_idle.gdshader"),
+	"volt_carbon":preload("res://apartment_preview/room/volt_carbon.gdshader"),
+	"volt_glass":preload("res://apartment_preview/room/volt_glass.gdshader"),
+	"volt_metal":preload("res://apartment_preview/room/volt_metal.gdshader"),
+	"volt_fabric":preload("res://apartment_preview/room/volt_fabric.gdshader"),
+	"volt_mat":preload("res://apartment_preview/room/volt_mat.gdshader")
+}
+var finishes:Dictionary={}
 
 func finish_material(id:String) -> Material:
 	if id=="starter_photo":
@@ -51,6 +62,12 @@ func finish_material(id:String) -> Material:
 			lcd.set_shader_parameter("photo",_image(id))
 			_pool[id]=lcd
 		return _pool[id]
+	if FINISH_SHADERS.has(id):
+		if not finishes.has(id):
+			var material:=ShaderMaterial.new()
+			material.shader=FINISH_SHADERS[id]
+			finishes[id]=material
+		return finishes[id]
 	if not LIGHT_SHADERS.has(id):return get_surface(id)
 	if not circuits.has(id):
 		var mat:=ShaderMaterial.new()
@@ -189,23 +206,6 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.emission_enabled=true
 			m.emission=Color("f6f7ff")
 			m.emission_energy_multiplier=2.1
-		"mono_idle":
-			# Dim diagonal reflection on the idle curved panel.
-			var sheen:=GradientTexture2D.new()
-			sheen.gradient=Gradient.new()
-			sheen.gradient.offsets=PackedFloat32Array([0.,.42,.67,1.])
-			sheen.gradient.colors=PackedColorArray([Color("101015"),Color("16171c"),Color("2d2e34"),Color("121219")])
-			sheen.fill_from=Vector2(0,.82)
-			sheen.fill_to=Vector2(1,.17)
-			m.emission_enabled=true
-			m.emission_texture=sheen
-			m.emission_operator=BaseMaterial3D.EMISSION_OP_MULTIPLY
-			m.emission=Color.WHITE
-			m.albedo_color=Color("191920")
-			m.roughness=.39
-			m.metallic_specular=.20
-			n="lcd_grain_detail"
-			m.normal_scale=.12
 		"mono_hide","mono_suede":
 			var suede:=id=="mono_suede"
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -391,7 +391,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"tournament_sunset":
+		"tournament_sunset","starter_courtyard","volt_radar","volt_panther":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)
 			m.texture_repeat=false

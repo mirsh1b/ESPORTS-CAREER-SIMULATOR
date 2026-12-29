@@ -12,11 +12,11 @@ func build(parent:Node3D,palette:Surfaces,_rules:Dictionary) -> void:
 
 func populate() -> void:
 	# Keep the edge clear of the runner that leads from the desk to the window.
-	box(Vector3(1.663,.006,1.899),Vector3(2.288,.010,2.29),"linen",Color("dfd2b9"),.004)
+	box(Vector3(1.663,.006,1.899),Vector3(2.288,.010,2.29),"linen",Color("797982"),.004)
 	for x in [.536,2.79]:
-		box(Vector3(x,.0114,1.9),Vector3(.007,.001,2.27),"cotton",Color("94795b"))
+		box(Vector3(x,.0114,1.9),Vector3(.007,.001,2.27),"cotton",Color("393632"))
 	for z in [.774,3.027]:
-		box(Vector3(1.664,.0114,z),Vector3(2.258,.001,.007),"cotton",Color("94795b"))
+		box(Vector3(1.664,.0114,z),Vector3(2.258,.001,.007),"cotton",Color("393632"))
 	push(Vector3(3.496,0,1.71),Basis(UP,-PI*.5))
 	# Recessed champagne inlay and framed landscape over the headboard.
 	for x in [-1.135,-.593,.593]:
@@ -35,17 +35,14 @@ func populate() -> void:
 	_pendant()
 
 func _pendant() -> void:
-	push(Vector3(1.75,2.64,2.132))
-	cylinder(Vector3.ZERO,-UP*.29,.011,"metal",BRONZE,16)
-	cylinder(-UP*.27,-UP*.314,.051,"metal",EBONY,24)
-	for i in 8:
-		var az:=TAU*i/8.+.32
-		var d:=Vector3(cos(az),0,sin(az))
-		var p:=d*(.326 if i%2==0 else .229)-UP*(.23 if i%2==0 else .382)
-		cylinder(-UP*.29,p,.007,"metal",BRONZE,10)
-		cylinder(p-UP*.022,p+UP*.012,.025,"metal",EBONY,12)
-		ellipsoid(p+UP*.061,Vector3(.053,.054,.053),"suite_bulbs",WHITE,20,12)
-		ring(p+UP*.061,UP,.054,.002,"metal",BRONZE,24,6)
+	push(Vector3(1.17,2.638,2.235))
+	box(-UP*.016,Vector3(.051,.031,3.124),"metal",EBONY,.005)
+	for z:float in [-1.32,-1.11,-.22,.72,.95,1.24]:
+		var p:=FRONT*z
+		cylinder(p-UP*.021,p-UP*.061,.012,"metal",EBONY,14)
+		cylinder(p-UP*.051,p-UP*.147,.041,"metal",Color("24242a"),28)
+		cylinder(p-UP*.148,p-UP*.151,.034,"suite_bulbs",WHITE,28)
+		ring(p-UP*.15,UP,.036,.002,"metal",BRONZE,24,6)
 	pop()
 
 func _planter() -> void:

@@ -7,7 +7,6 @@ const Chair := preload("res://apartment_preview/tiers/high/pc/chair.gd")
 const Computer := preload("res://apartment_preview/room/old_pc.gd")
 const OPEN_TIME := 1.65
 const LIMIT := deg_to_rad(-72.)
-const STAND := Vector3(1.34,0,1.80)
 const SEAT := Vector3(.963,1.176,1.075)
 const CASE_FEET := Vector3(1.465,0,.572)
 const CASE_VIEW := Vector3(1.030,1.175,.972)
@@ -62,7 +61,7 @@ func get_apt_stations() -> Array:
 	return [
 		{
 			"id":"desk","radius":1.75,"fixture_frame":base,
-			"approach":_anchor(STAND),"eye":_anchor(SEAT),"focus":get_monitor_anchor().center,
+			"approach":_anchor(_chair.approach()),"eye":_anchor(SEAT),"focus":get_monitor_anchor().center,
 			"target":_anchor(Vector3(.74,.79,1.08)),"mouse":_anchor(Vector3(.565,.789,.773)),
 			"keyboard":_anchor(Vector3(.573,.789,1.259)),"brace":_anchor(Vector3(.700,.75517,1.470))
 		},

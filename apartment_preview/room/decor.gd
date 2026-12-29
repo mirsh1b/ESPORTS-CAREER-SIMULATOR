@@ -22,14 +22,14 @@ func populate() -> void:
 		var curtain:=mats.get_surface("drape")
 		curtain.albedo_texture=null
 		curtain.albedo_color=Color("dfded9") if desk==1 else Color("696970")
-	else:
+	elif desk not in [3,4]:
 		_wall_shelf()
 		_desktop_notes()
 	pop()
-	push(Vector3(0,0,2.526),Basis(UP,PI*.5))
+	push(Vector3(0,0,2.495),Basis(UP,PI*.5))
 	if desk!=1:_poster()
 	pop()
-	push(Vector3(.001,0,4.267),Basis(UP,PI*.5))
+	push(Vector3(.001,0,4.528),Basis(UP,PI*.5))
 	_landscape()
 	pop()
 	push(Vector3(1.545,0,5.50),Basis(UP,PI))
@@ -138,8 +138,8 @@ func _poster() -> void:
 		var v := float(j)/30
 		for i in 23:
 			var u := float(i)/22
-			var x := (u-.5)*.505
-			var y := (.5-v)*.728
+			var x := (u-.5)*.545
+			var y := (.5-v)*.797
 			var curl := .0013*sin(u*12.7+v*1.7)
 			curl += .019*pow(v,11)*(.42+.68*absf(sin(u*6.4+.27)))
 			curl += .004*pow(absf(u*2.0-1.0),9.0)
@@ -155,8 +155,8 @@ func _poster() -> void:
 
 func _landscape() -> void:
 	# Deep stepped moulding and a narrow brass slip frame around the autumn river print.
-	var width := 1.182
-	var height := .683
+	var width := .779
+	var height := .498
 	var y := 1.441
 	var dark := Color("ae8c67")
 	var gold := Color("c1a05f")

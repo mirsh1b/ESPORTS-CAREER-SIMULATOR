@@ -8,7 +8,7 @@ func get_surface(id:String)->StandardMaterial3D:
 		"plaid":
 			m.albedo_texture=_image("cotton")
 			m.vertex_color_use_as_albedo=true
-			m.albedo_color=Color("dbcbb7")
+			m.albedo_color=Color("f7e9d8")
 			m.roughness=.81
 		"linen":
 			m.albedo_texture=_image("cotton")
@@ -18,7 +18,7 @@ func get_surface(id:String)->StandardMaterial3D:
 			m.albedo_color=Color("9d8066")
 		"drape":
 			m.albedo_texture=_image("cotton")
-			m.albedo_color=Color("796958")
+			m.albedo_color=Color("49434a")
 		"cotton":
 			m.albedo_color=Color("d4c8b3")
 	return m

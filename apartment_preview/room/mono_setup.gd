@@ -182,7 +182,8 @@ static func _speaker(d,x:float,turn:float) -> void:
 	# Keep the entire diaphragm in front of the mounting plate.
 	var axes:Basis=d._ring_basis(F)
 	d.cylinder(cone,cone+F*.001,.077,"metal",EDGE,48)
-	d.ring(cone+F*.002,F,.075,.0014,"rubber",DARK,48,7)
+	var tint:=Color("2de4ff") if x<0. else Color("ad63ff")
+	d.ring(cone+F*.003,F,.075,.0018,"edge_rgb",tint,48,7)
 	d.lathe(cone,[Vector2(.069,.001),Vector2(.068,.010),Vector2(.064,.014),
 		Vector2(.061,.013),Vector2(.058,.010)],"rubber",Color("292930"),48,axes)
 	d.lathe(cone,[Vector2(.058,.010),Vector2(.051,.007),Vector2(.036,.003),
@@ -191,7 +192,7 @@ static func _speaker(d,x:float,turn:float) -> void:
 	d.ellipsoid(cone+F*.002,Vector3(.023,.023,.009),"rubber",BLACK,32,14)
 	var tweeter:=cone+U*.152
 	d.box(tweeter,Vector3(.098,.115,.011),"plastic",Color("47474e"),.004)
-	d.ring(tweeter+F*.006,F,.031,.001,"metal",EDGE,36)
+	d.ring(tweeter+F*.006,F,.031,.001,"edge_rgb",tint,36)
 	d.ring(tweeter+F*.006,F,.024,.004,"rubber",BLACK,36)
 	d.ellipsoid(tweeter+F*.005,Vector3(.016,.016,.01),"metal",BLACK,24,12)
 	for side:float in [-1.,1.]:
@@ -261,7 +262,7 @@ static func _layout(rows:Array) -> Array:
 	assert(keys.size()==68)
 	return keys
 
-static func keyboard(d,rows:Array) -> void:
+static func keyboard(d,rows:Array,volt:=false) -> void:
 	var c:=Vector3(-.0626,0,.0146)
 	d.shade(Vector3(-.0976,.7591,.5426),.374,.169,.71)
 	d.shade(Vector3(-.0976,.7592,.545),.342,.133,.66)
@@ -269,7 +270,8 @@ static func keyboard(d,rows:Array) -> void:
 	d.box(c,Vector3(.316,.016,.112),"case_powder",BLACK,.004)
 	d.box(c+U*.008,Vector3(.307,.002,.104),"rubber",DARK,.001)
 	# One powered diffuser behind all 68 keycaps, including the moving WASD keys.
-	d.panel(c+U*.0091,R*.299,F*.096,"tournament_light",Color("53768b"))
+	d.panel(c+U*.0091,R*.299,F*.096,"setup_rgb" if volt else "tournament_light",Color("53768b"))
+	if volt:d.box(c+F*.0561,Vector3(.228,.002,.001),"setup_rgb",Color.WHITE)
 	d.box(c+F*.056,Vector3(.303,.001,.001),"metal",EDGE)
 	var switches:={"W":Vector2(-8.35,-.24),"A":Vector2(-9.10,.76),"S":Vector2(-8.10,.76),"D":Vector2(-7.10,.76)}
 	for row:Array in _layout(rows):
@@ -280,11 +282,12 @@ static func keyboard(d,rows:Array) -> void:
 		var p:=Vector3(row[0]*.0187,.0147,row[1]*.0192)
 		var blue:bool=(row[0]==-10.85 and row[1]==-1.24) or (row[0]>0 and row[2]==2.25)
 		var paint:=Color("7caec9") if blue else (Color("36373d") if row[8] else BLACK)
+		if volt:paint=Color("ceff07") if not key.is_empty() else (Color("505054") if row[8] else BLACK)
 		d.box(p,Vector3(w,.0105,.0175),"plastic",paint,.0018)
 		var uv:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
-		d.panel(p+U*.00532,R*(w-.003),F*.0145,"keytops_dark",Color("aff3ff") if blue else Color.WHITE,uv)
+		d.panel(p+U*.00532,R*(w-.003),F*.0145,"keytops" if volt and not key.is_empty() else "keytops_dark",Color("aff3ff") if blue and not volt else Color.WHITE,uv)
 		if not key.is_empty():d._moving_end()
-	d.box(c+Vector3(.132,.008,.053),Vector3(.01,.001,.001),"tournament_light",Color("8acfee"))
+	if not volt:d.box(c+Vector3(.132,.008,.053),Vector3(.01,.001,.001),"tournament_light",Color("8acfee"))
 	d.pop()
 
 static func mouse(d) -> void:

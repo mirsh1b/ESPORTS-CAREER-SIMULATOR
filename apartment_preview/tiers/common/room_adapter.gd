@@ -79,6 +79,14 @@ func _ready() -> void:
 	_window_frame=_fixture("WindowFixture",Transform3D(Basis.from_scale(Vector3(scale_x,1,1)),
 		Vector3(float(aperture.from)-1.10*scale_x,0.,float(aperture.z))))
 	var window:=WindowFit.new()
+	if _medial and _desk.gear.get("desk")==4:
+		# The wall ends at x=2.025. Fit the rail, moving pleats and both
+		# hand targets to the remaining window as one rigid fixture.
+		var left:=2.04
+		var right:=float(aperture.to)+.07
+		var span:=(right-left)/2.16
+		_window_frame.transform=Transform3D(Basis.from_scale(Vector3(span,1.,1.)),
+			Vector3(left-.84*span,0.,aperture.z))
 	if not _medial:
 		# The stock panel spans 1.086 m from centre to outer hem.
 		var width:float=(aperture.to-aperture.from)/(2.*1.086)
@@ -113,6 +121,9 @@ func _style() -> void:
 			tint=Color("acc8dc") if _medial else Color("a69790")
 		material.albedo_color=material.albedo_color.lerp(material.albedo_color*tint,.64)
 		material.roughness=clampf(material.roughness*scale,.18,1.)
+		if label=="drape" and _medial:
+			material.albedo_texture=null
+			material.albedo_color=Color("f9e6cd")
 
 func _desk_owner() -> Node:
 	return _premium if is_instance_valid(_premium) else self
@@ -142,7 +153,7 @@ func get_apt_stations() -> Array:
 	if _window.level==2:units.append(_window.station())
 	if is_instance_valid(_premium):return units
 	var desk:Transform3D=_desk_frame.global_transform
-	var approach:=desk*Vector3(1.34,0,1.80)
+	var approach:=desk*_chair_art.approach()
 	var anchor:=get_monitor_anchor()
 	units.append({
 		"id":"desk","radius":1.75,"fixture_frame":desk,"approach":approach,

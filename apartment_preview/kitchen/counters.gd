@@ -45,7 +45,7 @@ func _tiles():
 		for iy in 7:
 			var p:=Vector3(.125+ix*.143, .855+iy*.144,.014)
 			var m:String="glazed_%d"%random.randi_range(0,4)
-			var motif:=iy==2 and ix in [1,5,9]
+			var motif:=iy in [1,3] and ix in [1,4,7,10]
 			c.box(n,p,Vector3(.140,.141,.009),m,.0014)
 			if motif:
 				_floret(p+Vector3(0,0,.005))
@@ -63,7 +63,10 @@ func _floret(p:Vector3):
 	for s in [-1,1]:
 		var rot:=Basis(Vector3.BACK,.85*s)
 		c.egg(n,p+Vector3(.014*s,-.022,.0004),Vector3(.009,.021,.00065),"moss",8,5,rot)
-	W.flower(c,n,p+Vector3(-.009,.022,.0009),.026,"rose")
+	for j in 4:
+		var rot:=Basis(Vector3.BACK,j*PI*.5)
+		c.box(n,p+rot*Vector3(0,.026,.001),Vector3(.018,.018,.001),"rose",0.,rot*Basis(Vector3.BACK,.785))
+	W.flower(c,n,p+Vector3(0,0,.002),.014,"rose")
 
 func _cabinet():
 	# Dark carcass behind detached doors is visible at seams and toe kick.

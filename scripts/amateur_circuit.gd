@@ -1,4 +1,5 @@
 extends RefCounted
+const Plan=preload("res://scripts/amateur_schedule.gd")
 const Staff = preload("res://scripts/club_staff.gd")
 # Persistent four-team circuit. Every played score comes from MatchSimulator.
 const Data = preload("res://scripts/career_contract_data.gd")
@@ -245,6 +246,10 @@ static func _settle(c: Dictionary,e: Dictionary,ia: int,ib: int,ours: Array,thei
 	for row in result["scoreboard"]:
 		var id:=str(row["id"])
 		var victory: bool=won==(int(row["team"])==0)
+		var person:=c if id=="you" else A.owner(c,id)
+		if person.is_empty(): continue
+		Attr.ProGame.record(Attr.ensure(person,"you" if id=="you" else ""),"AMATEUR",rounds,"CUP")
+		if id=="you": Form.ControllerRules.record_match(c,day,float(row.rating),victory)
 		if id=="you":
 			var a: Dictionary=s["amateur"]
 			a["matches"]=int(a["matches"])+1
@@ -271,6 +276,15 @@ static func _settle(c: Dictionary,e: Dictionary,ia: int,ib: int,ours: Array,thei
 		var mix: Dictionary=c["living_world"]["mixes"][e["teams"][index]["key"]]
 		mix["maps"]=int(mix["maps"])+1
 		mix["wins"]=int(mix["wins"])+int(won==(index==ia))
+	var team=load("res://scripts/team_life.gd")
+	var cup_sides:=Plan.cup_teams(c,e,ia,ib,ours,theirs)
+	for side in 2:
+		var t: Dictionary=cup_sides[side]
+		for row in result.scoreboard:
+			if int(row.team)==side: t.roles[row.id]=row.role
+		var other: Dictionary=cup_sides[1-side]
+		var report: Dictionary=team.scrim_report(result,side,other.key,team.team_snapshot(c,t),team.team_snapshot(c,other),rounds)
+		team.remember(c,t,day,"CUP","%s · %d:%d"%[map_name,report.own,report.enemy],report)
 	Chemistry.record(c,result,day)
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=seed
@@ -329,6 +343,7 @@ static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: boo
 			ClubRoles.apply_plan(lobby["theirs"],plan_b)
 			load("res://scripts/club_market.gd").prepare_lobby(lobby,map_name)
 			Chemistry.freeze(c,lobby,day)
+			Plan.tactics(c,lobby,Plan.cup_teams(c,e,ia,ib,ours,theirs),map_name)
 			var result: Dictionary=load("res://scripts/match_simulator.gd").new().simulate_match(c,map_name,map_seed,lobby)
 			var duration:=Activity.LifeTime.map_minutes(result["rounds"].size())
 			Activity.reserve_roster(c,result["scoreboard"],day,TIME+elapsed,duration,"TEAM MATCH DAY")
@@ -409,6 +424,13 @@ static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 				var pro:=Data.state(c)
 				var before:=Memories.income(c)
 				pro["amateur"]["titles"]=int(pro["amateur"]["titles"])+1
+				Form.ControllerRules.milestone(c,"AMATEUR",int(c.day))
+				# A trophy opens the next scouting review, never a guaranteed deal.
+				var life=load("res://scripts/team_life.gd")
+				var summary: Dictionary=life.summary(c,life.own_key(c))
+				summary["scout_reputation"]=mini(100,int(summary.get("scout_reputation",0))+10)
+				pro["cup_scout_day"]=int(c.day)
+				pro["next_scout"]=mini(int(pro.next_scout),int(c.day)+1)
 				pro["balance"]=int(pro["balance"])+prize
 				player_prize=prize
 				var museum:=Memories.museum(c)
@@ -417,6 +439,7 @@ static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 				Memories.income_changed(c,before)
 			else:
 				var p:=A.owner(c,str(id))
+				if not p.is_empty(): Form.ControllerRules.milestone(p,"AMATEUR",int(c.day))
 				if not p.is_empty(): Chronicle.prize(p,int(c["day"]),"amateur/%d/%s"%[int(e["start"]),team["key"]],prize)
 		if team["key"]!="player" and not participants.is_empty() and c.get("living_world",{}).get("mixes",{}).has(team["key"]):
 			var mix: Dictionary=c["living_world"]["mixes"][team["key"]]

@@ -98,6 +98,7 @@ static func invite(c: Dictionary,s: Dictionary,w: Dictionary,pool: Array) -> voi
 		var daily: int=market.salary_quote(free[t.id],b.tier,t.role,b.cash)
 		if not market.affordable(c,t.tag,daily): continue
 		b["tryout"]=t
+		preload("res://scripts/match_controller_rules.gd").milestone(free[t.id],"INVITE",w.day)
 		booked[t.id]=true
 
 static func _close(b: Dictionary,decision: String,day: int) -> void:
@@ -120,6 +121,7 @@ static func review(c: Dictionary,s: Dictionary,b: Dictionary,w: Dictionary,pool:
 	for m in t.maps: total+=float(m.rating)
 	t["rating"]=total/MAPS
 	if t.rating<1.0 or Vacancy.trial_shift(t.rating)<float(t.gap):
+		preload("res://scripts/match_controller_rules.gd").milestone(p,"FAIL",w.day)
 		_close(b,"Не прошёл просмотр",w.day)
 		return false
 	if Injuries.blocked(p,w.day):

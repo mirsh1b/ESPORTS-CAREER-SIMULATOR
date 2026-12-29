@@ -16,7 +16,7 @@ static func pro_game_panel(ui,parent: Control,development: Dictionary) -> void:
 	for tier in ["T3","T2","T1"]:
 		var penalty := roundi((1.0-ProGame.multiplier(value,tier))*100.0)
 		factors.add_child(ui._label("%s: −%d%%"%[tier,penalty] if penalty>0 else "%s: 0%%"%tier,12,RED if penalty>0 else GREEN,true))
-	var hint: Label=ui._label("Просмотры и клубные праки дают опыт до уровня %.0f. Официальные карты дают опыт даже при поражении. Штраф влияет на боевую эффективность. OVR и Elo не меняются."%ProGame.PRACTICE_CAP,12,MUTED,false)
+	var hint: Label=ui._label("Кубки любителей, праки и просмотры дают опыт до уровня %.0f. Официальные карты дают опыт даже при поражении. Штраф влияет на боевую эффективность. OVR и Elo не меняются."%ProGame.PRACTICE_CAP,12,MUTED,false)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	card.add_child(hint)
 

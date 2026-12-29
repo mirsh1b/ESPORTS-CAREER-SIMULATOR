@@ -66,7 +66,7 @@ var creation_role := "ENTRY"
 var creation_portrait := 0
 var creation_role_picker: OptionButton
 var creation_world_days: int = Dates.WORLD_HISTORY_DAYS[0]
-var creation_birth_date := CreationBirth.DEFAULT_DATE
+var creation_birth_date := CreationBirth.default_date(Dates.career_start_day(creation_world_days))
 var creation_birth_picker: Control
 var selected_slot := 0
 var transitioning := false

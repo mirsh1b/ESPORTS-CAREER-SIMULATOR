@@ -356,7 +356,7 @@ static func _show_history_detail(ui,detail: VBoxContainer,c: Dictionary,key: Str
 	var report: Dictionary=event.get("report",{})
 	var day:=int(event.get("day",0))
 	var tint:=Sheet.SKY if kind=="SCRIM" else (Sheet.GOLD if kind=="MISSED" else Sheet.TEAL)
-	var title: String="ПРАК · ПРОТОКОЛ" if kind=="SCRIM" else ("ТРЕНИРОВКА · ОТЧЁТ" if kind=="TRAIN" else "ОТМЕНА · ОТЧЁТ")
+	var title: String="КУБОК · ПРОТОКОЛ" if kind=="CUP" else "ПРАК · ПРОТОКОЛ" if kind=="SCRIM" else ("ТРЕНИРОВКА · ОТЧЁТ" if kind=="TRAIN" else "ОТМЕНА · ОТЧЁТ")
 	var info:=_detail_heading(ui,detail,title,tint)
 	var verification:=PracticeAccounts.LinkConsent.visibility_snapshot(c)
 	if day>0: Sheet.cell(ui,info,Calendar.display_date(day),0,Sheet.DIM,true)
@@ -430,7 +430,7 @@ static func _show_session_detail(ui,detail: VBoxContainer,c: Dictionary,session:
 static func _history_button(ui,parent: Control,event: Dictionary,index: int,c: Dictionary,key: String,detail: VBoxContainer) -> void:
 	var kind:=str(event.get("kind",""))
 	var report: Dictionary=event.get("report",{})
-	var title:="Прак" if kind=="SCRIM" else ("Пропуск" if kind=="MISSED" else "Тренировка")
+	var title:="Кубок" if kind=="CUP" else "Прак" if kind=="SCRIM" else ("Пропуск" if kind=="MISSED" else "Тренировка")
 	var subtitle:=str(event.get("detail",""))
 	if not report.is_empty():
 		var opponent:=_team_title(c,str(report.get("opponent_key",report.get("opponent",""))),report.get("opponent_team",{}))

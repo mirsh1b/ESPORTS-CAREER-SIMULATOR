@@ -257,7 +257,29 @@ static func sync_sleep_debt(c: Dictionary) -> void:
 	var awake := int(state(c)["awake_minutes"])
 	Form.sync_awake(c,awake)
 
-static func complete_sleep(c: Dictionary, minutes: int) -> void:
+# One requirement per wake date. Recompute from the opening debt so
+# splitting sleep, even against the 12 h cap, cannot change the result.
+static func sleep_projection(c: Dictionary,day: int,slept: int,nap: bool,elapsed: int=0) -> Dictionary:
+	var s:=state(c)
+	var condition:=Form.ensure(c)
+	var opening:=float(condition["sleep_debt_minutes"])
+	var previous:=0
+	if int(s.get("sleep_credit_day",-1))==day:
+		opening=float(s["sleep_opening_debt"])
+		previous=int(s.get("sleep_credited",0))
+	elif nap and not s.has("sleep_credit_day"):
+		# Creation and a legacy morning can already include a settled night.
+		var first:=int(c.get("development",{}).get("player_start_day",1))
+		if day==first or s.get("history",[]).any(func(ev):return ev is Dictionary and ev.get("activity")=="SLEEP" and int(ev.get("day",0))==day):
+			previous=480
+	var total:=previous+slept
+	var debt:=clampf(opening+480.0-total,0.0,720.0)
+	var reset:=slept>=MIN_SLEEP_MINUTES or (previous<MIN_SLEEP_MINUTES and total>=MIN_SLEEP_MINUTES)
+	var awake:=0 if reset else maxi(0,int(s["awake_minutes"])+elapsed-slept*2)
+	return {"opening":opening,"total":total,"reset":reset,"awake":awake,"debt":debt,
+		"hours":clampf((debt+maxi(0,awake-960))/60.0,0.0,12.0)}
+
+static func complete_sleep(c: Dictionary, minutes: int, nap: bool=false) -> void:
 	var slept := clampi(minutes, 0, 720)
 	var s := state(c)
 	s["last_sleep_minutes"] = slept
@@ -265,14 +287,13 @@ static func complete_sleep(c: Dictionary, minutes: int) -> void:
 		return
 	add_energy(c, roundi(float(slept) * 100.0 / 480.0))
 	Form.update(c, "SLEEP", int(c.get("day", 1)), 1.0, false, 24, false, slept)
-	# Short naps still restore fatigue, but only a real night's sleep closes
-	# the daily sleep requirement. Do not count a new day for every nap.
-	if slept>=MIN_SLEEP_MINUTES: Form.settle_sleep_debt(c,slept)
-	if slept >= MIN_SLEEP_MINUTES:
-		s["matches_since_break"] = 0
-		s["awake_minutes"] = 0
-	else:
-		s["awake_minutes"] = maxi(0,int(s["awake_minutes"])-slept*2)
+	var credit:=sleep_projection(c,int(c["day"]),slept,nap)
+	s["sleep_credit_day"]=int(c["day"])
+	s["sleep_opening_debt"]=credit.opening
+	s["sleep_credited"]=credit.total
+	Form.ensure(c)["sleep_debt_minutes"]=credit.debt
+	s["awake_minutes"]=credit.awake
+	if credit.reset: s["matches_since_break"]=0
 	sync_sleep_debt(c)
 
 static func fatigue_label(c: Dictionary) -> String:
@@ -621,10 +642,13 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			step=mini(step,aim_event_boundary-at)
 		var club_minute:=Cups.Schedule.club_time(c,int(c["day"]))
 		if minute<club_minute: step=mini(step,club_minute-minute)
-		if minute < CUP_TIME:
-			step = mini(step, CUP_TIME - minute)
-			if mix_prompt.is_valid() and minute<MIX_WARNING and not Ballot.team(c).is_empty():
-				step=mini(step,MIX_WARNING-minute)
+		var mix_at:=CUP_TIME
+		if minute<CUP_TIME: step=mini(step,CUP_TIME-minute)
+		if not npc_only and mix_prompt.is_valid() and not Ballot.team(c).is_empty():
+			var planned:=TeamLife.next_session(c,int(c.day),minute)
+			if not planned.get("booked",false) and planned.get("flexible",false) and AmateurCircuit.player_reserve(c,int(c.day))==0:
+				mix_at=int(planned.start)
+			if minute<mix_at-60: step=mini(step,mix_at-60-minute)
 		if int(c["day"])%2==0 and minute<AmateurCircuit.Format.CLOSE:
 			step=mini(step,AmateurCircuit.Format.CLOSE-minute)
 		# A long skip must hit exact registration/open/close times rather than
@@ -706,20 +730,22 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			AmateurCircuit.auto_schedule(c)
 		var attend_mix:=true
 		var absence:=""
-		if not npc_only and mix_prompt.is_valid() and next_minute in [MIX_WARNING,CUP_TIME]:
-			var info:=Ballot.match_info(c)
-			if not info.is_empty():
-				info.cost=MATCH_ENERGY*int(info.maps)
+		if not npc_only and mix_prompt.is_valid() and next_minute in [mix_at-60,mix_at]:
+			var info:=Ballot.match_info(c,mix_at)
+			if not info.is_empty() and (next_minute!=mix_at or not info.get("training",false)):
+				info.cost=TRAIN_ENERGY if info.get("training",false) else MATCH_ENERGY*int(info.maps)
 				info.energy=int(s.energy)
 				var reason_text:=""
 				if occupied or forced_until>at+step: reason_text="Ты занят другой активностью."
 				elif Injuries.blocked(c,int(c.day)): reason_text="Травма мешает выйти на матч."
 				elif info.energy<info.cost: reason_text="Не хватает энергии на матч."
 				elif float(Form.ensure(c)["fatigue"])+12.0*(int(info.maps)-1)>=FATIGUE_LIMIT: reason_text="Ты слишком устал для матча."
-				if next_minute==MIX_WARNING:
-					Ballot.post(c,"Через час играем! "+str(info.title)+" · "+str(info.details),c.pro_career.amateur_circuit.event if bool(info.cup) else {})
-				var choice: bool=await mix_prompt.call(info,next_minute==MIX_WARNING,reason_text)
-				if next_minute==CUP_TIME:
+				if next_minute==mix_at-60:
+					if info.energy<info.cost or float(Form.ensure(c)["fatigue"])>=48.0:
+						reason_text="До сбора лучше отдохнуть. Проверь энергию и усталость."
+					Ballot.post(c,"Через час сбор. "+str(info.title)+" · "+str(info.details),c.pro_career.amateur_circuit.event if bool(info.cup) else {})
+				var choice: bool=await mix_prompt.call(info,next_minute==mix_at-60,reason_text)
+				if next_minute==mix_at:
 					attend_mix=choice and reason_text.is_empty()
 					if not attend_mix: absence=reason_text if not reason_text.is_empty() else "участие не подтверждено"
 		var club_due:=next_minute==club_minute
@@ -808,7 +834,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		if trace_max: profile["teams_cups_us"]=int(profile.get("teams_cups_us",0))+Time.get_ticks_usec()-phase_us
 		if not npc_only and c.get("team_life",{}).has("scrim_slots"):
 			var booking:=TeamLife.Slots.next(c,c.day,next_minute)
-			if not booking.is_empty() and next_minute in [int(booking.start)-30,int(booking.start)]:
+			if not booking.is_empty() and next_minute in [TeamLife.Slots.reminder(booking),int(booking.start)]:
 				var busy:=occupied or forced_until>at+step
 				await load("res://scripts/team_scrims.gd").arrive(c,booking,scrim_prompt,busy)
 				forced_until=maxi(forced_until,LifeTime.latest_end(c))

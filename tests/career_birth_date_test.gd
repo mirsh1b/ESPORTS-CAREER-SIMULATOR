@@ -23,22 +23,39 @@ func _run() -> void:
 	var quick := Dates.career_start_day(1)
 	var full := Dates.career_start_day(360)
 	assert(Dates.date_text(quick)=="02.12.2026" and Dates.date_text(full)=="26.11.2027")
-	for years: int in Dates.WORLD_HISTORY_DAYS:
-		var start := Dates.career_start_day(years)
-		assert(Birth.default_date(start)==Vector3i(2010,12,1))
-		assert(Birth.resolved_day(null,start)==Dates.day_from_date(Vector3i(2010,12,1)))
-	assert(Birth.resolved_day(Vector3i(2010,12,2),quick)!=Dates.INVALID_DAY) # exactly 16
-	assert(Birth.resolved_day(Vector3i(2010,12,3),quick)==Dates.INVALID_DAY) # a day before 16
+	for days: int in Dates.WORLD_HISTORY_DAYS:
+		var start := Dates.career_start_day(days)
+		assert(Dates.exact_years(Dates.date(Birth.resolved_day(null,start)),start)==18.0)
+		for age in range(18,24):
+			var choice := Birth.default_date(start,age)
+			var birth := Birth.resolved_day(choice,start)
+			assert(birth!=Dates.INVALID_DAY and Dates.exact_years(Dates.date(birth),start)==float(age))
+			var arrival := Data.fresh_career()
+			var development := Attributes.ensure(arrival)
+			arrival["day"]=start
+			arrival["_world_generation_active"]=true
+			if age!=18: arrival[Birth.PENDING_FIELD]=birth
+			assert(Task._apply_arrival_birth(arrival,start))
+			assert(development["age_exact"]==float(age) and development["training_start_day"]==start)
+			assert(development["history_v1"].size()==1 and development["history_v1"][0]["day"]==start)
+	assert(Birth.resolved_day(Vector3i(2008,12,2),quick)!=Dates.INVALID_DAY) # exactly 18
+	assert(Birth.resolved_day(Vector3i(2008,12,3),quick)==Dates.INVALID_DAY) # a day before 18
 	assert(Birth.resolved_day(Vector3i(2003,12,2),quick)!=Dates.INVALID_DAY) # exactly 23
 	assert(Birth.resolved_day(Vector3i(2002,12,3),quick)!=Dates.INVALID_DAY) # a day before 24
 	assert(Birth.resolved_day(Vector3i(2002,12,2),quick)==Dates.INVALID_DAY) # exactly 24
 	assert(Birth.resolved_day(Vector3i(2003,1,1),quick)!=Dates.INVALID_DAY)
 	assert(Birth.resolved_day(Vector3i(2003,1,1),full)==Dates.INVALID_DAY)
-	assert(Birth.resolved_day(Vector3i(2011,5,1),quick)==Dates.INVALID_DAY)
-	assert(Birth.resolved_day(Vector3i(2011,5,1),full)!=Dates.INVALID_DAY)
+	assert(Birth.resolved_day(Vector3i(2009,5,1),quick)==Dates.INVALID_DAY)
+	assert(Birth.resolved_day(Vector3i(2009,5,1),full)!=Dates.INVALID_DAY)
 	for invalid: Variant in [Vector3i(2005,2,29),Vector3i(2004,4,31),Vector3i(2005,0,9),Vector3i(2005,4,0),"2004-02-29",23]:
 		assert(Birth.resolved_day(invalid,full)==Dates.INVALID_DAY)
 	assert(Dates.days_in_month(2000,2)==29 and Dates.days_in_month(2100,2)==28)
+	# A year from November 2027 spans 366 days. With no stored end_day,
+	# even a previously custom birthday must be reset to the date of entry.
+	var prior := {"day":full+365,"world_prehistory":{"days":360.0},"development":{"birth_day":Dates.day_from_date(Vector3i(2004,2,29))}}
+	var repaired := Attributes.ensure(prior)
+	assert(repaired["age"]==18 and is_equal_approx(repaired["age_exact"],18.0+365.0/366.0))
+	assert(AgeUI.years(prior,full+366)==19)
 	print("PASS: new-career date bounds, six history lengths and Gregorian date validation")
 
 	var save := Saves.new()
@@ -56,6 +73,14 @@ func _run() -> void:
 	old["reference_roles_v3"]=true
 	var legacy_development := Attributes.ensure(old,"you")
 	assert(int(legacy_development["age"])>Birth.MAX_AGE)
+	old["world_prehistory"]={"days":360,"end_day":full,"maps":[]}
+	legacy_development.erase("player_start_day")
+	legacy_development["birth_day"]=Dates.day_from_date(Vector3i(2010,12,1))
+	legacy_development["age"]=26
+	legacy_development["age_exact"]=26.0
+	legacy_development["training_start_day"]=1
+	legacy_development["history_v1"][0]["age"]=26
+	var earned: Dictionary=legacy_development["attributes"].duplicate(true)
 	save.save_path=save.slot_path(1)
 	assert(save.save_career(old))
 	var old_path := save.save_path
@@ -65,7 +90,7 @@ func _run() -> void:
 
 	assert(save.prepare_new_slot(2,"Персонаж","ENTRY",Vector3i(2002,12,2),1).is_empty())
 	assert(save.prepare_new_slot(2,"Персонаж","ENTRY",Vector3i(2004,2,29),2).is_empty())
-	assert(not save.create_slot(2,"Персонаж","ENTRY",Vector3i(2010,12,3),1))
+	assert(not save.create_slot(2,"Персонаж","ENTRY",Vector3i(2008,12,3),1))
 	assert(not FileAccess.file_exists(save.slot_path(2)))
 	# A formerly valid selection cannot start a worker with longer history.
 	var stale := save.prepare_new_slot(2,"Персонаж","ENTRY",Vector3i(2003,1,1),1)
@@ -79,7 +104,7 @@ func _run() -> void:
 	assert(fresh.get(Birth.PENDING_FIELD)==birth_day and int(fresh["day"])==1)
 	var original := Attributes.ensure(fresh,"you")
 	var initial_skills: Dictionary = original["attributes"].duplicate(true)
-	assert(int(original["age"])==16)
+	assert(int(original["age"])==18)
 	# Simulate only the completed handoff, not any gameplay or world history.
 	fresh["day"]=full
 	fresh["_world_generation_active"]=true
@@ -121,10 +146,25 @@ func _run() -> void:
 	assert(not legacy.is_empty())
 	assert(int(legacy["elo"])==1880 and int(legacy["matches"])==48 and int(legacy["day"])==int(old["day"]))
 	assert(not legacy.has(Birth.PENDING_FIELD))
-	assert(int(legacy["development"]["birth_day"])==int(legacy_development["birth_day"]))
-	assert(AgeUI.birth_text(legacy,int(legacy["day"]))=="01.12.2010" and AgeUI.years(legacy,int(legacy["day"]))==26)
+	var migrated: Dictionary=legacy["development"]
+	assert(AgeUI.birth_text(legacy,int(legacy["day"]))=="26.11.2009" and AgeUI.years(legacy,int(legacy["day"]))==27)
+	assert(migrated["age"]==27 and is_equal_approx(migrated["age_exact"],27.0+6.0/365.0))
+	assert(migrated["training_start_day"]==full and migrated["history_v1"][0]["age"]==27)
+	var loaded: Dictionary=migrated["attributes"].duplicate(true)
+	assert(loaded.size()==earned.size())
+	for key in earned: assert(is_equal_approx(loaded[key],earned[key]),str(key)+": "+str([loaded[key],earned[key]]))
+	assert(Attributes.ensure(legacy)["attributes"]==loaded)
+	assert(save.save_career(legacy))
+	save.leave_slot()
+	assert(await save.open_slot_for_load(1))
+	var again := save.load_career()
+	assert(again["development"]["birth_day"]==migrated["birth_day"] and again["development"]["age"]==27)
+	assert(again["development"]["attributes"]==loaded)
+	var ancient := old.duplicate(true)
+	ancient.erase("world_prehistory")
+	assert(Attributes.ensure(ancient)["age"]==28 and AgeUI.birth_text(ancient,int(old["day"]))=="01.12.2008")
 	save.leave_slot()
 	save.free()
-	print("PASS: existing slot byte-identical across creation; existing 26-year-old career reloads unchanged")
+	print("PASS: isolated slot, age from arrival, earned progress and repeated load")
 	print("CAREER_BIRTH_DATE PASS")
 	quit()

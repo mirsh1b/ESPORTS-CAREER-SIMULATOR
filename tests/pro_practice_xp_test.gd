@@ -15,18 +15,21 @@ func _curve() -> void:
 	Skill.record(official,"T2",24)
 	Skill.record(trial,"T2",24,"TRIAL")
 	Skill.record(scrim,"T2",24,"SCRIM")
-	assert(is_equal_approx(official.pro_game_xp,1.5))
-	assert(is_equal_approx(trial.pro_game_xp,1.5*0.65))
-	assert(is_equal_approx(scrim.pro_game_xp,1.5*0.4))
-	var prior:=scrim.duplicate()
+	assert(is_equal_approx(official.pro_game_xp,1.0))
+	assert(is_equal_approx(trial.pro_game_xp,0.45))
+	assert(is_equal_approx(scrim.pro_game_xp,0.35))
 	Skill.record(scrim,"AMATEUR",24,"SCRIM")
+	assert(is_equal_approx(scrim.pro_game_xp,0.45))
+	Skill.record(scrim,"AMATEUR",24,"CUP")
+	assert(is_equal_approx(scrim.pro_game_xp,0.70))
+	var prior:=scrim.duplicate()
 	Skill.record(scrim,"T2",0,"TRIAL")
 	Skill.record(scrim,"T1",24,"TRAIN")
 	assert(prior==scrim)
 	var mid:={"pro_game_xp":Skill._xp_for_level(30.0)}
 	var before: float=mid.pro_game_xp
 	Skill.record(mid,"T2",24,"SCRIM")
-	assert(mid.pro_game_xp>before and mid.pro_game_xp-before<scrim.pro_game_xp)
+	assert(is_equal_approx(mid.pro_game_xp,before))
 	for source in ["TRIAL","SCRIM"]:
 		var near:={"pro_game_xp":Skill._xp_for_level(Skill.PRACTICE_CAP)-0.1}
 		Skill.record(near,"T1",30,source)
@@ -35,7 +38,7 @@ func _curve() -> void:
 		var saved:=near.duplicate()
 		Skill.record(near,"T1",50,source)
 		assert(saved==near and Skill.level(near)>Skill.PRACTICE_CAP)
-	print("PASS rookie bonus, declining practice credit, official progression, no veteran XP loss")
+	print("PASS fixed per-map XP, pre-contract cap, official progression, no veteran XP loss")
 
 func _run() -> void:
 	_curve()
@@ -84,7 +87,13 @@ func _run() -> void:
 	var mixes:=teams.duplicate(true)
 	for t in mixes: t.tier="AMATEUR"
 	Team._settle_scrim(amateur,mixes,result.duplicate(true),count,amateur.day)
-	assert(amateur.development.pro_game_xp==0.0)
+	assert(is_equal_approx(amateur.development.pro_game_xp,0.10))
+	var challenge:=practice.duplicate(true)
+	mixes[1].tier="T3"
+	Team._settle_scrim(challenge,mixes,result.duplicate(true),count,challenge.day)
+	assert(is_equal_approx(challenge.development.pro_game_xp,0.35))
+	assert(is_equal_approx(Team.A.owner(challenge,id).development.pro_game_xp,0.35))
+	print("PASS amateur challenge against a T3 five gives 0.35 XP to each side")
 	var job:={"kind":"SCRIM","end":200,"day":practice.day,"teams":teams,"round_count":count,"result":Team._compact_scrim(result)}
 	Team.state(practice).pending_sessions=[job]
 	await Team.finish_due(practice,199)
@@ -97,5 +106,5 @@ func _run() -> void:
 	assert(is_equal_approx(npc.development.pro_game_xp,expected.pro_game_xp))
 	assert(practice.pro_career.matches==0 and practice.pro_career.appearances.T2==0)
 	assert(practice.elo==c.elo and practice.matches==c.matches)
-	print("PASS deferred pro scrim, visiting NPC paid once, amateur exclusion, unchanged Elo and official totals")
+	print("PASS deferred pro scrim, visiting NPC paid once, amateur practice, unchanged Elo and official totals")
 	quit()

@@ -89,6 +89,8 @@ static func amateur_match(c: Dictionary, seed_value: int = -1, clocked: bool=fal
 		s["last_manual_duration"]=duration
 	Chemistry.record(c,result)
 	Memories.match_result(c,result,"AMATEUR")
+	ProGame.record(Attributes.ensure(c,"you"),"AMATEUR",result.rounds.size(),"CUP")
+	Form.ControllerRules.record_match(c,int(c.day),float(result.player_rating),bool(result.won))
 	Attributes.practice(c, str(result["map"]), str(result["scoreboard"][0]["role"]), float(result["player_rating"]), false, "AMATEUR", result["rounds"].size())
 	_credit_npc_participants(c,result,"AMATEUR")
 	Roles.experience(Roles.player_data(c), str(result["scoreboard"][0]["role"]), 0.35)
@@ -102,6 +104,7 @@ static func amateur_match(c: Dictionary, seed_value: int = -1, clocked: bool=fal
 		a["cup_round"] = int(a["cup_round"])+1
 		if int(a["cup_round"]) == 3:
 			a["titles"] = int(a["titles"])+1
+			Form.ControllerRules.milestone(c,"AMATEUR",int(c.day))
 			a["cup_round"] = 0
 			var before_income := Memories.income(c)
 			s["balance"] = int(s["balance"])+150
@@ -499,6 +502,7 @@ static func _credit_npc_participants(c: Dictionary,result: Dictionary,source: St
 		var won := bool(result["won"])==(int(row["team"])==0)
 		if source=="TRIAL":
 			ProGame.record(Attributes.ensure(person),tier,rounds,"SCRIM")
+		elif source=="AMATEUR": ProGame.record(Attributes.ensure(person),"AMATEUR",rounds,"CUP")
 		Attributes.practice(person,str(result["map"]),role,rating,true,source,rounds,day)
 		Roles.experience(person,role,0.35 if source=="AMATEUR" else 0.45)
 		Form.update(person,"MATCH",day,rating,won,rounds,true)

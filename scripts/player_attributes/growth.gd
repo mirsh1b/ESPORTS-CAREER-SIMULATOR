@@ -54,7 +54,24 @@ static func practice_quality(profile: Dictionary) -> float:
 static func _fatigue_quality(fatigue: float) -> float:
 	return clampf(1.0 - 0.006 * fatigue, 0.60, 1.0)
 
-# Only uninterrupted 5 x 3 minute windows with one credit rate. At the
+const LATE_SPAN := DAILY_PRACTICE_LIMIT - FULL_QUALITY_BUDGET
+
+# Instantaneous rate for the meter. Physical fatigue and injuries are separate.
+static func practice_rate(used: float) -> float:
+	var t := clampf((used-FULL_QUALITY_BUDGET)/LATE_SPAN,0.0,1.0)
+	return 1.0 - (1.0-LATE_SESSION_FACTOR)*t*t*(3.0-2.0*t)
+
+# Integral of the smoothstep penalty. Splitting a session into shorter
+# intervals must award the same credit, even when crossing the yellow line.
+static func _load_penalty(used: float) -> float:
+	var t := clampf((used-FULL_QUALITY_BUDGET)/LATE_SPAN,0.0,1.0)
+	return (1.0-LATE_SESSION_FACTOR)*LATE_SPAN*t*t*t*(1.0-0.5*t)
+
+static func practice_credit(used: float, accepted: float) -> float:
+	if used+accepted<=FULL_QUALITY_BUDGET: return accepted
+	return accepted-(_load_penalty(used+accepted)-_load_penalty(used))
+
+# Only uninterrupted 5 x 3 minute windows. At the
 # daily thresholds, or after decline starts (a changing total age budget),
 # the caller retains the individual ledger/peak checks. No writes on failure.
 static func try_dm_window(profile: Dictionary,data: Dictionary,keys: Array,intensity: float,ledger: Dictionary,form: Dictionary,loads: PackedFloat64Array,start: int) -> bool:
@@ -62,11 +79,8 @@ static func try_dm_window(profile: Dictionary,data: Dictionary,keys: Array,inten
 	if float(data.age_exact)>AgeModel.decline_start(data) or not data.get("attribute_caps") is Dictionary: return false
 	var raw: float=SOURCE_UNITS.DEATHMATCH
 	var used:=float(ledger.used)
-	var credit:=raw if used<FULL_QUALITY_BUDGET else raw*LATE_SESSION_FACTOR
 	var limit:=FULL_QUALITY_BUDGET if used<FULL_QUALITY_BUDGET else DAILY_PRACTICE_LIMIT
-	for step in 5:
-		if limit-used<raw: return false
-		used+=raw
+	if limit-used<5.0*raw: return false
 	var ordered:=MECHANICS+MENTAL
 	var mask:=0
 	for key in keys:
@@ -74,10 +88,13 @@ static func try_dm_window(profile: Dictionary,data: Dictionary,keys: Array,inten
 		if i>=0: mask|=1<<i
 	var cap:=Age.age_ceiling(data)
 	var learning:=prospect_growth(profile,int(ledger.day))
-	var params:=PackedFloat64Array([MAX_OVR,learning,credit,PLAYER_GROWTH_MULTIPLIER,cap,mask])
+	var params:=PackedFloat64Array([MAX_OVR,learning,PLAYER_GROWTH_MULTIPLIER,cap,mask])
 	var injury:=Injuries.practice_factor(form)
 	for step in 5:
+		if limit-used<raw: return false
+		params.append(practice_credit(used,raw))
 		params.append(_fatigue_quality(loads[start+4+2*step])*injury*clampf(intensity,0.65,1.15))
+		used+=raw
 	var pairs:=SimBatch.run([data.attributes,data.attribute_caps,params],[SimBatch.DM_GROWTH])
 	if pairs.size()!=20: return false
 	# All ten attributes are monotone in this path. The peak and its first
@@ -90,13 +107,14 @@ static func try_dm_window(profile: Dictionary,data: Dictionary,keys: Array,inten
 	var units:=float(ledger.sources.get("DEATHMATCH",0.0))
 	var count:=int(ledger.counts.get("DEATHMATCH",0))
 	for step in 5:
+		var credit:=params[5+2*step]
 		units+=credit
 		count=int(float(count))+1
 		data.training_units=float(data.training_units)+credit
 	ledger.sources.DEATHMATCH=units
 	ledger.counts.DEATHMATCH=count
 	var job:={"data":data,"source":"DEATHMATCH","keys":keys,"broad":0.0,"cap":cap,
-		"learning":learning,"credit":credit,"quality":params[-1],"ledger":ledger,"age_budget":INF}
+		"learning":learning,"credit":params[-2],"quality":params[-1],"ledger":ledger,"age_budget":INF}
 	_finish_growth(profile,job,pairs,true,0)
 	return true
 
@@ -117,8 +135,7 @@ static func _begin_growth(profile: Dictionary, data: Dictionary, source: String,
 	var used := float(ledger["used"])
 	var raw := float(SOURCE_UNITS.get(source, 0.0))*maxf(0.0,unit_scale)
 	var accepted := minf(raw, maxf(0.0, DAILY_PRACTICE_LIMIT - used))
-	var fresh := minf(accepted, maxf(0.0, FULL_QUALITY_BUDGET - used))
-	var credit := fresh + (accepted - fresh) * LATE_SESSION_FACTOR
+	var credit := practice_credit(used,accepted)
 	ledger["used"] = minf(DAILY_PRACTICE_LIMIT, used + accepted)
 	# Only full matches may learn beyond the normal daily budget. Each 0.8
 	# additional load grants less credit; the finite reserve prevents farming.

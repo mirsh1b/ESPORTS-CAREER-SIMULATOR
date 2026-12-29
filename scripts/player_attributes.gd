@@ -98,17 +98,18 @@ static func train_role(profile: Dictionary, role: String, intensity: float = 1.0
 # A 90-minute manual drill earns the same credit per minute.
 # Same growth source and same 30-minute unit as individual role practice.
 # Demo and opponent analysis focus on mental/tactical attributes instead of aim.
-static func train_team_focus(profile: Dictionary,role: String,focus: String,day: int) -> float:
-	if not focus in ["DEMO","OPPONENT","TACTICS"]: return train_npc(profile,role,1.0,day)
+static func train_team_focus(profile: Dictionary,role: String,focus: String,day: int,efficiency: float=1.0) -> float:
+	var factor:=preload("res://scripts/match_controller_rules.gd").training_factor(profile)
+	if not focus in ["DEMO","OPPONENT","TACTICS"]: return train_npc(profile,role,factor,day,efficiency)
 	var data:=Age.ensure(profile)
-	var credit:=Growth._player_growth(profile,data,"ROLE",MENTAL,0.0,1.0,day,30.0/90.0)
+	var credit:=Growth._player_growth(profile,data,"ROLE",MENTAL,0.0,factor,day,efficiency/3.0)
 	if credit>0.0 and data.has("prospect_rust"): _recover_prospect_rust(profile,data,Growth.practice_quality(profile))
 	profile["skill"]=overall(data)
 	return credit
 
-static func train_npc(profile: Dictionary, role: String, intensity: float, activity_day: int = -2147483648) -> float:
+static func train_npc(profile: Dictionary, role: String, intensity: float, activity_day: int = -2147483648, efficiency: float = 1.0) -> float:
 	var data := Age.ensure(profile)
-	var credit := Growth._player_growth(profile,data,"ROLE",ROLE_KEYS.get(role,MENTAL),0.0,intensity,activity_day,30.0/90.0)
+	var credit := Growth._player_growth(profile,data,"ROLE",ROLE_KEYS.get(role,MENTAL),0.0,intensity,activity_day,efficiency/3.0)
 	if credit>0.0 and data.has("prospect_rust"):
 		_recover_prospect_rust(profile,data,Growth.practice_quality(profile))
 	profile["skill"] = overall(data)
@@ -208,6 +209,13 @@ static func remaining_practice(profile: Dictionary) -> float:
 
 static func practice_quality(profile: Dictionary) -> float:
 	return Growth.practice_quality(profile)
+
+static func practice_rate(used: float) -> float:
+	return Growth.practice_rate(used)
+
+static func practice_efficiency(profile: Dictionary, used: float) -> float:
+	if used>=DAILY_PRACTICE_LIMIT-0.00001: return 0.0
+	return practice_quality(profile)*practice_rate(used)
 
 static func _native_growth_values(data: Dictionary, keys: Array, broad: float, cap: float, learning: float, credit: float, quality: float) -> PackedFloat64Array:
 	return Growth._native_growth_values(data, keys, broad, cap, learning, credit, quality)

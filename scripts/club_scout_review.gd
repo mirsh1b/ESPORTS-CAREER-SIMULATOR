@@ -533,6 +533,7 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 	if scout.is_empty() or tier<0 or tier>=TIERS.size() or role not in Roles.ROLES: return {}
 	var team:=squad(w,b,index)
 	var own:=grade(w,p,role,tier,tag)
+	if tier==0 and trial_mean<0.0: own+=clampf(float(p.get("cup_bonus",0.0)),0.0,3.0)
 	var rival:=float(team["best"].get(role,0.0))
 	var other:=grade(w,alternative,role,tier,tag) if not alternative.is_empty() else 0.0
 	var coverage:=int(team["count"].get(role,0))

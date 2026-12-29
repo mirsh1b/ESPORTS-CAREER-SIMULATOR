@@ -30,10 +30,16 @@ static func next(c: Dictionary,day: int,minute: int,key: String="") -> Dictionar
 		if slot.start>=minute and (key.is_empty() or key==slot.club or key==slot.rival): return slot
 	return {}
 
+static func reminder(slot: Dictionary) -> int:
+	var teams: Array=slot.get("teams",[])
+	var amateur: bool=not teams.is_empty() and teams[0].get("tier","")=="AMATEUR"
+	return int(slot.start)-(60 if amateur else 30)
+
 static func boundary(c: Dictionary,day: int,minute: int,limit: int) -> int:
 	for slot in on_day(c,day):
 		var start:=int(slot.start)
-		if minute<start-30: return mini(limit,start-30)
+		var warning:=reminder(slot)
+		if minute<warning: return mini(limit,warning)
 		if minute<start: return mini(limit,start)
 	return limit
 

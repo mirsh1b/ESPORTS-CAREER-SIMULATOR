@@ -147,8 +147,7 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 
 static func _apply_arrival_birth(fresh: Dictionary, arrival_day: int) -> bool:
 	if int(fresh.get("day",0))!=arrival_day: return false
-	if not fresh.has(CreationBirth.PENDING_FIELD): return true
-	var birth: Variant = fresh[CreationBirth.PENDING_FIELD]
+	var birth: Variant = fresh.get(CreationBirth.PENDING_FIELD,CreationBirth.resolved_day(null,arrival_day))
 	if not CreationBirth.valid_day(birth,arrival_day): return false
 	var attributes := load("res://scripts/player_attributes.gd") as Script
 	if attributes==null or not attributes.can_instantiate() or not bool(attributes.call("apply_initial_player_birth",fresh,int(birth),arrival_day)):

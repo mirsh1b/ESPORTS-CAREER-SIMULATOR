@@ -47,6 +47,9 @@ func sync(career: Dictionary,day: int) -> void:
 	_amount.text = ("%.2f / %.2f"%[used,LIMIT]).replace(".",",")
 	_amount.add_theme_color_override("font_color",tint)
 	var left := "Дневной лимит исчерпан" if full else ("Осталось %.2f из %.2f"%[LIMIT-used,LIMIT]).replace(".",",")
-	var rate := "После %.1f эффективность прокачки снижается до %d%%"%[Attributes.FULL_QUALITY_BUDGET,roundi(100*Attributes.LATE_SESSION_FACTOR)]
-	tooltip_text = left+".\n"+rate.replace(".",",")+".\nЛимит обновится в полночь. Полные матчи могут дать дополнительный рост."
-	accessibility_name = "Прокачка за день. "+left
+	var rate := ("После %.1f темп плавно снижается со 100%% до %d%% у лимита"%[Attributes.FULL_QUALITY_BUDGET,roundi(100*Attributes.LATE_SESSION_FACTOR)]).replace(".",",")
+	if not full:
+		var current := ("%.1f%%"%(100.0*Attributes.practice_rate(used))).replace(".",",")
+		rate="Темп по дневной нагрузке — "+current+".\n"+rate
+	tooltip_text = left+".\n"+rate+".\nЛимит обновится в полночь. Полные матчи могут дать дополнительный рост."
+	accessibility_name = "Прокачка за день. "+tooltip_text

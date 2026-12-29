@@ -21,7 +21,7 @@ func _paired_age() -> void:
 					var years := 16.0+float(month)/12.0
 					human["age_exact"]=years
 					npc["age_exact"]=years
-					var expected: float = float(potential)*lerpf(0.70,1.0,clampf((years-16.0)/float(peak-16),0.0,1.0))
+					var expected: float = float(potential)*lerpf(0.70,1.0,clampf((years-18.0)/float(peak-18),0.0,1.0))
 					if signature: expected=maxf(expected,potential-0.8)
 					var progress := clampf((years-peak-4.0)/(36.0-peak),0.0,1.0)
 					expected=maxf(15.0,expected-float(potential)/99.0*(24.0*pow(progress,1.15)+maxf(0.0,years-40.0)*2.4))
@@ -132,7 +132,7 @@ func _initialize() -> void:
 	_career_pair()
 	var fresh := Data.fresh_career()
 	var d := A.ensure(fresh)
-	assert(d["age"] == 16 and A.is_birthday(d, 1))
+	assert(d["age"] == 18 and d["age_exact"]==18.0 and A.is_birthday(d, 1))
 	assert(int(d["peak_age"])>=22 and int(d["peak_age"])<=25)
 	assert(d["age_model_version"]==3)
 	for n in range(500):
@@ -142,13 +142,14 @@ func _initialize() -> void:
 	birthday_career["day"] = 365
 	W.ensure_world(birthday_career)
 	Calendar.state(birthday_career)["minute"] = 1439
-	assert(int(A.ensure(birthday_career)["age"]) == 16)
+	assert(int(A.ensure(birthday_career)["age"]) == 18)
 	Calendar.advance(birthday_career, 1)
-	assert(int(A.ensure(birthday_career)["age"]) == 17)
+	assert(int(A.ensure(birthday_career)["age"]) == 19)
+	Report.day(1,1,{"phase":"birthday","age":birthday_career["development"]["age"]})
 	assert(Calendar.state(birthday_career)["history"][0]["activity"] == "BIRTHDAY")
 	var legacy := Data.fresh_career()
 	legacy["day"] = 367
-	assert(int(A.ensure(legacy)["age"]) == 17)
+	assert(int(A.ensure(legacy)["age"]) == 19)
 	W.ensure_world(legacy)
 	var npc: Dictionary = legacy["faceit_players"][0]
 	var age := int(npc["development"]["age"])

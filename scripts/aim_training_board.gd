@@ -2,6 +2,7 @@ extends VBoxContainer
 
 # Shared AIM HUB presentation. Caller supplies forecasts and actual callbacks.
 const Hub = preload("res://scripts/aim_hub_ui.gd")
+const Attributes = preload("res://scripts/player_attributes.gd")
 const Art = preload("res://scripts/ui_visuals.gd")
 const Assets = preload("res://scripts/visual_assets.gd")
 const Editorial = preload("res://scripts/ui_editorial_art.gd")
@@ -107,7 +108,7 @@ func _availability() -> void:
 	_text(load_box,"Нагрузка за день",14,DIM)
 	_text(load_box,str(snapshot.get("load","—")),21,INK,true)
 	var meter:=Hub.meter(load_box,float(snapshot.get("load_ratio",0.0)),1.0,5)
-	var tint:=Hub.RED if meter.value>=0.99999 else (Hub.GOLD if meter.value>=0.75 else HOT)
+	var tint:=Hub.RED if meter.value>=0.99999 else (Hub.GOLD if meter.value>=Attributes.FULL_QUALITY_BUDGET/Attributes.DAILY_PRACTICE_LIMIT else HOT)
 	meter.add_theme_stylebox_override("background",Hub._flat(Hub.LINE,3))
 	meter.add_theme_stylebox_override("fill",Hub._flat(tint,3))
 	for metric in [["Эффективность",str(snapshot.get("efficiency","—")),Hub.GREEN],["Длительность",str(snapshot.get("duration","—")),INK],["Расход энергии",str(snapshot.get("energy_cost","—")),Hub.GOLD]]:

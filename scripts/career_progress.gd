@@ -88,6 +88,9 @@ static func apply_faceit_result(career: Dictionary, pending_lobby: Dictionary, r
 	var previous_elo := int(career.get("elo", 650))
 	career["elo"] = maxi(400, previous_elo + int(result["elo_delta"]))
 	result["elo_delta"] = int(career["elo"]) - previous_elo
+	if int(career["elo"])>maxi(previous_elo,int(career.get("peak_elo",650))) and MuseumAccounts.active_id(career)=="main":
+		DynamicCareer.ControllerRules.milestone(career,"PEAK",int(career["day"]))
+		career["peak_elo"]=career["elo"]
 	if str(career.get("darknet_service",{}).get("active",{}).get("slot",""))!=MuseumAccounts.active_id(career):
 		FaceitWorld.MonthlyLadder.record(career,career,"you",bool(result["won"]),int(career["day"]),str(result.get("profile_match_id","")))
 	var archived: Dictionary=result.get("player_stats",{}).get("you",{})

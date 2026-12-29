@@ -577,6 +577,11 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 		club["points"] = int(club["points"]) + Divisions.cup_points(e,tag) * tier_weight
 		if tag == champion:
 			club["titles"] = int(club["titles"]) + 1
+			var morale:=preload("res://scripts/match_controller_rules.gd")
+			if played_tags.has(tag): morale.milestone(c,"CHAMPION",settled_day)
+			for person in c.get("faceit_players",[]):
+				if int(e.get("award_players",{}).get(person["id"],{}).get("clubs",{}).get(tag,0))>0:
+					morale.milestone(person,"CHAMPION",settled_day)
 		# A player receives one share only if he represented this club in the event.
 		if played_tags.has(tag) and prize>0:
 			var personal := roundi(prize * 0.15)

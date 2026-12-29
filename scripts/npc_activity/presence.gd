@@ -230,6 +230,7 @@ static func training_today(c: Dictionary, p: Dictionary, day: int) -> bool:
 static func _training_eligible(p: Dictionary,day: int,kind: String) -> bool:
 	var chance: int = {"T1":82,"T2":75,"T3":68,"SEMI_PRO":64,"TALENT":72,"GRINDER":54,"STREAMER":38,"STUDENT":34,"CASUAL":24,"VETERAN":22}[kind]
 	if rating_reaction(p,day)=="TRAIN": chance += 25
+	if Form.ControllerRules.temperament(p)=="Трудоголик": chance+=8
 	if bool(p.get("faceit_no_account",false)) and p.get("faceit_reentry",{}).get("decision")=="TRAIN":
 		chance+=20
 	chance = clampi(roundi(float(chance+training_focus(p,day)*10+Attributes.prospect_training_bonus(p,day))*AdaptiveTraining.motivation(p,day)*LifePhase.factor(p,day,"TRAIN")),5,95)

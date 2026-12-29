@@ -55,10 +55,11 @@ func _init(career: Dictionary, development: Dictionary, activity_pending: bool) 
 			if drill.available:
 				drill.gain = float(estimate.get("gain", 0.0))
 				drill.deltas = estimate.get("attributes", {})
-				drill.remaining_budget = maxf(0.0, Attributes.DAILY_PRACTICE_LIMIT - used - drill.units)
+				# The full drill consumes load even when the earned XP is reduced.
+				drill.remaining_budget = maxf(0.0, Attributes.DAILY_PRACTICE_LIMIT - used - float(Attributes.SOURCE_UNITS["FOCUS"]))
 		drills.append(drill)
 	_read_week(cal.get("history", []), int(career.get("day", 1)))
-	efficiency = Attributes.practice_quality(career)
+	efficiency = Attributes.practice_efficiency(career,used)
 
 
 func ready() -> bool:

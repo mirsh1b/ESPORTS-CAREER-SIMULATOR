@@ -1,6 +1,6 @@
 extends Node3D
 ## Outdoor visual-only traffic. A verified Blender route, shared meshes, no NPCs/colliders.
-## Starter and middle recycle offscreen. High has a continuous signal cycle.
+## Local cars loop at the street ends. High has a continuous signal cycle.
 
 const CAR_SCENE: PackedScene = preload("res://apartment_preview/streets/common/car.glb")
 const CAR_CLIP := preload("res://apartment_preview/streets/common/car_clip.gd")
@@ -8,8 +8,8 @@ const HIGH_EXTRA_PATH := "res://apartment_preview/streets/high/traffic_extra.glb
 const HIGH_SIGNAL_PATH := "res://apartment_preview/streets/high/traffic_signals.gd"
 const TICK_RATE: float = 24.0
 const STARTER_CAR := Vector3(-8.859, -2.75, -13.23)
-const MIDDLE_CAR := Vector3(12.760, -23.745, -30.174)
-const HIGH_CAR := Vector3(5.545, -42.825, -56.38)
+const MIDDLE_CAR := Vector3(12.760, -23.745, -33.10)
+const HIGH_CAR := Vector3(5.545, -42.825, -56.96)
 const SIGNAL_NAMES := ["40 ", "41 ", "42 ", "43 ", "44 "]
 # Source P2 Principled emission colours; glTF drops colours for lenses dark on frame 1.
 const SIGNAL_COLOURS := ["ff6550", "ffc16a", "7af2ad", "ff7862", "80ffc2"]
@@ -24,6 +24,8 @@ const Pedestrian := preload("res://apartment_preview/streets/common/pedestrian.g
 var _walkers: Array[Pedestrian.Walk] = []
 var _tier: String = "starter"
 var _car: Node3D
+var _local_car: Node3D
+var _oncoming: Node3D
 var _body: Node3D
 var _steer: Array[Node3D] = []
 var _roll: Array[Node3D] = []
@@ -44,7 +46,6 @@ var _gate: VisibleOnScreenNotifier3D
 var _has_screen_signal: bool = false
 var _require_first_view: bool = false
 var _gate_inside: bool = true
-var _has_seen_take: bool = false
 var _high_extra: Node3D
 var _high_player: AnimationPlayer
 var _high_signal_values: Array = []
@@ -80,6 +81,42 @@ func _ready() -> void:
 	# The notifier cannot send screen_exited until its first screen_entered.
 	# Headless F5 has no visibility events; its deterministic lifecycle still runs.
 	_require_first_view = String(DisplayServer.get_name()).to_lower() != "headless"
+	if _tier == "starter":
+		_install_hatchback()
+		if not _body: return
+		_park(-9.24,"66737c",&"estate")
+		_park(3.21,"34565b",&"saloon")
+		_park(14.86,"c5b394",&"estate")
+		_local_car = _pool.vehicle(&"saloon","ceb580")
+	else:
+		var model := &"crossover" if _tier=="middle" else &"wedge"
+		_car = _pool.vehicle(model,"276068" if _tier=="middle" else "ffbd05")
+		add_child(_car)
+		_running_lights = _pool.optics.back()
+		for i in _car.mesh.get_surface_count():
+			var mat: Material = _car.mesh.surface_get_material(i)
+			if mat.resource_name == "red": _car_brake = mat as StandardMaterial3D
+		if _tier=="middle":
+			_local_car = _pool.vehicle(&"fastback","bed1da")
+	if _local_car:
+		add_child(_local_car,true)
+		_local_car.rotation.y = _road_yaw
+	if _tier=="middle":
+		_oncoming = _pool.vehicle(&"fastback","a03937")
+		add_child(_oncoming,true)
+	if _tier == "high":
+		_install_high()
+		_avenue=Avenue.new()
+		_avenue.name="Avenue"
+		add_child(_avenue)
+		_install_walkers()
+	_install_gate()
+	visibility_changed.connect(_refresh)
+	_ready_done = true
+	_apply_pose()
+	_refresh()
+
+func _install_hatchback() -> void:
 	_car = CAR_SCENE.instantiate() as Node3D
 	if _car == null:
 		push_error("StreetTraffic failed to load exact car scene")
@@ -104,21 +141,6 @@ func _ready() -> void:
 	_install_car_materials()
 	_running_lights = _pool.fit_lights(_car,2.18,.66,.764)
 	_pool.contact(_car,Vector2(5.66,2.93),.042)
-	if _tier == "starter":
-		_park(-9.24,-15.86,"66737c",true)
-		_park(3.21,-15.86,"34565b",false)
-		_park(14.86,-15.86,"826256",true)
-	if _tier == "high":
-		_install_high()
-		_avenue=Avenue.new()
-		_avenue.name="Avenue"
-		add_child(_avenue)
-		_install_walkers()
-	_install_gate()
-	visibility_changed.connect(_refresh)
-	_ready_done = true
-	_apply_pose()
-	_refresh()
 
 func _copy_material(mesh: MeshInstance3D, surface: int) -> StandardMaterial3D:
 	var input := mesh.mesh.surface_get_material(surface) as StandardMaterial3D
@@ -141,19 +163,16 @@ func _install_car_materials() -> void:
 			_car_brake.emission_enabled = true
 			_car_brake.emission = Color(0.99, 0.035, 0.009)
 		elif source.resource_name.begins_with(PAINT_NAME):
-			var paints := {"starter":"813c36","middle":"275259","high":"606c80"}
-			mesh.set_surface_override_material(i,_pool.finish(paints[_tier]))
+			mesh.set_surface_override_material(i,_pool.finish("813c36"))
 		elif "glass" in source.resource_name.to_lower():
 			mesh.set_surface_override_material(i,_pool.finish("122333",true))
 
-func _park(x: float, z: float, paint: String, wagon: bool) -> void:
-	var car := MeshInstance3D.new()
-	car.mesh = _pool.build(paint,wagon,false,true)
-	car.position = Vector3(x,_car_origin.y,z)
+func _park(x: float, paint: String, model: StringName) -> void:
+	var car := _pool.vehicle(model,paint,true)
+	car.position = Vector3(x,_car_origin.y,-15.86)
 	car.rotation.y = PI
-	car.name = "Parked"
+	car.name = "Parked_"+String(model)
 	add_child(car,true)
-	_pool.contact(car,Vector2(5.66,2.93),.045)
 
 func _install_walkers() -> void:
 	if _high_root_nodes.size()!=3: return
@@ -259,8 +278,7 @@ func _install_gate() -> void:
 	if _tier == "high" and _high_extra != null:
 		_gate.aabb = AABB(Vector3(-107.0, -43.2, -74.0), Vector3(214.0, 6.0, 49.0))
 	else:
-		var left := _car_origin.min(_car_origin + _road_basis * Vector3(22.30, 0.0, 0.0))
-		_gate.aabb = AABB(left - Vector3(2.40, 0.20, 1.24), Vector3(27.1, 2.0, 2.65))
+		_gate.aabb = AABB(Vector3(-41.,_car_origin.y-.2,_car_origin.z-1.6),Vector3(82.,2.6,6.6))
 	add_child(_gate)
 	_gate.screen_entered.connect(_on_screen_entered)
 	_gate.screen_exited.connect(_on_screen_exited)
@@ -268,23 +286,16 @@ func _install_gate() -> void:
 func _on_screen_entered() -> void:
 	_has_screen_signal = true
 	_gate_inside = true
-	_has_seen_take = true
 	_refresh()
 
 func _on_screen_exited() -> void:
 	_has_screen_signal = true
 	_gate_inside = false
-	# The whole route is hidden here. Never seek/reset as a consequence of Work suspension.
-	if not _avenue and _ready_done and _has_seen_take and _phase >= _phase_end and can_process() and is_visible_in_tree() and _explicitly_active:
-		_phase = 0.0
-		_recycles += 1
-		_has_seen_take = false
-		_apply_pose()
 	_refresh()
 
 func _refresh() -> void:
 	var screen_permitted := _gate_inside if _has_screen_signal else not _require_first_view
-	set_process(_ready_done and _explicitly_active and is_visible_in_tree() and screen_permitted and (_avenue!=null or _phase < _phase_end))
+	set_process(_ready_done and _explicitly_active and is_visible_in_tree() and screen_permitted)
 
 func set_traffic_active(enabled: bool) -> void:
 	_explicitly_active = enabled
@@ -294,10 +305,10 @@ func set_traffic_tick(tick: int) -> void:
 	# The editor/capture QA contract is zero-based: native F126 -> set_traffic_tick(125).
 	_phase = clampf(float(tick), 0.0, _phase_end)
 	if _ready_done:
+		_seconds = _phase/TICK_RATE
 		if _avenue:
 			_car.visible=true
 			_last_high_frame=-1.
-			_seconds=_phase/TICK_RATE
 			_return_crossing=false
 			_avenue.update_positions(_seconds)
 		_apply_pose()
@@ -333,10 +344,40 @@ func _process(delta: float) -> void:
 		_apply_pose()
 		_continue_high(cycle_time)
 		return
-	_phase = minf(_phase + delta * TICK_RATE, _phase_end)
+	_seconds += delta
+	_recycles = floori(_seconds/LOCAL_CYCLE)
+	_phase = minf(fposmod(_seconds,LOCAL_CYCLE)*TICK_RATE,_phase_end)
 	_apply_pose()
-	if _phase >= _phase_end:
-		_refresh()
+
+# Complete the authored stop-and-go clip with a smooth departure and
+# arrival at the opposite edge. The second car follows half a lap behind.
+const LOCAL_CYCLE := 20.
+const EDGE := 36.
+const CLIP_METRES := 22.30
+
+func _local_distance(t: float) -> float:
+	if t<8.:
+		var frame := minf(t*TICK_RATE,_phase_end)
+		var k := floori(frame)
+		var j := mini(k+1,CAR_CLIP.FRAME_COUNT-1)
+		return lerpf(CAR_CLIP.VALUES[k*CAR_CLIP.STRIDE],CAR_CLIP.VALUES[j*CAR_CLIP.STRIDE],frame-k)
+	var start_x := _car_origin.x*_road_basis.x.x
+	if t<14.:
+		return CLIP_METRES+(EDGE-start_x-CLIP_METRES)*pow((t-8.)/6.,2.)
+	return -(EDGE+start_x)*pow((LOCAL_CYCLE-t)/6.,2.)
+
+func _local_flow() -> void:
+	var t := fposmod(_seconds,LOCAL_CYCLE)
+	if t>=8.:
+		var travel := _local_distance(t)
+		_car.position = _car_origin+_road_basis.x*travel
+		for i in _roll.size():
+			_wheel_angles[i] = -travel/.322
+			_roll[i].rotation.z = _wheel_angles[i]
+	var next := fposmod(t+LOCAL_CYCLE*.5,LOCAL_CYCLE)
+	_local_car.position = _car_origin+_road_basis.x*_local_distance(next)
+	if _oncoming:
+		_oncoming.position = Vector3(wrapf(-16.5+_seconds*7.2,-EDGE,EDGE),MIDDLE_CAR.y,-29.86)
 
 func set_evening(evening:bool) -> void:
 	_pool.set_evening(evening)
@@ -350,7 +391,7 @@ func _continue_high(t:float) -> void:
 		var dt:=_seconds-8.
 		var travel:=1.5*dt*dt if dt<4. else 12.*(dt-2.)
 		_car.position.x+=travel
-		for wheel in _roll:wheel.rotation.z-=travel/.322
+		_update_roll()
 		_car.visible=_car.position.x<98.
 	if _high_root_nodes.is_empty() or not _high_root_nodes[0]:return
 	var bus:=_high_root_nodes[0]
@@ -360,6 +401,10 @@ func _continue_high(t:float) -> void:
 		if x>99.:x=-35.255+(t-Avenue.CYCLE)*10.92
 		bus.position.x=x
 	bus.visible=bus.position.x>=-100.
+
+func _update_roll() -> void:
+	var dim: Vector4 = _pool.Coachwork.DIM[_car.mesh.resource_name]
+	_wheel_angles.fill(-_car.position.x*_road_basis.x.x/dim.w)
 
 func _apply_pose() -> void:
 	var c := minf(_phase, float(CAR_CLIP.FRAME_COUNT - 1))
@@ -373,21 +418,24 @@ func _apply_pose() -> void:
 	var p1 := Vector3(m[b], m[b+1], m[b+2])
 	_car.position = _car_origin + _road_basis * p0.lerp(p1,t)
 	_car.rotation.y = _road_yaw + lerpf(m[a+3], m[b+3], t)
-	_body.position = Vector3(m[a+4],m[a+5],m[a+6]).lerp(Vector3(m[b+4],m[b+5],m[b+6]),t)
-	var q0 := Quaternion(m[a+7],m[a+8],m[a+9],m[a+10]).normalized()
-	var q1 := Quaternion(m[b+7],m[b+8],m[b+9],m[b+10]).normalized()
-	_body.quaternion = q0.slerp(q1,t)
-	for i in range(4):
-		_steer[i].rotation.y = lerpf(m[a+11+i],m[b+11+i],t)
-		var turn := lerpf(m[a+15+i],m[b+15+i],t)
-		_wheel_angles[i] = turn
-		_roll[i].rotation.z = turn
+	if _body:
+		_body.position = Vector3(m[a+4],m[a+5],m[a+6]).lerp(Vector3(m[b+4],m[b+5],m[b+6]),t)
+		var q0 := Quaternion(m[a+7],m[a+8],m[a+9],m[a+10]).normalized()
+		var q1 := Quaternion(m[b+7],m[b+8],m[b+9],m[b+10]).normalized()
+		_body.quaternion = q0.slerp(q1,t)
+		for i in range(4):
+			_steer[i].rotation.y = lerpf(m[a+11+i],m[b+11+i],t)
+			var turn := lerpf(m[a+15+i],m[b+15+i],t)
+			_wheel_angles[i] = turn
+			_roll[i].rotation.z = turn
+	if _local_car: _local_flow()
+	if not _body: _update_roll()
 	var brake := clampf(lerpf(m[a+19],m[b+19],t),0.0,1.0)
 	if not is_equal_approx(brake, _brake_last):
 		_brake_last = brake
 		_running_lights.set_shader_parameter("brake",brake)
 		if _car_brake != null:
-			_car_brake.emission_energy_multiplier = 0.085 + 1.52 * brake
+			_car_brake.emission_energy_multiplier = (.085 if _body else 1.65) + 1.52 * brake
 	if _high_player != null and not _native_animation.is_empty() and not is_equal_approx(_last_high_frame,_phase):
 		_last_high_frame = _phase
 		_high_player.seek(_phase / TICK_RATE, true, true)

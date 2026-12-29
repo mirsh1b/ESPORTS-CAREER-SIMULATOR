@@ -1,11 +1,12 @@
 extends Node3D
 ## Visual lane traffic driven by the existing StreetTraffic clock and visibility gate.
-## The inner eastbound lane is reserved for the animated bus and hatchback.
+## The inner eastbound lane is reserved for the animated bus and lead supercar.
 const MotorPool := preload("res://apartment_preview/streets/common/motor_pool.gd")
 const CYCLE:=36.
 const GREEN:=350./24.
 const LANES:=[-53.04,-61.03,-65.02]
-const PAINT:=["f4ad24","f2f1e7","546f8b","9a4140","283142","b6c4ce"]
+const MODELS := [&"wedge",&"tourer",&"wedge",&"four_by_four",&"four_by_four",&"tourer"]
+const PAINT := ["acea19","782c42","ff710d","f4f1e7","202632","547599"]
 const COUNT:=5
 var fleets:Array[MultiMesh]=[]
 
@@ -21,10 +22,17 @@ func _ready() -> void:
 	contact.shader = preload("res://apartment_preview/streets/common/contact.gdshader")
 	shadow.material = contact
 	_batch(shadows,shadow,COUNT*PAINT.size())
-	light_batch = _batch(lights,pool.light_mesh(2.22,.62,.68),COUNT*PAINT.size())
+	var optics := pool.light_mesh(2.22,.62,.68)
+	optics.surface_get_material(0).set_shader_parameter("fleet",true)
+	lights.use_custom_data = true
+	light_batch = _batch(lights,optics,COUNT*PAINT.size())
 	for i in PAINT.size():
 		var fleet := MultiMesh.new()
-		_batch(fleet,pool.build(PAINT[i],i%3==1,i==0),COUNT)
+		_batch(fleet,pool.build(MODELS[i],PAINT[i]),COUNT)
+		var dim: Vector4 = MotorPool.Coachwork.DIM[MODELS[i]]
+		var lens: Vector2 = MotorPool.Coachwork.LENSES[MODELS[i]]
+		for j in COUNT:
+			lights.set_instance_custom_data(j*MODELS.size()+i,Color(dim.x,lens.x,lens.y,1.))
 		fleets.append(fleet)
 	update_positions(0.)
 

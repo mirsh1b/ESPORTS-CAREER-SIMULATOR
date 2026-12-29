@@ -26,6 +26,9 @@ func build(id: StringName, ground: float) -> void:
 	_roofs.swatch("snow", "c4d2db")
 	_roofs.swatch("metal", "374454", .47, .36)
 	_roofs.swatch("signal", "ff3921", .4, .0, 4.)
+	_roofs.swatch("fir","284d40",.89)
+	_roofs.swatch("cedar","9c6347",.81)
+	_roofs.swatch("frost","7da4be59",.22,.31,0.,true)
 	_roofs.swatch("band", "ffbf72", .4, .0, 2.)
 	_steam.shader = preload("res://apartment_preview/streets/common/steam.gdshader")
 	_roofs.materials["steam"] = _steam
@@ -33,6 +36,8 @@ func build(id: StringName, ground: float) -> void:
 	match id:
 		&"starter":
 			_front("panel",Vector3(-21.52,11.12,-28.15),41.55,13.78,15,5)
+			for x: float in [-9.42,1.58]:
+				_entry(Vector3(x,ground,-28.15),1.96)
 			_rooftop(Vector3(-7.2,11.,-31.6),.84)
 			_parapet(Vector3(0.,11.1,-29.12),31.6)
 			_rooftop(Vector3(5.8,11.,-32.2),.72)
@@ -49,6 +54,8 @@ func build(id: StringName, ground: float) -> void:
 			var right := lerpf(ground,11.72,STOREY_RATIO)
 			_front("brick",Vector3(-18.55,left,-43.66),16.47,left-ground,6,13)
 			_front("limestone",Vector3(1.42,right,-37.49),16.22,right-ground,6,12)
+			_entry(Vector3(-6.19,ground,-43.66),2.52)
+			_entry(Vector3(2.77,ground,-37.49),2.38)
 			_rooftop(Vector3(-12.2,left,-48.),1.1)
 			_parapet(Vector3(-10.32,left,-44.39),16.34)
 			_parapet(Vector3(9.54,right,-38.62),16.15)
@@ -174,6 +181,10 @@ func _mast(base: Vector3, height: float) -> void:
 		_roofs.cyl(self,p+UP*unit,radius,2.*unit,"metal",16)
 		_roofs.cyl(self,p+UP*1.62*unit,radius*1.03,.64*unit,"band",16)
 		_roofs.cyl(self,p+UP*2.13*unit,radius*1.14,.33*unit,"snow",16)
+		for j in 18:
+			var spoke := Vector3.RIGHT.rotated(UP,TAU*j/18.)*radius
+			_roofs.rod(self,p+spoke+UP*unit,p+spoke*1.1+UP*unit*2.17,.063*unit,"metal",4)
+		_roofs.cyl(self,p+UP*.31*unit,radius*1.014,.09*unit,"band",20)
 	for j in 10:
 		var p := end+UP*height*.029*j
 		_roofs.rod(self,p,p+UP*height*.029,unit*(.52-.041*j),"snow" if j%2 else "metal",7)
@@ -294,3 +305,44 @@ func _front(key: String, origin: Vector3, width: float, height: float, bays: int
 					var anchor := lip+Vector3(side*span*.485,0.,.16)
 					_roofs.rod(self,anchor,anchor+UP*1.05,.023,"metal",4)
 				_roofs.box(self,lip+Vector3(0,1.05,.16),Vector3(span,.033,.055),"metal")
+
+				_balcony(lip,span,row,col+offset)
+
+func _balcony(base: Vector3, span: float, row: int, column: int) -> void:
+	var variant := posmod(row*7+column*13+row*column*3,19)
+	if variant in [1,4,5,7,9,10,14,17]:
+		var sill := base+Vector3((-.22 if variant%2 else .22)*span,.86,.27)
+		_roofs.box(self,sill,Vector3(.89,.24,.31),"cedar")
+		_roofs.box(self,sill+UP*.119,Vector3(.94,.052,.34),"metal")
+		for i in 4:
+			var bush := sill+Vector3((i-1.5)*.216,.185,0.)
+			_roofs.egg(self,bush,Vector3(.175,.145,.16),"fir",7,4)
+			_roofs.egg(self,bush+UP*.122,Vector3(.146,.054,.121),"snow",6,4)
+	if variant in [0,6,8,11,13,16]:
+		var rail := base+UP*1.049+Vector3.BACK*.225
+		var prev := rail-Vector3.RIGHT*span*.485
+		for i in range(1,11):
+			var t := i*.1
+			var pos := rail+Vector3((t-.5)*span*.97,-.19*absf(sin(t*TAU)),0.)
+			_roofs.rod(self,prev,pos,.012,"metal",4)
+			_roofs.egg(self,pos-UP*.04,Vector3(.038,.055,.038),"band",5,3)
+			prev = pos
+	elif variant in [2,3,12,15,18]:
+		_roofs.box(self,base+Vector3(0,.582,.153),Vector3(span*.96,.894,.02),"frost")
+
+func _entry(p: Vector3, width: float) -> void:
+	# Entrance frame sits in front of the existing ground floor bay.
+	var door := p+Vector3.BACK*.13
+	_roofs.box(self,door+UP*1.26,Vector3(width,2.52,.23),"metal")
+	for side: int in [-1,1]:
+		var leaf := door+Vector3(side*width*.21,1.16,.13)
+		_roofs.box(self,leaf,Vector3(width*.405,2.22,.045),"cedar")
+		_roofs.box(self,leaf+Vector3(0,.24,.036),Vector3(width*.303,1.52,.032),"metal")
+		_roofs.box(self,leaf+Vector3(0,.24,.061),Vector3(width*.281,1.46,.025),"frost")
+		_roofs.box(self,leaf+Vector3(-side*width*.133,.015,.109),Vector3(.043,.61,.082),"snow")
+		_roofs.box(self,leaf+Vector3(0,1.24,.04),Vector3(width*.396,.125,.043),"band")
+	var hood := door+Vector3(0,2.56,.54)
+	_roofs.box(self,hood,Vector3(width+.51,.16,1.39),"metal")
+	_roofs.box(self,hood+UP*.106,Vector3(width+.55,.08,1.43),"snow")
+	_roofs.box(self,hood+Vector3(0,-.095,.59),Vector3(width-.13,.043,.09),"band")
+	_roofs.box(self,door+Vector3(0,.074,.53),Vector3(width+.34,.15,1.22),"concrete")

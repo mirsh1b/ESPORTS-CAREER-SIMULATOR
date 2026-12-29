@@ -29,5 +29,15 @@ void fragment() {
 	METALLIC = glass ? .18 : .38;
 	ROUGHNESS = glass ? .24 : .31;
 	SPECULAR = .26;
-	EMISSION = env*((glass ? .29 : .064)+.37*fresnel);
+	// Warm pools from the lamp row slide along the doors and roof as the
+	// vehicle passes. The distant row is reflected in the side glazing.
+	float street = -world.z;
+	float interval = street > 46. ? 18. : (street > 24. ? 7.9 : 12.);
+	float offset = street > 46. ? (street > 59. ? 3.95 : 6.95) : (street > 24. ? 4.85 : 9.37);
+	float nearest = mod(world.x-offset+.5*interval,interval)-.5*interval;
+	vec3 gold = vec3(1.,.51,.19)*dusk;
+	float fill = exp(-nearest*nearest*.064);
+	float stripe = exp(-abs(nearest-4.1*ray.x)*2.1)*smoothstep(-.1,.45,ray.y);
+	EMISSION = gold*(pigment*(.047+.45*fill)+(.022+.24*stripe)*max(0.,elevation+.15));
+	EMISSION += env*((glass ? .29 : .064)+.37*fresnel);
 }

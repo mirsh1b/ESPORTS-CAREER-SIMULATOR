@@ -5,6 +5,40 @@ const AXLE := Basis(Vector3.RIGHT,PI*.5)
 var finishes: Array[ShaderMaterial] = []
 var lamps: Array[StandardMaterial3D] = []
 var _craft := Craft.new()
+var optics: Array[ShaderMaterial] = []
+
+# Shares one transparent surface between the lenses and wet-road light.
+# Cars in a lane all instance the same mesh, including the two light cones.
+func light_mesh(nose: float, span: float, height: float) -> ArrayMesh:
+	var light := ShaderMaterial.new()
+	light.shader = preload("res://apartment_preview/streets/common/vehicle_lights.gdshader")
+	light.set_shader_parameter("nose",nose)
+	light.set_shader_parameter("span",span)
+	optics.append(light)
+	var lamps_node := Node3D.new()
+	var builder := Craft.new()
+	builder.materials.beam = light
+	var flat := Basis(Vector3.RIGHT,-PI*.5)
+	for side: int in [-1,1]:
+		var reach := 6.1 if side>0 else 2.36
+		var midpoint := Vector3((nose+reach*.5-.1)*side,.056,0.)
+		builder.card(lamps_node,midpoint,Vector2(reach+.2,4.92),"beam",flat)
+		for edge: int in [-1,1]:
+			var lamp := Vector3((nose+.045)*side,height,edge*span)
+			builder.card(lamps_node,lamp,Vector2.ONE,"beam")
+	builder.bake()
+	var mesh: ArrayMesh = lamps_node.get_child(0).mesh
+	lamps_node.free()
+	return mesh
+
+func fit_lights(parent: Node3D, nose: float, span: float, height: float) -> ShaderMaterial:
+	var lights := MeshInstance3D.new()
+	lights.mesh = light_mesh(nose,span,height)
+	lights.name = "RunningLights"
+	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(lights)
+	return optics.back()
+
 
 func finish(paint: String, glass := false) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
@@ -16,6 +50,8 @@ func finish(paint: String, glass := false) -> ShaderMaterial:
 	return mat
 
 func set_evening(evening: bool) -> void:
+	for light in optics:
+		light.set_shader_parameter("brightness",.86 if evening else .0)
 	for mat in finishes:
 		mat.set_shader_parameter("dusk",float(evening))
 	for lamp in lamps:

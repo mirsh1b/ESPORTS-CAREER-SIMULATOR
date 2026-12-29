@@ -17,6 +17,9 @@ func _run() -> void:
 		view.add_child(room)
 		var street := room.get_node("Lighting/Street") as Street
 		var winter := street.get_node("Winter")
+		var traffic := street.get_node("StreetTraffic")
+		var wet: Array = winter.get_node("Promenade")._puddles
+		assert(wet.size() == (3 if id == &"high" else 1))
 		var fall := winter.get_node("Light drifts 1")
 		var glow := winter.get_node("Promenade/ReflectedLight") as Node3D
 		assert(winter.has_node("Skyline/Housing"))
@@ -39,6 +42,14 @@ func _run() -> void:
 			var changed := street.set_clock_minute(minute)
 			assert(changed and street.phase == cycle[minute])
 			assert(glow.visible == (street.phase != &"day"))
+			var night_lamps := street.phase != &"day"
+			assert((traffic._running_lights.get_shader_parameter("brightness") > .0) == night_lamps)
+			if id == &"high":
+				var avenue := traffic.get_node("Avenue")
+				assert(avenue.light_batch.visible == night_lamps)
+				assert(avenue.lights.instance_count == avenue.shadows.instance_count)
+			for layer: ShaderMaterial in wet:
+				assert((layer.get_shader_parameter("dusk") > .0) == night_lamps)
 			for mat: ShaderMaterial in skins:
 				assert(mat.get_shader_parameter("dawn") == (street.phase == &"dawn"))
 				assert(mat.get_shader_parameter("late") == (street.phase == &"night"))

@@ -76,7 +76,7 @@ func set_phase(mode: StringName, fade: float) -> void:
 	_sky.set_shader_parameter("twilight",1. if mode == &"sunset" else (-1. if mode == &"dawn" else 0.))
 	_sky.set_shader_parameter("midnight",mode == &"night")
 	_skyline.set_phase(fade,mode == &"night",mode == &"dawn")
-	_promenade.set_evening(mode != &"day")
+	_promenade.set_evening(mode != &"day",fade)
 	var haze: String = {&"day":"9fb8d0",&"dawn":"b992ad",&"sunset":"be7469",
 		&"evening":"394773",&"night":"182951"}[mode]
 	_env.fog_light_color = Color(haze)

@@ -16,7 +16,9 @@ void fragment() {
 	if (wet) {
 		// Broken streaks across the wet wheel tracks.
 		float ripples = fract(sin(floor(UV.y*81.)*37.81)*147.68);
-		light *= .27+1.62*ripples*exp(-abs(p.x)*4.7);
+		float shift = .21*(ripples-.5);
+		float grain = fract(52.982*fract(dot(floor(UV*vec2(107.,223.)),vec2(.06711,.00584))));
+		light *= (.1+2.55*ripples*exp(-abs(p.x+shift)*5.7))*(.36+1.26*grain);
 	}
 	ALBEDO = vec3(1.,.46,.13)*intensity;
 	if (bulb) {

@@ -249,18 +249,67 @@ func _cutting(p:Vector3):
 		_leaf(p+Vector3(0,.067+.004*i,0),g,.051+.011*sin(2.9*i),.019,.044+.026*cos(i),"leaf" if i%2==0 else "leaf_tip")
 
 func _bonsai(p:Vector3) -> void:
-	c.swatch("cedar","57402d",.81)
-	c.swatch("moss_green","74803e",.92)
-	c.turned(n,p,[Vector2(.065,0),Vector2(.096,.048),Vector2(.099,.064),Vector2(.083,.066),Vector2(.079,.048)],"hi_slate",36)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7334
+	c.swatch("bonsai_bark","594637",.83)
+	c.swatch("bonsai_ridge","80634a",.78)
+	c.swatch("bonsai_rim","b8894b",.28,.67)
+	c.swatch("celadon","335658",.22,.13)
+	c.swatch("moss_green","66733c",.91)
+	for i in 4:
+		var hue: String = ["274a34","4b713b","729842","a2b95c"][i]
+		var mat := c.swatch("canopy"+str(i),hue,.64,0.,0.,true)
+		mat.backlight_enabled = true
+		mat.backlight = Color(hue)*.32
+	W.shade(c,n,p,.214,.18)
+	c.turned(n,p,[Vector2(.065,0),Vector2(.071,.006),Vector2(.07,.012),
+		Vector2(.079,.014),Vector2(.095,.038),Vector2(.095,.055),Vector2(.101,.059),
+		Vector2(.101,.066),Vector2(.089,.066),Vector2(.082,.045)],"celadon",40,{1:"bonsai_rim",6:"bonsai_rim"})
 	c.cyl(n,p+Vector3.UP*.054,.084,.013,"soil",32)
-	var path:=[p+Vector3.UP*.05,p+Vector3(.059,.127,0),p+Vector3(-.052,.216,0),p+Vector3(.031,.305,0),p+Vector3(-.021,.39,0)]
-	c.tube(n,path,.02,"cedar",12,[.029,.024,.019,.012,.006])
-	for i in 7:
-		var t:=float(i)/6.
-		var top:=p+Vector3((1.-t)*.149*cos(i*2.65),.23+.163*t,.05*sin(i*1.94))
-		c.rod(n,path[2 if i<4 else 3],top,.006,"cedar",8,.002)
-		for j in 21:
-			var a:=2.40*j
-			var r:=.072*sqrt(float(j)/21.)
-			var leaf:=top+Vector3(cos(a)*r,.042-r*.42+.009*cos(j*3.1),sin(a)*r*.76)
-			c.egg(n,leaf,Vector3(.034,.019,.029),"leaf" if (j+i)%3 else "moss_green",8,5)
+	for i in 43:
+		var a := i*2.399
+		var r := .075*sqrt(float(i)/43.)
+		c.egg(n,p+Vector3(r*cos(a),.062,r*sin(a)),Vector3(.016,.006+rng.randf()*.007,.013),"moss_green",7,4)
+	var path := [p+Vector3.UP*.057,p+Vector3(.022,.082,.01),p+Vector3(.043,.109,.012),
+		p+Vector3(.047,.132,.007),p+Vector3(.034,.151,0),p+Vector3(-.023,.18,-.007),
+		p+Vector3(-.043,.203,-.009),p+Vector3(-.037,.229,-.004),p+Vector3(.013,.269,.006),
+		p+Vector3(.032,.293,.01),p+Vector3(.031,.319,.003),p+Vector3(-.018,.359,0),p+Vector3(-.009,.405,0)]
+	var radii := [.032,.025,.022,.021,.019,.018,.016,.014,.013,.012,.009,.006,.003]
+	c.tube(n,path,.02,"bonsai_bark",14,radii)
+	for i in 8:
+		var radial := Vector3.RIGHT.rotated(Vector3.UP,i*TAU/8.)
+		var root := p+radial*.062+Vector3.UP*.062
+		c.tube(n,[path[1],root.lerp(path[0],.46)+Vector3.UP*.014,root],.01,"bonsai_bark",6,[.014,.009,.002])
+		var ridge := []
+		for j in 8:
+			ridge.append(path[j]+radial.rotated(Vector3.UP,.21*j)*float(radii[j]))
+		c.tube(n,ridge,.0013,"bonsai_ridge",4)
+	var tips := [Vector3(.141,.206,.014),Vector3(-.148,.237,.015),
+		Vector3(-.019,.263,.047),Vector3(.105,.307,-.014),
+		Vector3(-.11,.335,-.009),Vector3(.035,.372,.042),Vector3(-.023,.421,.003)]
+	for i in tips.size():
+		var limb: Vector3 = path[[4,6,7,8,9,10,11][i]]
+		var crown: Vector3 = p+tips[i]
+		var elbow := limb.lerp(crown,.62)-Vector3.UP*.024
+		c.tube(n,[limb,elbow,crown],.009,"bonsai_bark",7,[.009,.005,.002])
+		_twigs(rng,elbow,crown,.076 if i<2 else .063)
+
+func _twigs(rng: RandomNumberGenerator, elbow: Vector3, crown: Vector3, spread: float) -> void:
+	# A flattened crown, open below. Each short shoot carries a fan of
+	# folded leaves with brighter new growth towards its tip.
+	for j in 22:
+		var a := j*2.399
+		var r := spread*sqrt(j/22.)
+		var twig := crown+Vector3(cos(a)*r,.028-r*.5+rng.randf_range(-.008,.008),sin(a)*r*.67)
+		var fork := elbow.lerp(twig,.73)-Vector3.UP*.006
+		c.tube(n,[elbow,fork,twig],.002,"bonsai_bark",4,[.003,.0015,.0006])
+		for k in 12:
+			var node := fork.lerp(twig,.46+.049*k)
+			var axis := Vector3.BACK.rotated(Vector3.UP,a+k*2.4)
+			var w := axis.cross(Vector3.UP)*rng.randf_range(.004,.008)
+			var tip := node+axis*rng.randf_range(.013,.025)+Vector3.UP*rng.randf_range(.001,.019)
+			var mid := node.lerp(tip,.52)
+			var ink := "canopy"+str(clampi(int((twig.y-crown.y)*39.+k*.21+rng.randf()),0,3))
+			var vein := mid+Vector3.UP*.003
+			c.quad(n,node,mid-w,tip,vein,ink)
+			c.quad(n,node,vein,tip,mid+w,ink)

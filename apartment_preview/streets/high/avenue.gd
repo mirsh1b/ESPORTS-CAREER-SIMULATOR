@@ -11,6 +11,8 @@ var fleets:Array[MultiMesh]=[]
 
 var pool := MotorPool.new()
 var shadows := MultiMesh.new()
+var lights := MultiMesh.new()
+var light_batch: MultiMeshInstance3D
 
 func _ready() -> void:
 	var shadow := PlaneMesh.new()
@@ -19,13 +21,14 @@ func _ready() -> void:
 	contact.shader = preload("res://apartment_preview/streets/common/contact.gdshader")
 	shadow.material = contact
 	_batch(shadows,shadow,COUNT*PAINT.size())
+	light_batch = _batch(lights,pool.light_mesh(2.22,.62,.68),COUNT*PAINT.size())
 	for i in PAINT.size():
 		var fleet := MultiMesh.new()
 		_batch(fleet,pool.build(PAINT[i],i%3==1,i==0),COUNT)
 		fleets.append(fleet)
 	update_positions(0.)
 
-func _batch(batch: MultiMesh, mesh: Mesh, count: int) -> void:
+func _batch(batch: MultiMesh, mesh: Mesh, count: int) -> MultiMeshInstance3D:
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.mesh = mesh
 	batch.instance_count = count
@@ -33,9 +36,11 @@ func _batch(batch: MultiMesh, mesh: Mesh, count: int) -> void:
 	renderer.multimesh = batch
 	renderer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(renderer)
+	return renderer
 
 func set_evening(evening: bool) -> void:
 	pool.set_evening(evening)
+	light_batch.visible = evening
 
 # Integral of linear acceleration up to cruising speed. Time reversal gives
 # the approach to a stop, with zero speed at the same end of the curve.
@@ -67,5 +72,6 @@ func update_positions(seconds:float) -> void:
 			var drop:=smoothstep(94.,103.,absf(x))
 			var at:=Vector3(x,-42.825-5.*drop,LANES[lane])
 			if absf(x)>103.:at.y=-800.
+			lights.set_instance_transform(index,Transform3D(yaw,at))
 			shadows.set_instance_transform(index,Transform3D(yaw,at+Vector3.UP*.036))
 			fleets[paint].set_instance_transform(index/PAINT.size(),Transform3D(yaw,at))

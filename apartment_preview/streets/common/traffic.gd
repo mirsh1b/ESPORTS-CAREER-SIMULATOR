@@ -28,6 +28,7 @@ var _body: Node3D
 var _steer: Array[Node3D] = []
 var _roll: Array[Node3D] = []
 var _wheel_angles := PackedFloat32Array([0.0,0.0,0.0,0.0])
+var _running_lights: ShaderMaterial
 var _car_brake: StandardMaterial3D
 var _brake_last: float = -10.0
 var _car_origin := STARTER_CAR
@@ -101,6 +102,7 @@ func _ready() -> void:
 		push_error("StreetTraffic missing exact chassis")
 		return
 	_install_car_materials()
+	_running_lights = _pool.fit_lights(_car,2.18,.66,.764)
 	_pool.contact(_car,Vector2(5.66,2.93),.042)
 	if _tier == "starter":
 		_park(-9.24,-15.86,"66737c",true)
@@ -190,7 +192,9 @@ func _dress_actors() -> void:
 				bodywork.clearcoat_enabled = false
 				bodywork.roughness = .86
 	var bus := _high_extra.find_child("Bus",true,false) as Node3D
-	if bus: _pool.contact(bus,Vector2(13.45,3.8),.044)
+	if bus:
+		_pool.fit_lights(bus,5.91,.92,1.27)
+		_pool.contact(bus,Vector2(13.45,3.8),.044)
 
 func _install_high() -> void:
 	# Optional in earlier private candidate revisions; no stub meshes or work when absent.
@@ -381,6 +385,7 @@ func _apply_pose() -> void:
 	var brake := clampf(lerpf(m[a+19],m[b+19],t),0.0,1.0)
 	if not is_equal_approx(brake, _brake_last):
 		_brake_last = brake
+		_running_lights.set_shader_parameter("brake",brake)
 		if _car_brake != null:
 			_car_brake.emission_energy_multiplier = 0.085 + 1.52 * brake
 	if _high_player != null and not _native_animation.is_empty() and not is_equal_approx(_last_high_frame,_phase):

@@ -7,6 +7,7 @@ const FLAT := Basis(Vector3.RIGHT,-PI*.5)
 const UP := Vector3.UP
 var _craft := Craft.new()
 var _light: Node3D
+var _puddles: Array[ShaderMaterial] = []
 var _ground: float
 var _sites: Array[Vector3] = []
 const Pedestrian := preload("res://apartment_preview/streets/common/pedestrian.gd")
@@ -27,6 +28,13 @@ func build(id: StringName, road_y: float) -> void:
 		&"starter": _courtyard()
 		&"middle": _gardens()
 		&"high": _avenue()
+	match id:
+		&"starter": _meltwater(Vector2(0,-13.85),76.,6.62,2)
+		&"middle": _meltwater(Vector2(0,-31.58),74.,6.38,2)
+		&"high":
+			_meltwater(Vector2(0,-59.08),170.,16.53,4)
+			_meltwater(Vector2(-10.61,-33.5),34.45,10.56,3,true)
+			_meltwater(Vector2(-10.61,-114.),93.,10.56,2,true)
 	_forest_floor(id)
 	var firs := Spruce.new()
 	firs.name = "NorwaySpruce"
@@ -48,7 +56,24 @@ func build(id: StringName, road_y: float) -> void:
 			_craft.card(_light,p+Vector3.BACK*.048,Vector2.ONE*extent,"fairy")
 	_craft.bake()
 
-func set_evening(evening: bool) -> void:
+func _meltwater(center: Vector2, length: float, width: float, lanes: int, cross := false) -> void:
+	var coat := ShaderMaterial.new()
+	coat.shader = preload("res://apartment_preview/streets/common/meltwater.gdshader")
+	coat.set_shader_parameter("frontage",preload("res://apartment_preview/streets/textures/brick.png"))
+	coat.set_shader_parameter("road_width",width)
+	coat.set_shader_parameter("road_length",length)
+	coat.set_shader_parameter("lane_width",width/lanes)
+	coat.set_shader_parameter("cross_street",cross)
+	coat.render_priority = -5
+	var key := "thaw"+str(_puddles.size())
+	_craft.materials[key] = coat
+	_puddles.append(coat)
+	var size := Vector2(width,length) if cross else Vector2(length,width)
+	_craft.card(self,Vector3(center.x,_ground+.032,center.y),size,key,FLAT)
+
+func set_evening(evening: bool, fade: float) -> void:
+	for mat in _puddles:
+		mat.set_shader_parameter("dusk",fade)
 	_light.visible = evening
 	_craft.materials.opal.emission_enabled = evening
 
@@ -118,9 +143,12 @@ func _courtyard() -> void:
 		_pool(Vector3(x,_ground+.051,-14.72),Vector2(11.,6.))
 		_craft.card(_light,Vector3(x,_ground+.067,-13.6),Vector2(2.4,6.3),"glint",FLAT)
 		_craft.card(_light,Vector3(x,3.32,-15.23),Vector2.ONE*1.76,"aureole")
+	# A foreground light on the planted side, clear of the bench and footway.
+	for x: float in [-3.78,3.47]:
+		_lantern(x,-7.21,2.93)
 	for x: float in [-9.42,1.58]:
 		_pool(Vector3(x,_ground+.16,-27.),Vector2(5.,6.))
-		_craft.card(_light,Vector3(x,-.29,-28.43),Vector2.ONE*2.1,"aureole")
+		_craft.card(_light,Vector3(x,-.30,-26.81),Vector2.ONE*2.1,"aureole")
 
 func _footpath(z: float, height: float, paint: String) -> void:
 	var path := _craft.part(self,"Pavement",Vector3(-3.7,_ground+6.011+height,z+19.58))
@@ -130,6 +158,10 @@ func _footpath(z: float, height: float, paint: String) -> void:
 
 func _gardens() -> void:
 	_footpath(-25.78,.114,"256471")
+	for entry: Vector2 in [Vector2(-6.19,-43.66),Vector2(2.77,-37.49)]:
+		var step := Vector3(entry.x,_ground,entry.y)
+		_pool(step+Vector3(0,.19,1.12),Vector2(5.,4.7))
+		_craft.card(_light,step+Vector3(0,2.44,1.31),Vector2.ONE*2.7,"aureole")
 	# Three occupied balconies, distinct from the distant street lamps.
 	for at: Vector3 in [Vector3(-17.98,7.86,-43.27),Vector3(-10.6,2.,-43.27),Vector3(2.07,5.,-37.1)]:
 		var p := at
@@ -141,14 +173,29 @@ func _gardens() -> void:
 		for i in 3:
 			_sites.append(Vector3(side*(9.6+i*5.4),12.+2.*sin(i),-23.))
 		for i in 4:
-			var x: float = [-6.68,-12.1,-18.4,-26.3][i] if side<0 else [2.6,9.12,18.4,26.3][i]
+			var x: float = [-6.68,-12.1,-18.4,-26.3][i] if side<0 else [3.84,9.12,18.4,26.3][i]
 			_lantern(x,-35.13,4.2)
 			_pool(Vector3(x,_ground+.053,-32.),Vector2(11.,6.))
 			_craft.card(_light,Vector3(x,_ground+.071,-31.6),Vector2(2.3,6.),"glint",FLAT)
 
 func _avenue() -> void:
 	_sites.assign([Vector3(1.7,12.,-88.),Vector3(5.,8.,-85.2),Vector3(-.6,6.8,-84.4)])
+	for x: float in [-66.,-22.14,4.5,70.]:
+		var z := -73.45 if x==4.5 else -72.6
+		_pool(Vector3(x,_ground+.193,z+.88),Vector2(12.,6.9))
+		for sign: int in [-1,1]:
+			_craft.card(_light,Vector3(x+sign*2.6,_ground+2.03,z+1.4),Vector2(5.1,3.8),"aureole",Basis.IDENTITY)
 	for side: int in [-1,1]:
+		var inner := -10.61+side*7.1
+		var prev := Vector3.ZERO
+		for i in 7:
+			var x := inner+side*(.54+i*8.)
+			var top := _lantern(x,-40.93,4.73)
+			if i>0: _festoons(prev,top)
+			prev = top
+			_pool(Vector3(x,_ground+.121,-37.4),Vector2(8.61,4.4))
+		for i in 4:
+			_sites.append(Vector3(inner+side*(3.47+i*12.),9.3+1.9*sin(i+side),-32.49))
 		for i in 6:
 			var x := side*(21.+i*8.6)
 			if (side<0 and (x> -25. or x< -52.)) or (side>0 and (x<24. or x>64.)):

@@ -19,7 +19,13 @@ func _ready() -> void:
 	craft.swatch("amber","ffb756",.4,0.,1.4)
 	craft.swatch("pearl","b9eaff",.4,0.,1.1)
 	craft.swatch("ruby","ff4838",.4,0.,1.9)
-	craft.swatch("shop","463526",.4,0.,.45)
+	craft.swatch("shop","814532",.4,0.,.82)
+	craft.swatch("copper","c17744",.35,.46)
+	craft.swatch("port","732b36",.67)
+	craft.swatch("pine","154240",.64)
+	craft.swatch("flour","dfded2",.92)
+	craft.swatch("shop_glass","84a4c23a",.13,.14,0.,true)
+	craft.swatch("saffron","ffd596",.32,0.,2.85)
 	facade.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Square helical tower, sloped crown and rounded curtain walls.
 	_tower(-56,-133,27,105,4,1.88,0.)
@@ -47,6 +53,7 @@ func _ready() -> void:
 		craft.box(self,portal+Vector3.UP*5.,Vector3(23.,.75,18.1),"alloy")
 		craft.box(self,portal+Vector3(-side*11.52,4.77,0),Vector3(.1,.14,18.),"amber")
 	_underpass()
+	_plaza()
 	_boulevard()
 	craft.bake()
 
@@ -105,7 +112,22 @@ func _shop(x:float,z:float,title:String,cafe:bool) -> void:
 	var shop:=craft.part(self,title,Vector3(x,GROUND+.134,z))
 	var glow:="amber" if cafe else "pearl"
 	craft.box(shop,Vector3(0,1.94,-1.52),Vector3(8.7,3.88,3.04),"basalt")
-	craft.box(shop,Vector3(0,1.53,.022),Vector3(8.52,2.95,.05),"shop")
+	var fabric := "port" if cafe else "pine"
+	craft.box(shop,Vector3(0,1.53,.022),Vector3(8.52,2.95,.05),"shop" if cafe else "oak")
+	craft.box(shop,Vector3(0,3.94,-1.47),Vector3(8.85,.13,3.15),"flour")
+	craft.box(shop,Vector3(0,1.56,.444),Vector3(8.43,2.91,.013),"shop_glass")
+	craft.box(shop,Vector3(0,.13,.177),Vector3(8.6,.24,.63),"basalt")
+	for side: int in [-1,1]:
+		var awning := Vector3(side*2.64,2.81,.744)
+		for j in 15:
+			var stripe := awning+Vector3((j-7)*.213,0,0)
+			var color := fabric if j%3!=0 else "flour"
+			craft.box(shop,stripe,Vector3(.214,.073,1.21),color,0.,Basis(Vector3.RIGHT,.32))
+			craft.box(shop,stripe+Vector3(0,-.238,.57),Vector3(.214,.16,.046),color)
+		for j in 5:
+			var rib := Vector3(side*(4.23+j*.058),1.49,.42)
+			craft.box(shop,rib,Vector3(.036,2.88,.15),"copper")
+		craft.box(shop,Vector3(side*3.13,3.5,.648),Vector3(1.84,.031,.038),glow)
 	craft.box(shop,Vector3(0,3.12,.365),Vector3(8.94,.19,.87),"alloy")
 	craft.box(shop,Vector3(0,3.056,.81),Vector3(8.95,.06,.034),glow)
 	craft.box(shop,Vector3(0,3.57,.30),Vector3(8.75,.79,.64),"basalt")
@@ -118,15 +140,26 @@ func _shop(x:float,z:float,title:String,cafe:bool) -> void:
 			craft.box(shop,Vector3(px+.52,1.17,.23),Vector3(.98,2.33,.17),"basalt")
 			craft.box(shop,Vector3(px+.52,1.54,.33),Vector3(.81,1.3,.04),"shop")
 			craft.box(shop,Vector3(px+.77,1.12,.38),Vector3(.04,.72,.08),"alloy")
+		elif cafe:
+			var centre := Vector3(px+.52,0,.26)
+			craft.cyl(shop,centre+Vector3.UP*.58,.052,.99,"basalt",6)
+			craft.cyl(shop,centre+Vector3.UP*.99,.37,.09,"oak",12)
+			craft.cyl(shop,centre+Vector3.UP*1.14,.087,.19,"flour",8)
+			craft.cyl(shop,centre+Vector3.UP*2.5,.016,.68,"basalt",4)
+			craft.cyl(shop,centre+Vector3.UP*2.072,.226,.194,"copper",10,Basis.IDENTITY,.081)
+			craft.egg(shop,centre+Vector3.UP*1.94,Vector3.ONE*.121,"saffron",8,5)
 		else:
-			for j in (2 if cafe else 4):
+			for j in 4:
 				var y:=.52+j*.48
-				craft.box(shop,Vector3(px+.52,y,.24),Vector3(.99,.1,.36),"oak")
-				for k in 4:
-					craft.box(shop,Vector3(px+.18+k*.217,y+.166,.18),Vector3(.138,.23,.145),glow if (i+k+j)%3==0 else "oak")
+				craft.box(shop,Vector3(px+.52,y,.24),Vector3(.99,.058,.36),"oak")
+				craft.box(shop,Vector3(px+.52,y-.029,.401),Vector3(.96,.027,.04),"saffron")
+				for k in 5:
+					var item: String = ["pine","port","flour","copper"][(i*3+j+k/3)%4]
+					var h := .225+sin(i*7.+j+k)*.069
+					craft.cyl(shop,Vector3(px+.15+k*.187,y+h*.5+.03,.23),.071,h,item,6)
 	var sign:=Label3D.new()
 	sign.text=title
-	sign.font_size=56
+	sign.font_size=70
 	sign.pixel_size=.011
 	sign.outline_size=0
 	sign.position=Vector3(0,3.59,.66)
@@ -145,7 +178,7 @@ func _boulevard() -> void:
 	falloff.fill_to=Vector2(1.,.5)
 	var ramp:=Gradient.new()
 	ramp.offsets=PackedFloat32Array([0.,.24,.68,1.])
-	ramp.colors=PackedColorArray([Color("ffca7668"),Color("ffcb7950"),Color("ffc37112"),Color("ffc37100")])
+	ramp.colors=PackedColorArray([Color("ffce843d"),Color("ffbd752a"),Color("ffa8650d"),Color("ffc37100")])
 	falloff.gradient=ramp
 	var glow:=craft.texture("pool",falloff)
 	glow.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -161,7 +194,7 @@ func _boulevard() -> void:
 			craft.rod(self,base,base+Vector3.UP*7.,.104,"basalt",8,.069)
 			craft.rod(self,base+Vector3.UP*7.,tip,.068,"alloy",8)
 			craft.box(self,tip,Vector3(.34,.17,1.17),"amber")
-			craft.card(light_pools,Vector3(x,GROUND+.045,-59.08+side*5.32),Vector2(19.,11.),"pool",flat)
+			craft.card(light_pools,Vector3(x,GROUND+.045,-59.08+side*5.32),Vector2(23.,12.8),"pool",flat)
 			craft.card(light_pools,base+Vector3.UP*.075,Vector2(12.,4.8),"pool",flat)
 		# Low promenade planters on the near side, clear of the junction.
 		for i in 6:
@@ -175,7 +208,7 @@ func _boulevard() -> void:
 func set_phase(evening:bool, fade:float) -> void:
 	light_pools.visible=evening
 	glazing.set_shader_parameter("night",fade)
-	for key in ["pearl","amber","shop","ruby"]:
+	for key in ["pearl","amber","shop","ruby","saffron"]:
 		craft.materials[key].emission_enabled=evening
 	for sign in signs:sign.shaded=not evening
 
@@ -207,3 +240,36 @@ func _underpass() -> void:
 	craft.box(road,Vector3(0,5.06,-101.),Vector3(11.9,.65,14.),"alloy")
 	craft.box(road,Vector3(0,4.83,-93.95),Vector3(11.84,.13,.11),"amber")
 	craft.box(road,Vector3(0,2.4,-107.95),Vector3(10.8,4.87,.1),"shade")
+
+# Twin walks start beyond the planters. Their inside edges stop short
+# of the side road at x=-16.0 and -5.2, including the snow caps.
+func _plaza() -> void:
+	# Resurfaced junction covers the former dashed centre lines beneath
+	# the crossing. Its top stays below the slush and headlamp passes.
+	craft.box(self,Vector3(-10.61,GROUND+.013,-38.),Vector3(10.78,.015,4.52),"asphalt")
+	for i in 12:
+		craft.box(self,Vector3(-15.45+i*.88,GROUND+.026,-38.),Vector3(.41,.007,3.46),"chalk")
+	for side: int in [-1,1]:
+		var inner := -10.61+side*7.1
+		var walk := craft.part(self,"GardenWalk",Vector3(inner,GROUND,-38.))
+		craft.box(walk,Vector3(side*24.4,.014,0),Vector3(52.2,.097,4.52),"paving")
+		for i in 12:
+			craft.box(walk,Vector3(side*(.4+i*4.4),.068,0),Vector3(.107,.025,4.51),"basalt")
+		for edge: int in [-1,1]:
+			craft.box(walk,Vector3(side*25.,.083,edge*2.15),Vector3(51.,.16,.22),"flour")
+			for i in 7:
+				var p := Vector3(side*(.54+i*8.),0,edge*2.14)
+				craft.cyl(walk,p+Vector3.UP*.59,.116,1.14,"basalt",8)
+				craft.cyl(walk,p+Vector3.UP*1.03,.12,.17,"saffron",8)
+				if edge==1:
+					var bench := p+Vector3(side*3.93,0,-.55)
+					for offset: int in [-1,1]:
+						craft.box(walk,bench+Vector3(offset*1.21,.281,0),Vector3(.21,.41,.69),"basalt")
+					for j in 5:
+						craft.box(walk,bench+Vector3(0,.52,(j-2)*.128),Vector3(3.21,.11,.11),"oak")
+		# A second row of firs frames the pedestrian promenade.
+		for i in 4:
+			var p := Vector3(side*(3.47+i*12.),0,5.51)
+			craft.cyl(walk,p+Vector3.UP*.12,2.1,.27,"basalt",20)
+			craft.cyl(walk,p+Vector3.UP*.27,2.02,.08,"saffron",20)
+			craft.cyl(walk,p+Vector3.UP*.35,1.95,.13,"flour",20)

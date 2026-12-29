@@ -74,6 +74,11 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 		"DARKNET":
 			ui.top_title.text = "ДАРКНЕТ"
 			Views.DarknetUI.open_site(ui)
+		"DELIVERY":
+			ui.top_title.text = "Доставка еды"
+			var delivery := preload("res://scripts/delivery/page.gd").new()
+			delivery.game = ui
+			ui.page_container.add_child(delivery)
 		"PC_STORE":
 			ui.top_title.text = "PC Store"
 			load("res://scripts/pc_store_page.gd").build(ui)

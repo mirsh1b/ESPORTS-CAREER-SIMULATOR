@@ -7,7 +7,7 @@ const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const SITES := [
 	"messages", "faceit", "scene", "aim", "cybershoke", "scrims",
-	"mail", "achievements", "cs-updates", "skins", "case-rush", "darknet", "housing", "pc-store"
+	"mail", "achievements", "cs-updates", "skins", "case-rush", "darknet", "housing", "pc-store", "delivery"
 ]
 
 static func layout_spec(ui) -> Dictionary:

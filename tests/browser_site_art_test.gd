@@ -6,8 +6,8 @@ func _initialize() -> void:
 func _run() -> void:
 	var Art: Variant=load("res://scripts/browser_site_art.gd")
 	assert(Art!=null and Art.can_instantiate())
-	var keys := ["achievements","home","faceit","aim","cybershoke","cs-updates","messages","mail","team","market","skins","darknet","scene","settings"]
-	var expected := ["c1a8ff","56f5c5","ff792f","d390ff","39e3c2","ffc05b","b897ff","ff926d","ffd073","51d9a5","bbeb56","ff82a4","74a8ff","a5b8ce"]
+	var keys := ["delivery","achievements","home","faceit","aim","cybershoke","cs-updates","messages","mail","team","market","skins","darknet","scene","settings"]
+	var expected := ["ffab61","c1a8ff","56f5c5","ff792f","d390ff","39e3c2","ffc05b","b897ff","ff926d","ffd073","51d9a5","bbeb56","ff82a4","74a8ff","a5b8ce"]
 	var hashes: Dictionary={}
 	var bar := HBoxContainer.new()
 	root.add_child(bar)
@@ -37,7 +37,7 @@ func _run() -> void:
 		bar.add_child(tab)
 		assert(tab.get_combined_minimum_size().y<=34)
 	assert(Art.icon("not-a-site")==Art.icon("home"))
-	assert(hashes.size()==14)
+	assert(hashes.size()==15)
 	bar.queue_free()
-	print("PASS: 14 distinct site badges, exact palette, cached fallback, 24px textures and 18px tab readability")
+	print("PASS: 15 distinct site badges, exact palette, cached fallback, 24px textures and 18px tab readability")
 	quit()

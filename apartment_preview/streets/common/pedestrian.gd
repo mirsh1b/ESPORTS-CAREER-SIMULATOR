@@ -1,6 +1,7 @@
 extends RefCounted
 ## Local +X is forward. Each moving piece has a single vertex-colour draw.
 const Walk := preload("res://apartment_preview/streets/common/walk_cycle.gd")
+const Portrait := preload("res://apartment_preview/streets/common/portrait.gd")
 const Craft := preload("res://apartment_preview/kitchen/craft.gd")
 const Pool := preload("res://apartment_preview/streets/common/motor_pool.gd")
 const X := Vector3.RIGHT
@@ -11,6 +12,7 @@ var holder := Node3D.new()
 var fabric := ShaderMaterial.new()
 var palette := {}
 var style: int
+var face: int
 
 static func create(coat: String, scarf: String, look: int) -> Walk:
 	var tailor := new()
@@ -18,19 +20,22 @@ static func create(coat: String, scarf: String, look: int) -> Walk:
 
 func _make(coat: Color, scarf: Color, look: int) -> Walk:
 	style = look%5
-	var skin := Color(["d19978","c78b6e","ad7154","e2ae90","855342"][style])
+	face = 5 if look==5 else style
+	var skin := Color(["cc947c","b98468","ba876d","d7a185","784937","c98d76"][face])
 	palette = {
 		"shell":coat,"hem":coat.darkened(.29),"seam":coat.lightened(.14),
 		"zip":Color("9e9991"),"wool":scarf,"rib":scarf.darkened(.25),
 		"denim":Color(["344154","272a34","475361","333844","303132"][style]),
 		"ink":Color("171a20"),"sole":Color("27282a"),"lace":Color("cfb995"),
 		"leather":Color(["714735","412f2e","272730","7a4d36","272c36"][style]),
-		"skin":skin,"warm":skin.darkened(.15),"lip":skin*Color(.81,.59,.63),
-		"hair":Color(["553529","34202a","211b1b","975639","221c1c"][style]),
+		"face":skin,"warm":skin.darkened(.13),"ear":skin*Color(1.,.92,.93),
+		"hair":Color(["553529","34202a","211b1b","824125","221c1c","837b76"][face]),
 		"hat":Color(["333842","eee0c6","25303b","753942","262433"][style]),
 		"canvas":Color(["a88157","37413d","603a29","4d3342","b59169"][style])
 	}
 	fabric.shader = preload("res://apartment_preview/streets/common/outerwear.gdshader")
+	fabric.set_shader_parameter("portraits",preload("res://apartment_preview/streets/textures/faces.png"))
+	fabric.set_shader_parameter("swatches",preload("res://apartment_preview/streets/textures/cloth.png"))
 	var actor := Walk.new()
 	actor.name = "Pedestrian"
 	actor.style = style
@@ -60,7 +65,10 @@ func _make(coat: Color, scarf: Color, look: int) -> Walk:
 		actor.bag = _piece(actor,"Tote")
 	holder.free()
 	var pool := Pool.new()
-	pool.contact(actor,Vector2(1.43,.79),.026,true)
+	pool.contact(actor,Vector2(3.35,3.35),.026,true)
+	actor.shadow = ShaderMaterial.new()
+	actor.shadow.shader = preload("res://apartment_preview/streets/common/silhouette.gdshader")
+	actor.get_node("Contact").material_override = actor.shadow
 	for i in 2:
 		var shadow := Node3D.new()
 		actor.add_child(shadow)
@@ -75,20 +83,41 @@ func _piece(parent: Node3D, label: String) -> MeshInstance3D:
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var uv := PackedVector2Array()
 	var ids := PackedInt32Array()
 	for key in c.batches[holder]:
 		var part: Craft.Batch = c.batches[holder][key]
 		var offset := points.size()
 		points.append_array(part.points)
 		normals.append_array(part.normals)
+		if key=="ear":
+			for point in part.points:
+				uv.append(Portrait.ear_uv(point,face))
+		else:
+			uv.append_array(part.uv)
 		var dye: Color = palette[key]
-		var cloth := 1. if key in ["hat","shell","hem","wool","seam","denim","canvas","rib"] else 0.
-		for normal in part.normals:
-			var shade := .89+.11*normal.y
-			colors.append(Color(dye.r*shade,dye.g*shade,dye.b*shade,cloth))
+		var kind := 0
+		match key:
+			"face": kind = 1
+			"ear": kind = 7
+			"shell","hem","seam","canvas": kind = 2
+			"hat","wool","rib": kind = 3
+			"denim": kind = 4
+			"hair": kind = 5
+		if key in ["shell","hem"] and label=="Jacket":
+			kind = 6 if style in [0,2] else 8
+		for i in part.normals.size():
+			var local := part.points[i]
+			var shade := .93+.07*part.normals[i].y
+			if label=="Jacket" and key=="shell":
+				shade *= 1.-.33*smoothstep(.33,.51,local.y)
+				shade *= 1.-.17*smoothstep(.132,.195,absf(local.z))
+			if label.begins_with("Hip"): shade *= 1.-.29*smoothstep(-.19,0.,local.y)
+			colors.append(Color(dye.r*shade,dye.g*shade,dye.b*shade,.1*kind))
 		for j in part.indices: ids.append(j+offset)
 	c.batches.clear()
 	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_TEX_UV] = uv
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = ids
@@ -113,6 +142,9 @@ func _cut(rows: Array, key: String, segments := 14) -> void:
 		for j in segments:
 			var a := TAU*j/segments
 			var at := Vector3(row.y+row.z*cos(a),row.x,row.w*sin(a))
+			if key=="denim" or (key=="shell" and row.w<.09):
+				at.y += .007*sin(a*2.+row.x*15.)+.007*cos(a+row.x*9.)
+				at.x += .003*sin(a*3.+row.x*26.)
 			var around := Vector3(-row.z*sin(a),0,row.w*cos(a))
 			var up := Vector3(diff.y+diff.z*cos(a),diff.x,diff.w*sin(a))
 			batch.add(at,up.cross(around).normalized(),Vector2.ZERO)
@@ -126,12 +158,12 @@ func _cut(rows: Array, key: String, segments := 14) -> void:
 
 func _jacket() -> void:
 	var long_coat := style in [1,3]
-	var hem := -.143 if long_coat else -.075
+	var hem := -.123 if long_coat else -.075
 	var wide := 1. if style in [0,2,4] else .93
-	_cut([Vector4(hem,.018,.183,.239),Vector4(hem+.028,.016,.178,.234),
-		Vector4(.034,0,.146,.204),Vector4(.164,.004,.123,.164*wide),
-		Vector4(.355,.012,.139,.191*wide),Vector4(.441,.014,.132,.209*wide),
-		Vector4(.494,.017,.106,.177*wide),Vector4(.537,.022,.079,.084)],"shell",20)
+	_cut([Vector4(hem,.014,.194,.239),Vector4(hem+.028,.012,.188,.234),
+		Vector4(-.022,.009,.169,.219),Vector4(.034,0,.146,.204),Vector4(.164,.004,.123,.164*wide),
+		Vector4(.355,.012,.139,.191*wide),Vector4(.441,.014,.132,.225*wide),
+		Vector4(.494,.017,.106,.193*wide),Vector4(.537,.022,.079,.084)],"shell",20)
 	if style in [0,2]:
 		for i in 6:
 			var h := -.081+.09*i
@@ -140,26 +172,27 @@ func _jacket() -> void:
 			_cut([Vector4(h,.006,depth-.006,r-.006),Vector4(h+.019,.006,depth+.003,r+.004),
 				Vector4(h+.056,.006,depth+.004,r+.006),Vector4(h+.088,.006,depth-.006,r-.006)],"shell",18)
 			_cut([Vector4(h,.006,depth-.004,r-.003),Vector4(h+.005,.006,depth-.003,r-.002)],"hem",18)
-	c.pipe(holder,[Vector3(.158,hem,0),Vector3(.158,.163,0),Vector3(.171,.401,0),Vector3(.123,.507,0)],.008,"hem",6)
+	c.pipe(holder,[Vector3(.207,hem,0),Vector3(.18,-.022,0),Vector3(.153,.034,0),Vector3(.154 if style in [0,2] else .13,.163,0),
+		Vector3(.162,.355,0),Vector3(.158,.444,0),Vector3(.123,.507,0)],.008,"hem",8)
 	if long_coat:
 		for i in 4:
-			c.egg(holder,Vector3(.145,.033+.088*i,.044),Vector3(.01,.014,.014),"ink",7,4)
+			c.egg(holder,Vector3([.146,.128,.127,.141][i],.033+.088*i,-.039),Vector3(.01,.014,.014),"ink",7,4)
 	else:
-		c.box(holder,Vector3(.177,.37,0),Vector3(.009,.051,.015),"zip")
+		c.box(holder,Vector3(.17,.37,0),Vector3(.009,.051,.015),"zip")
 	for s: float in [-1.,1.]:
 		c.rod(holder,Vector3(.112,.129,.135*s),Vector3(.062,.014,.191*s),.012,"hem",6)
 		c.rod(holder,Vector3(.121,.126,.136*s),Vector3(.073,.021,.19*s),.004,"seam",5)
 	# Collar, hood and folded scarf.
 	c.egg(holder,Vector3(-.097,.457,0),Vector3(.099,.098,.173),"hem",16,8)
 	c.egg(holder,Vector3(-.087,.496,0),Vector3(.093,.083,.167),"shell",16,8)
-	c.cyl(holder,Vector3(.041,.56,0),.066,.169,"warm",14)
+	c.cyl(holder,Vector3(.023,.561,0),.059,.166,"warm",24)
 	for i in 3:
-		c.egg(holder,Vector3(.045,.494+.035*i,0),Vector3(.135-i*.011,.049,.147-i*.011),
-			"wool" if i!=1 else "rib",16,7,Basis(X,.12-.11*i))
+		c.egg(holder,Vector3(.022,.49+.033*i,0),Vector3(.135-i*.015,.044,.143-i*.011),
+			"wool" if i!=1 else "rib",32,13,Basis(X,.194-.146*i)*Basis(Z,.077*sin(i*3.8)))
 	if style in [1,3]:
-		c.box(holder,Vector3(.16,.364,.072),Vector3(.039,.265,.084),"wool",.015,Basis(X,-.146))
+		c.box(holder,Vector3(.153,.364,.065),Vector3(.039,.269,.084),"wool",.018,Basis(X,-.146)*Basis(Z,.043),3)
 		for j in 6:
-			c.rod(holder,Vector3(.161,.249,.06+j*.013),Vector3(.16,.201,.057+j*.013),.004,"rib",4)
+			c.rod(holder,Vector3(.161,.244,.05+j*.013),Vector3(.16,.198+.007*sin(j),.046+j*.013),.004,"rib",4)
 	if style in [2,4]:
 		c.box(holder,Vector3(-.185,.259,0),Vector3(.212,.45,.339),"canvas",.074,Basis(Z,-.064),2)
 		c.box(holder,Vector3(-.286,.18,0),Vector3(.092,.217,.279),"leather",.033)
@@ -169,45 +202,42 @@ func _jacket() -> void:
 				Vector3(.13,.317,.119*s),Vector3(.088,.185,.151*s),Vector3(-.168,.089,.148*s)],.024,"leather",7,true)
 
 func _head() -> void:
-	# Jaw, cheekbones and temples taper into the neck below the ears.
-	_cut([Vector4(-.106,.054,.027,.039),Vector4(-.092,.036,.056,.055),
-		Vector4(-.052,.016,.079,.073),Vector4(-.021,.009,.087,.08),
-		Vector4(.003,.002,.088,.078),Vector4(.035,0,.096,.081),
-		Vector4(.073,-.009,.088,.076),Vector4(.104,-.013,.051,.052)],"skin",24)
-	c.egg(holder,Vector3(-.047,.015,0),Vector3(.067,.098,.084),"hair",16,9)
-	c.egg(holder,Vector3(.096,-.019,0),Vector3(.015,.031,.011),"skin",10,8,Basis(Z,.25))
-	c.egg(holder,Vector3(.106,-.038,0),Vector3(.013,.01,.015),"skin",10,6)
-	c.egg(holder,Vector3(.093,-.061,0),Vector3(.005,.005,.021),"lip",9,6)
-	c.rod(holder,Vector3(.094,-.059,-.023),Vector3(.094,-.059,.023),.0018,"hair",5)
+	Portrait.build(c._batch(holder,"face"),face)
+	# Skull and sideburns sit behind the cheek mesh, clear of the temples.
+	c.egg(holder,Vector3(-.043,.004,0),Vector3(.071,.098,.079),"hair",22,13)
+	c.egg(holder,Vector3(-.012,-.049,0),Vector3(.05,.057,.058),"warm",20,12)
 	for s: float in [-1.,1.]:
-		c.egg(holder,Vector3(-.004,-.027,s*.078),Vector3(.014,.028,.012),"warm",9,6)
-		c.egg(holder,Vector3(.083,-.007,s*.032),Vector3(.005,.007,.015),"warm",10,6)
-		c.egg(holder,Vector3(.086,-.007,s*.031),Vector3(.004,.004,.012),"lace",9,6)
-		c.rod(holder,Vector3(.09,-.004,.019*s),Vector3(.082,-.003,.045*s),.002,"hair",5)
-		c.egg(holder,Vector3(.09,-.006,s*.029),Vector3(.003,.004,.005),"ink",7,4)
-		c.rod(holder,Vector3(.092,.009,.016*s),Vector3(.076,.01,.051*s),.005,"hair",6,.003)
+		c.egg(holder,Vector3(-.002,-.021,s*.074),Vector3(.016,.03,.011),"ear",18,11,Basis(Z,.16))
 		if style in [1,3]:
-			c.egg(holder,Vector3(-.035,-.071,s*.078),Vector3(.058,.136,.026),"hair",10,7,Basis(Z,-.2))
+			for j in 6:
+				var x := -.077+.018*j
+				var z := s*(.062+.024*sin(.24+.439*j))
+				var length := .098+.014*sin(j*1.94)+(.032 if style==3 else .0)
+				c.egg(holder,Vector3(x,-.063,z),Vector3(.024,length,.014),"hair",10,9,Basis(Z,-.14+.09*sin(j)))
+			c.egg(holder,Vector3(.023,-.026,s*.076),Vector3(.013,.062,.008),"hair",10,8,Basis(Z,.15))
+		else:
+			c.egg(holder,Vector3(.014,.007,s*.072),Vector3(.014,.036,.006),"hair",10,6,Basis(Z,.11))
 	if style==2:
-		c.egg(holder,Vector3(.011,.059,0),Vector3(.115,.073,.102),"hat",16,9)
-		c.egg(holder,Vector3(.114,.036,0),Vector3(.089,.009,.093),"hat",16,5,Basis(Z,-.092))
-		c.egg(holder,Vector3(.054,-.082,0),Vector3(.047,.036,.054),"hair",12,6)
+		c.egg(holder,Vector3(.002,.059,0),Vector3(.108,.073,.094),"hat",28,13)
+		c.egg(holder,Vector3(.114,.036,0),Vector3(.089,.009,.093),"hat",26,7,Basis(Z,-.092))
+		c.pipe(holder,[Vector3(.126,.043,-.089),Vector3(.18,.034,-.062),
+			Vector3(.199,.03,0),Vector3(.18,.034,.062),Vector3(.126,.043,.089)],.003,"ink",6)
 	else:
-		_cut([Vector4(.022,0,.109,.098),Vector4(.07,-.009,.108,.099),
-			Vector4(.109,-.017,.093,.083),Vector4(.134,-.027,.058,.053),Vector4(.142,-.033,.013,.013)],"hat",18)
-		_cut([Vector4(.014,0,.108,.098),Vector4(.019,0,.116,.104),
-			Vector4(.057,-.004,.115,.104),Vector4(.061,-.005,.111,.099)],"hat",20)
-		for j in 24:
-			var a := TAU*j/24.
-			var p := Vector3(.116*cos(a),.019,.104*sin(a))
-			c.rod(holder,p,p+Vector3(-.004,.038,0),.0019,"hem" if style==4 else "hat",4)
+		_cut([Vector4(.03,0,.101,.091),Vector4(.07,-.009,.104,.096),
+			Vector4(.094,-.013,.102,.093),Vector4(.108,-.017,.093,.083),
+			Vector4(.121,-.023,.081,.072),Vector4(.132,-.027,.058,.053),
+			Vector4(.138,-.031,.035,.032),Vector4(.142,-.033,.004,.004)],"hat",32)
+		_cut([Vector4(.023,0,.104,.094),Vector4(.026,0,.11,.099),
+			Vector4(.057,-.004,.11,.099),Vector4(.061,-.005,.108,.097)],"hat",34)
+		c.loop(holder,Vector3(0,.026,0),Vector2(.109,.098),Vector2(.002,.003),"hat",32,5)
 		if style==1: c.egg(holder,Vector3(-.038,.155,0),Vector3.ONE*.043,"hat",10,6)
 
 
 func _sleeve(side: float) -> void:
-	_cut([Vector4(-.341,0,.062,.066),Vector4(-.297,0,.076,.073),
+	_cut([Vector4(-.341,0,.062,.066),Vector4(-.306,0,.076,.073),
+		Vector4(-.292,.002,.071,.068),Vector4(-.274,.003,.075,.072),
 		Vector4(-.237,-.006,.071,.069),Vector4(-.121,0,.085,.081),
-		Vector4(-.033,.005,.089,.079),Vector4(.033,.004,.072,.062),Vector4(.063,0,.034,.029)],"shell")
+		Vector4(-.033,.005,.089,.079),Vector4(.033,.004,.078,.073),Vector4(.058,0,.056,.055),Vector4(.071,0,.03,.029)],"shell",20)
 	if style in [0,2,4]:
 		for y: float in [-.237,-.137]:
 			c.loop(holder,Vector3(0,y,0),Vector2(.079,.075),Vector2(.003,.004),"hem",12,4)
@@ -215,7 +245,9 @@ func _sleeve(side: float) -> void:
 		c.box(holder,Vector3(.007,-.103,side*.089),Vector3(.051,.008,.006),"lace")
 
 func _glove(side: float) -> void:
-	_cut([Vector4(-.271,0,.054,.055),Vector4(-.242,0,.064,.059),Vector4(-.167,.004,.064,.061),
+	_cut([Vector4(-.271,0,.054,.055),Vector4(-.242,0,.064,.059),
+		Vector4(-.217,-.002,.067,.062),Vector4(-.208,0,.061,.058),
+		Vector4(-.193,.003,.066,.063),Vector4(-.167,.004,.064,.061),
 		Vector4(-.126,0,.072,.066),Vector4(-.068,.007,.072,.067),Vector4(0,0,.073,.065),
 		Vector4(.051,0,.049,.048)],"shell")
 	c.cyl(holder,Vector3(0,-.266,0),.063,.045,"hem",12)
@@ -226,17 +258,21 @@ func _glove(side: float) -> void:
 
 func _trousers(side: float) -> void:
 	_cut([Vector4(-.478,.008,.048,.045),Vector4(-.446,.006,.071,.062),
-		Vector4(-.384,.009,.071,.067),Vector4(-.332,0,.074,.068),
+		Vector4(-.384,.009,.071,.067),Vector4(-.367,.006,.068,.064),
+		Vector4(-.354,.004,.073,.069),Vector4(-.332,0,.074,.068),
 		Vector4(-.224,0,.088,.076),Vector4(-.096,-.006,.079,.069),Vector4(-.035,-.009,.075,.069),
 		Vector4(.048,-.006,.101,.082)],"denim")
-	c.rod(holder,Vector3(-.004,-.074,.089*side),Vector3(0,-.405,.063*side),.004,"ink",5)
+	c.pipe(holder,[Vector3(-.005,-.098,.068*side),Vector3(-.003,-.224,.076*side),
+		Vector3(0,-.332,.068*side),Vector3(.006,-.422,.064*side)],.0019,"denim",5)
 
 func _calf(side: float) -> void:
 	_cut([Vector4(-.403,0,.057,.058),Vector4(-.366,.002,.071,.068),Vector4(-.344,.005,.063,.062),
-		Vector4(-.318,-.003,.067,.06),Vector4(-.248,-.006,.059,.059),
+		Vector4(-.318,-.003,.067,.06),
+		Vector4(-.299,-.005,.059,.056),Vector4(-.289,-.002,.065,.063),
+		Vector4(-.276,-.004,.058,.057),Vector4(-.248,-.006,.059,.059),
 		Vector4(-.136,-.019,.075,.069),Vector4(-.064,-.004,.065,.067),
 		Vector4(-.009,.011,.068,.062),Vector4(.038,.013,.043,.05)],"denim")
-	c.rod(holder,Vector3(-.006,-.069,.063*side),Vector3(0,-.341,.058*side),.004,"ink",5)
+	c.rod(holder,Vector3(-.006,-.069,.063*side),Vector3(0,-.341,.058*side),.002,"denim",5)
 	c.cyl(holder,Vector3(0,-.372,0),.071,.024,"hem" if style==2 else "ink",12)
 
 func _boot(side: float) -> void:

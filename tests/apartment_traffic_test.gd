@@ -9,9 +9,16 @@ func _initialize() -> void:
 
 func _stride(actor: Walk) -> void:
 	var lift := 0.
+	var stride: float = Walk.STRIDE*Walk.STEPS[actor.style]
+	var mat := actor.head.material_override as ShaderMaterial
+	for atlas in ["portraits","swatches"]:
+		var tex := mat.get_shader_parameter(atlas) as Texture2D
+		assert(tex and tex.get_width()>1000)
+	assert(actor.head.mesh.surface_get_array_len(0)>1000)
+	var planted := 0
 	for frame in 120:
 		var phase := frame/120.
-		var distance := phase*Walk.STRIDE
+		var distance := phase*stride
 		actor.pose_on_route(distance*actor.scale.x,1.,phase)
 		for i in 2:
 			var foot := actor.shoe[i]
@@ -22,10 +29,15 @@ func _stride(actor: Walk) -> void:
 			var clearance := minf(heel.y,toe.y)
 			assert(clearance>=-.0001)
 			lift = maxf(lift,clearance)
-			if fposmod(phase+i*.5,1.)<Walk.STANCE:
+			var t := fposmod(phase+.037*actor.style+i*.5,1.)
+			if t<Walk.STANCE:
 				assert(clearance<.0001)
-			if i==0 and frame>=16 and frame<=52:
-				assert(absf(foot.position.x+distance-Walk.STRIDE*Walk.STANCE*.5)<.0001)
+			if t>.105 and t<.441:
+				assert(absf(foot.position.x+t*stride-stride*Walk.STANCE*.5)<.0001)
+				planted += 1
+			var knee := actor.thigh[i].transform*(Vector3.DOWN*Walk.LIMB)
+			assert(knee.distance_to(actor.shin[i].position)<.001)
+	assert(planted>=78)
 	assert(lift>.1)
 
 func _local_route(tier: String) -> void:
@@ -36,8 +48,9 @@ func _local_route(tier: String) -> void:
 	var second := traffic._local_car as MeshInstance3D
 	var third := traffic._third_car
 	assert(traffic._residents.size()==(4 if tier=="starter" else 6))
+	for person in traffic._residents:
+		_stride(person)
 	if tier=="starter":
-		_stride(traffic._residents[0])
 		assert(third.mesh.resource_name=="panel_van")
 		assert(second.mesh.resource_name=="saloon")
 		assert(traffic._body.has_node("ExteriorTrim"))
@@ -105,6 +118,10 @@ func _run() -> void:
 		assert(paint_found)
 	traffic.set_evening(true)
 	assert(fleet.light_batch.visible)
+	traffic.set_sun(Vector3(-.26,-.64,-1.),.75)
+	for person in traffic._walkers+traffic._residents:
+		assert(person.shadow.get_shader_parameter("daylight")==.75)
+		assert(person.head.material_override.get_shader_parameter("dusk")==1.)
 	traffic.set_evening(false)
 	assert(not fleet.light_batch.visible)
 	for frame in range(int(120*Avenue.CYCLE)):

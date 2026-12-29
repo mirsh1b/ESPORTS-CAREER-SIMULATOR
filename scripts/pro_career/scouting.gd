@@ -176,6 +176,7 @@ static func scout(c: Dictionary) -> void:
 			note(c,"Direct contract offer from %s."%tag)
 		else:
 			s.invitations.append(item)
+			if not s.has("first_trial_invite_day"): s["first_trial_invite_day"]=day
 			DynamicCareer.ControllerRules.milestone(c,"INVITE",day)
 			ScoutDesk.mark(s,tag,"INVITE",day)
 			note(c,"Trial invitation from %s."%tag)

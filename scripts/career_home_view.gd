@@ -16,6 +16,7 @@ const PRIMARY := [
 const SECONDARY := [
 	["scrims","ПРАКИ","Командные матчи"],
 	["mail","ПОЧТА","Письма и уведомления"],
+	["achievements","ГРАНИ","Достижения и медали"],
 	["cs-updates","CS 2","Обновления игры"],
 	["skins","SKIN MARKET","Скины и инвентарь"],
 	["darknet","AnyELO","Аккаунты и буст"],
@@ -515,7 +516,7 @@ func _layout() -> void:
 		var card_h := (232.0+extra*0.20) if main else (114.0+extra*0.12)
 		var specs: Array = sections[section_index]
 		var count := (3 if width>=1320 else (2 if width>=880 else 1)) if section_index==2 else columns
-		if section_index==1 and columns==5 and specs.size()==6: count=6
+		if section_index==1 and columns==5 and specs.size()>=6: count=specs.size()
 		var index := 0
 		while index < specs.size():
 			var n := mini(count,specs.size()-index)

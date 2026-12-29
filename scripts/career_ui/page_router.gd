@@ -21,6 +21,11 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 		"FACEIT":
 			ui.top_title.text = "FACEIT MATCHMAKING"
 			ui._build_faceit()
+		"ACHIEVEMENTS":
+			ui.top_title.text = "Грани · Достижения"
+			var collection := preload("res://scripts/grani/page.gd").new()
+			ui.page_container.add_child(collection)
+			collection.build(ui)
 		"CS_UPDATES":
 			ui.top_title.text = "CS 2 UPDATES"
 			load("res://scripts/cs_updates_ui.gd").build(ui)

@@ -123,6 +123,7 @@ static func match_result(c: Dictionary, result: Dictionary, source: String) -> v
 		var a := int(result.get("our_score",0))
 		var b := int(result.get("enemy_score",0))
 		best(c,{"day":int(c.get("day",1)),"source":source,"map":str(result.get("map","")),"rating":float(p.get("rating",-1.0)),"kills":int(p.get("kills",-1)),"deaths":int(p.get("deaths",-1)),"score":"%d:%d"%([a,b] if side==0 else [b,a])})
+		preload("res://scripts/grani/rounds.gd").record(c,result,source,result.scoreboard.find(raw))
 		if source == "FACEIT" and bool(result.get("won",false)):
 			for raw_enemy in array(dictionary(result.get("lobby")).get("theirs")):
 				var enemy := dictionary(raw_enemy)

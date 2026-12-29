@@ -191,6 +191,7 @@ static func found(c: Dictionary,title: String) -> bool:
 		if not s.get("amateur_archive") is Array: s["amateur_archive"] = []
 		s["amateur_archive"].push_front(s["amateur"].duplicate(true))
 		s["amateur_archive"].resize(mini(20,s["amateur_archive"].size()))
+	if not s.has("first_roster_day"): s["first_roster_day"]=int(c.day)
 	s["amateur"] = {"name":name,"roster":roster.duplicate(),"matches":0,"wins":0,"titles":0,"cup_round":0,"next_day":int(c["day"]),"created":int(c["day"]),"recruitment_v1":true,"departures":[]}
 	for id in roster:
 		var days:=int(d.requests[id].get("days",3))

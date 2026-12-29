@@ -299,9 +299,9 @@ func _prepare_support(t:float) -> void:
 		var release := 1.52 if i==0 else 2.45
 		_plant[i] = Poses.span(begin-.34,begin-.03,t)-Poses.span(release+.08,release+.36,t)
 		var pin := Poses.span(begin-.163,begin,t)-Poses.span(release,release+.14,t)
-		var locked := Vector3(.991,.530,4.065) if i==0 else Vector3(1.008,.530,4.641)
+		var locked := Vector3(.991,.530,4.065) if i==0 else Vector3(.967,.530,4.530)
 		_palm[i] = _palm[i].lerp(locked,pin)
-		var flat := Basis.from_euler(Vector3(-2.2,25. if i==0 else -85.,0.)*DEG)
+		var flat := Basis.from_euler(Vector3(-9.,55. if i==0 else -148.,0.)*DEG)
 		_basis[i] = _basis[i].slerp(flat,pin)
 		if i==0:
 			# Clear the rising left knee, then open the thumb and lay the
@@ -314,7 +314,7 @@ func _prepare_support(t:float) -> void:
 			var lay := Poses.span(2.852,3.686,t)
 			_palm[i].y -= .013*lay
 			_basis[i] = _basis[i]*Basis(Vector3.BACK,.341*lay)
-			_plant[i] += .58*Poses.span(2.26,3.105,t)
+			_plant[i] += .14*Poses.span(2.75,3.45,t)
 		if i==1:
 			# Sweep past the outside of the bent knee, not through the thigh.
 			var clear := Poses.span(.55,.792,t)-Poses.span(.878,1.139,t)
@@ -427,15 +427,18 @@ func _arm(i:int,t:float) -> void:
 	var plane := Vector3(.96*n,-.45,.42)
 	pole = pole.lerp(plane,body_turn)
 	var wrist := _palm[i]
+	var support := Poses.span(.65,1.08,t)-Poses.span(1.51 if i==0 else 2.45,1.89 if i==0 else 2.84,t)
+	pole = pole.lerp(_basis[i].z+side*n*.32,support)
 	var elbow := _joint(shoulder,wrist,.305,.296,pole,true)
 	# Compress a sleeve a little, but never let the bend of the elbow pass
 	# through the blanket plane while the hand is taking the body's weight.
 	if t>1.68:
 		elbow.y = maxf(elbow.y,.567)
+	var release:=1.52 if i==0 else 2.45
 	var curl := lerpf(.32,.08,Poses.span(.12,.99,t))
+	curl += (.26 if i==0 else .13)*Poses.span(release+.06,release+.58,t)
 	curl += (.061 if i==0 else .017)*Poses.span(1.65,2.16,t)
 	# Relax fingers independently as each hand leaves the mattress.
-	var release:=1.52 if i==0 else 2.45
 	var flex:=Poses.span(release,release+.19,t)-Poses.span(release+.19,release+.50,t)
 	curl+=.13*flex*(1.-_plant[i])
 	arms[i] = [wrist,elbow,_basis[i],curl,_plant[i]]

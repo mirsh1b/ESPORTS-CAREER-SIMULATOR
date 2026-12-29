@@ -179,6 +179,10 @@ func _posture() -> void:
 			var shift := Poses.span(.238,.369,t)-Poses.span(.461,.597,t)
 			_waist += _fixture.basis*Vector3(-.052,.014,-.006)*shift
 			_collar += _fixture.basis*Vector3(-.047,.005,-.013)*shift
+			# As the head turns, leave room for the chin ahead of the chest.
+			var turn := DeskMotion.pressure(.04,.36,.72,t)
+			_collar -= _walk_forward*.092*turn
+			_collar.y -= .028*turn
 	elif _at_bed>0.:
 		_waist = _waist.lerp(bed_motion.waist,_at_bed)
 		_collar = _collar.lerp(bed_motion.collar,_at_bed)
@@ -272,20 +276,26 @@ func _arm(pieces:Dictionary,n:float) -> void:
 	var angle := Basis(dorsal.cross(palm_z).normalized(),dorsal,palm_z)
 	var finger_curl := .325+.045*_speed_weight*sin(_gait*n-.55)
 	var plant := 0.
+	var grasp := 0.
 	if _desk_transition or _hand_desk>0. or _desk>0.:
 		var reach := desk_motion.hand_progress(n>0.) if _desk_transition else _hand_desk
+		# Rotate out of the hanging pose before the knuckles cross the lip.
+		# Close onto the peripherals only during the last part of the reach.
+		grasp = smoothstep(.49,.998,reach)
 		var sweep:=sin(PI*reach) if _desk_transition else 0.
 		if _desk_transition:
 			if desk_motion.take == DeskMotion.Motion.Take.SWING:
 				sweep *= 1.08
 			elif desk_motion.take == DeskMotion.Motion.Take.SPRING:
-				sweep *= 1.32 if n>0. else 1.12
+				sweep *= 1.11 if n>0. else 1.04
 		var k:Vector3 = _station.get("keyboard",_station.target)
 		var m:Vector3 = _station.get("mouse",_station.target)
 		var typing := _work*reach
 		var desk_frame := PcHands.anchor(n>0.,_tap,_mouse)
 		var desk_wrist := _fixture*(desk_frame.origin+(mouse_shift if n>0. else keyboard_shift))
 		var desk_elbow := k + _fixture.basis*(Vector3(.416,.026,.067)+keyboard_shift*.30)
+		if n>0.:
+			desk_elbow = m + _fixture.basis*(Vector3(.414,.053,-.009)+mouse_shift*.24)
 		var desk_roll := 0.
 		if _desk_transition:
 			match desk_motion.take:
@@ -295,8 +305,6 @@ func _arm(pieces:Dictionary,n:float) -> void:
 				DeskMotion.Motion.Take.DRIVE:
 					desk_elbow += _fixture.basis*Vector3(-.046,.043,.018*n)*sweep
 					desk_roll -= .17*n*sweep
-		if n>0.:
-			desk_elbow = m + _fixture.basis*(Vector3(.414,.053,-.009)+mouse_shift*.24)
 		# The fingers settle in sequence as the player leans toward the LCD.
 		# The motion is reversible; no click or key event precedes the UI.
 		if typing > 0. and typing < 1.:
@@ -311,11 +319,22 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		desk_wrist.y += lift
 		wrist = wrist.lerp(desk_wrist,reach) + _fixture.basis*Vector3(.002,.134,.021*n)*sweep
 		if n>0.:
+			# Bring the mouse hand around the knee instead of across the chest.
+			var lead := smoothstep(.08,.58,reach)-smoothstep(.59,.98,reach)
+			if _desk_transition:
+				# Keep the releasing hand on its own side as the torso pivots.
+				var outside := (wrist-shoulder).dot(right)
+				wrist += right*maxf(0.,.068-outside)*smoothstep(.0,.27,_desk)*(1.-smoothstep(.52,.92,reach))
+			wrist += _fixture.basis*Vector3(-.052,-.015,-.058)*lead
 			var inv:=_fixture.affine_inverse()
 			wrist += _fixture.basis*PcHands.clearance(inv*wrist,inv*desk_wrist,reach,typing)
 		elbow = elbow.lerp(desk_elbow,reach) + _fixture.basis*Vector3(.005,.102,-.019*n)*sweep
 		var sit_orientation := _fixture.basis*desk_frame.basis*Basis(Vector3.BACK,desk_roll)
-		angle = angle.slerp(sit_orientation,reach)
+		var ready_hand := smoothstep(.03,.70,reach)
+		var hover := _fixture.basis*Basis.from_euler(Vector3(-.14,1.49+.12*n,.14*n))
+		angle = angle.slerp(hover,ready_hand).slerp(sit_orientation,smoothstep(.57,1.,reach))
+		if _desk_transition:
+			wrist += _fixture.basis*Vector3(.022,.038,-.014*n)*sin(PI*ready_hand)
 		finger_curl = lerpf(finger_curl,0.,reach)
 	elif _at_bed > 0.:
 		var points:Array = bed_motion.arms[1 if n>0. else 0]
@@ -352,27 +371,41 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		elbow = elbow.lerp(goal+_fixture.basis*Vector3(.255,.033,-.074),reach)+_fixture.basis*Vector3(0.,.042,.016)*curve
 		angle = angle.slerp(contact_frame,reach)
 	elif _desk_transition and n<0. and desk_motion.brace>0.:
-		if _hand_desk>0.:
-			hand.desk_pose(_hand_desk,_tap,_mouse)
+		if grasp>0.:
+			hand.desk_pose(grasp,_tap,_mouse)
 		else:
-			hand.pose(finger_curl)
+			hand.relaxed(.325)
 		var supported := desk_motion.table_hand(hand,wrist,elbow,angle)
 		wrist = supported[0]
 		elbow = supported[1]
 		angle = supported[2]
 	elif not reach_action or not reach_action.drives_fingers(n):
-		if _hand_desk > 0.:
-			hand.desk_pose(_hand_desk,_tap,_mouse)
+		if grasp > 0.:
+			hand.desk_pose(grasp,_tap,_mouse)
 		elif plant>0.:
 			hand.plant(plant,finger_curl)
 		else:
-			hand.pose(finger_curl)
+			hand.relaxed(.325 if _desk_transition else finger_curl)
 	if reach_action:
 		shoulder += reach_action.shoulder_offset(n)
 		var result := reach_action.arm(hand,n,shoulder,wrist,elbow,angle)
 		wrist = result[0]
 		elbow = result[1]
 		angle = result[2]
+	if not reach_action:
+		if _desk_transition or _desk>0.:
+			var influence := maxf(_desk,desk_motion.brace if _desk_transition and n<0. else 0.)
+			var pole := _fixture.basis*Vector3(.82,-.65,-.50*n)
+			pole += (elbow-shoulder)*.38
+			var solved := BedMotion._joint(shoulder,wrist,.303,.288,pole,true)
+			var free := 1.-_lamp_lean if n<0. else 1.
+			elbow = elbow.lerp(solved,smoothstep(.0,.48,influence)*free)
+		if _desk_transition or _at_bed>0. or _desk>0.:
+			var support := plant if _at_bed>0. else maxf(grasp,desk_motion.brace if n<0. and _desk_transition else 0.)
+			if lamp_clock<=0. or n>0.:
+				angle = align_wrist(angle,elbow-wrist,support)
+	if not _desk_transition and _desk==1. and _work==0. and lamp_clock<=0. and not reach_action and _tap==Vector4.ZERO and _mouse==0.:
+		hand.ease_fingers(desk_motion.finger_lift(n>0.))
 	hand.global_transform = Transform3D(angle,wrist)
 	var cuff_on_desk := 0.
 	if n>0. and _hand_desk>0.:
@@ -381,6 +414,17 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		cuff_on_desk = Poses.span(.78,.975,_hand_desk)*(1.-smoothstep(.013,.072,distance))
 	hand.set_elbow(elbow,cuff_on_desk)
 	Cloth.attach(above,elbow,shoulder,_side)
+
+# Correct only excess wrist bend, preserving the roll of the palm.
+static func align_wrist(frame:Basis,arm:Vector3,support:float) -> Basis:
+	if arm.length_squared()<.000001:
+		return frame
+	var axis := arm.normalized()
+	var bend := frame.z.angle_to(axis)
+	var limit := deg_to_rad(lerpf(29.,76.,support))
+	if bend <= limit:
+		return frame
+	return Basis(Quaternion(frame.z,axis).slerp(Quaternion.IDENTITY,limit/bend))*frame
 
 ## Actual heel strike after the elbows and socks have cleared the doorway.
 func contact_foot(n:float) -> Vector3:

@@ -47,6 +47,15 @@ var _brace_frame := Basis.IDENTITY
 var _brace_wrist := Vector3.ZERO
 var _brace_elbow := Vector3.ZERO
 
+# A small staggered release, never a click or a simulated keypress.
+func finger_lift(right:bool) -> Vector4:
+	var t := _rest_time - (.31 if right else 0.) - .12*_rest_take.take
+	var first := pressure(.72,1.10,1.61,t)
+	var second := pressure(.94,1.32,1.93,t)
+	if right:
+		return Vector4(first*.65,second,0.,0.)
+	return Vector4(second,first,.36*first,.62*second)
+
 func configure(station:Dictionary,leaving:bool,start:Vector3,rotation:Vector3,lens:float) -> void:
 	_frame=Fixture.read(station)
 	station=Fixture.local_entry(station,_frame)

@@ -44,7 +44,7 @@ static func desk_pose(h:Node3D,contact:float,taps:Vector4,click:float, from_swit
 	var w:=clampf(contact,0.,1.)
 	var strikes:=Vector4.ZERO if right else taps
 	var button:=click if right else 0.
-	if h._grip<0. and h._desk_contact==w and h._fingers==strikes and h._tap==button and h._pointing==0. and h._pinch==0.:
+	if h._grip==-1. and h._desk_contact==w and h._fingers==strikes and h._tap==button and h._pointing==0. and h._pinch==0.:
 		return
 	h._pointing=0.
 	h._thumb_out=0.
@@ -58,7 +58,7 @@ static func desk_pose(h:Node3D,contact:float,taps:Vector4,click:float, from_swit
 	if w<1.:
 		# A power reach supplies its actual pointing pose, not relaxed grip.
 		if not from_switch:
-			h._apply_pose()
+			h.relaxed(.325)
 		if w<=0.:
 			return
 	var pose:=MOUSE if right else KEYS

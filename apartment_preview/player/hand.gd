@@ -164,6 +164,45 @@ func tab_pose(weight:float, pull:float) -> Dictionary:
 		"index": _skeleton.get_bone_global_pose(3)*Vector3(0.,-.00236,-.02058),
 		"thumb": _skeleton.get_bone_global_pose(15)*Vector3(-_sign*.0053,-.0048,-.0259)}
 
+## Loose fingers have a cascade from the index to the little finger.
+## A resting hand does not wrap around the cylinder used for props.
+func relaxed(curl:float) -> void:
+	_desk_contact = 0.
+	_pointing = 0.
+	_thumb_out = 0.
+	_grip = 0.
+	_pinch = 0.
+	_tap = 0.
+	_fingers = Vector4.ZERO
+	_apply_thumb()
+	var amount := clampf(curl/.325,0.,1.4)
+	for i in 4:
+		var point := _base(i)
+		var flex:Vector3 = [Vector3(10,26,34),Vector3(13,33,45),Vector3(17,42,56),Vector3(22,49,66)][i]
+		for j in 3:
+			var pitch := deg_to_rad(flex[j]*amount)
+			var spread:float = [-.047,-.009,.028,.082][i]*_sign
+			var axis := Vector3(spread,-sin(pitch),-cos(pitch)).normalized()
+			_set_segment(i,j,point,axis,Vector3.RIGHT.cross(axis))
+			point += axis*float(DIGITS[i][3+j])*.001
+	_grip = -2.
+
+# Lift from the knuckle, keeping each joint connected. The next desk
+# sample restores the calibrated pose before applying any new offset.
+func ease_fingers(weights:Vector4) -> void:
+	if weights == Vector4.ZERO:
+		return
+	for i in 4:
+		if weights[i]<=0.:
+			continue
+		var point := _base(i)
+		for j in 3:
+			var frame := _skeleton.get_bone_pose(1+i*3+j).basis
+			frame = Basis(Vector3.RIGHT,weights[i]*(.082+.034*j))*frame
+			_set_segment(i,j,point,-frame.z,frame.y)
+			point -= frame.z*float(DIGITS[i][3+j])*.001
+	_grip = -2.
+
 ## Independent tap weights on index, middle, ring and little fingers.
 func type_keys(taps: Vector4) -> void:
 	desk_pose(1.,taps,0.)
@@ -177,7 +216,7 @@ func desk_pose(contact:float,taps:Vector4,click:float) -> void:
 ## fingertips flatten out. Thumb opens to the side instead of going through
 ## the bedding, while each finger spreads and straightens at its own rate.
 func plant(weight:float,curl:float) -> void:
-	pose(curl)
+	relaxed(curl)
 	_support_pose(weight,false)
 
 ## Press into the desk from the live seated/free pose. Only the heel of
@@ -200,7 +239,7 @@ func _support_pose(weight:float,on_table:bool) -> void:
 				target = [Vector3(-.84*_sign,.172,-.52),Vector3(-.39*_sign,.048,-.92),Vector3(.059*_sign,.011,-.998)][j]
 				up = Vector3(-.630*_sign,.82,.22).normalized()
 			else:
-				var spread:float = [-.142,-.033,.067,.209][i]
+				var spread:float = [-.097,-.026,.047,.142][i]
 				var lift:float = [.101,.080,.031][j]
 				target = Vector3(_sign*spread,lift,-1.).normalized()
 				up = Vector3.UP
@@ -208,7 +247,7 @@ func _support_pose(weight:float,on_table:bool) -> void:
 				# Metacarpals over the hard edge, loosely arched DIP.
 				# Independent lengths and spread are preserved under load.
 				if i<4:
-					target.y = [.046,.031,-.052][j]+[.022,.0,-.013,.019][i]
+					target.y = [.094,-.033,-.116][j]+[.008,.0,-.005,.014][i]
 				else:
 					target.y += [.021,.012,.001][j]
 			var load := smoothstep(float(i)*.041,.87+float(i)*.032,w)
@@ -670,6 +709,12 @@ func _sculpt_finger(i: int) -> void:
 				continue
 			var pad := (1. if y >= 0. else 1.08)
 			var radius := r
+			# Narrow the lateral silhouette between joints while retaining
+			# the underside used by the mouse and keyboard contact tracks.
+			if not _precision:
+				var shaft := smoothstep(5.,first-9.,z)*(1.-smoothstep(first-9.,first,z))
+				var distal := smoothstep(first+1.,second-3.,z)
+				radius *= 1.-(.064*shaft+.078*distal)*side*side
 			if _precision:
 				# Tighter distal phalanges and asymmetric articular ridges.
 				var pip := exp(-.04*pow(z-first,2.))

@@ -45,12 +45,40 @@ static func _add(p: Dictionary, amount: float) -> void:
 	var s:=_state(p)
 	s["motivation"]=snappedf(clampf(motivation(p)+amount,0.0,100.0),0.01)
 
+# Personal long-run level belongs to the physical player, independent of
+# roster, active account, match results and the global random stream.
+static func baseline(p: Dictionary) -> float:
+	var id:=str(p.get("id","you"))
+	if not id.begins_with("npc_"): return 70.0
+	if id.begins_with("npc_alt_"): id=load("res://scripts/faceit_accounts.gd").owner_id(id)
+	return 63.0+posmod((id+"/motivation/base/v1").hash(),22)
+
+const DAILY_RETENTION:=0.92
+const WIN_RETENTION:=0.93
+const RUN_RETENTION:=0.95
+
+static func _retention(s: Dictionary,last: int,day: int) -> float:
+	# Count only dates in (last, day]. A streak or trophy replaces the
+	# single-win benefit on overlapping dates. Skipped days still expire.
+	var inspired:=maxi(0,mini(day,int(s.get("inspired_until",last)))-last)
+	var win:=int(s.get("last_win_day",last-2))+1
+	var single:=int(win>last+inspired and win<=day)
+	return pow(RUN_RETENTION,inspired)*pow(WIN_RETENTION,single)*pow(DAILY_RETENTION,day-last-inspired-single)
+
+static func _inspire(s: Dictionary,day: int,duration: int) -> void:
+	s["inspired_until"]=maxi(int(s.get("inspired_until",day)),day+duration)
+
 static func daily(p: Dictionary,day: int) -> void:
 	var s:=_state(p)
 	var last:=int(s.get("motivation_day",s.get("last_day",day-1)))
 	if day<=last: return
 	s["motivation_day"]=day
-	_add(p,(70.0-motivation(p))*(1.0-pow(0.9,day-last)))
+	var target:=baseline(p)
+	if not s.has("motivation"): s["motivation"]=target
+	var gap:=target-motivation(p)
+	# A good result must never slow recovery from a slump.
+	var retention:=_retention(s,last,day) if gap<0.0 else pow(DAILY_RETENTION,day-last)
+	_add(p,gap*(1.0-retention))
 	var tired:=float(p.get("condition",{}).get("fatigue",0.0))>=60.0
 	s["overload_days"]=(int(s.get("overload_days",0))+1 if last==day-1 else 1) if tired else 0
 	if int(s["overload_days"])>=2: _add(p,-2.0)
@@ -63,6 +91,8 @@ static func milestone(p: Dictionary,kind: String,day: int) -> void:
 		var key:="motivation_"+kind
 		if int(s.get(key,-1))==day: return
 		s[key]=day
+	if kind in ["AMATEUR","CHAMPION"]:
+		_inspire(s,day,5 if kind=="AMATEUR" else 7)
 	var scale:=1.0
 	match temperament(p):
 		"Амбициозный": scale=1.35
@@ -83,6 +113,14 @@ static func match_delta(rating: float, won: bool) -> float:
 static func record_match(p: Dictionary, day: int, rating: float, won: bool) -> void:
 	if not is_finite(rating): return
 	var s:=_state(p)
+	if won:
+		var elapsed:=day-int(s.get("last_win_day",day-3))
+		var consecutive:=int(s.get("win_streak",0)) if elapsed>=0 and elapsed<=2 else 0
+		s["last_win_day"]=day
+		s["win_streak"]=mini(3,consecutive+1)
+		if s.win_streak==3: _inspire(s,day,3)
+	else:
+		s["win_streak"]=0
 	var diff:=match_delta(rating,won)
 	var result:=1.0 if won else -1.0
 	match temperament(p):
@@ -101,8 +139,10 @@ static func record_match(p: Dictionary, day: int, rating: float, won: bool) -> v
 static func record_recovery(p: Dictionary, day: int, kind: String) -> void:
 	var s:=_state(p)
 	s["last_action"]=day
-	if kind!="REST" or motivation(p)>=70.0 or int(s.get("last_recovery",-1))==day: return
-	_add(p,minf(2.0,70.0-motivation(p)))
+	if kind!="REST" or int(s.get("last_recovery",-1))==day: return
+	var gap:=baseline(p)-motivation(p)
+	if gap<=0.0: return
+	_add(p,minf(2.0,gap))
 	s["last_recovery"]=day
 	s["recovery_count"]=1
 

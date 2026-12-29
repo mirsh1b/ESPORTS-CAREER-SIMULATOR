@@ -70,7 +70,9 @@ func _prepare(sim) -> void:
 
 func _phase_data(sim,i:int,weapon:String,ct:bool,tactic:String,code:int) -> PackedFloat64Array:
 	var cache: Dictionary = phase_cache[i]
-	var key := code*6+int(ct)*3+TACTICS.find(tactic)
+	# All three tactic offsets are already in every phase. Only FAST
+	# changes contact weights, just like the scripted live factor cache.
+	var key := code*4+int(ct)*2+int(tactic=="FAST")
 	if cache.has(key): return cache[key]
 	if not _phase_bank.is_empty() and code>=0:
 		var start:=((i*4+code)*2+int(ct))*63
@@ -84,7 +86,7 @@ func _phase_data(sim,i:int,weapon:String,ct:bool,tactic:String,code:int) -> Pack
 	var role: String = sim.result["scoreboard"][i]["role"]
 	for step in [0,3,4]:
 		var phase := 0 if step==0 else (1 if step==3 else 2)
-		data.append_array(PackedFloat64Array(sim._round_terms(i,step,ct,weapon,phase)))
+		data.append_array(sim._round_terms(i,step,ct,weapon,phase))
 		var contact := Perf.contact_weight(role,step,ct,tactic)*Perf.match_contact_multiplier(float(p["match_variation"]))*Perf.style_contacts(str(p["playing_style"]),step,weapon)*Positions.contact(str(p["ct_type"]),step,ct)
 		if sim.round_balance_model>=Ranked.VERSION: contact*=Ranked.initiative(p["development"]["attributes"],weapon)
 		data.append(contact*float(sim._cheat_contact(i,step,ct)))
@@ -121,8 +123,8 @@ func _input(sim,ct:int,tactic:String,enemy:String,emergency:bool,captain:Array,s
 		var is_ct:=int(i>=5)==ct
 		var team_tactic:=tactic if i<5 else enemy
 		if compact and kit in [0,1]:
-			var team_tactic_code:=tactic_code if i<5 else enemy_code
-			var key:=code*24+int(is_ct)*12+team_tactic_code*4+site_code*2+kit
+			# The actual tactic stays in the packet header, outside this tail.
+			var key:=code*16+int(is_ct)*8+int(team_tactic=="FAST")*4+site_code*2+kit
 			var tails: Dictionary=live_tail_rows[i]
 			if not tails.has(key):
 				if tails.size()>=LIVE_TAIL_LIMIT: tails.erase(tails.keys()[0])

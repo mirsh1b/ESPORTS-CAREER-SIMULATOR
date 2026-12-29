@@ -199,9 +199,9 @@ func _button(text_value: String, callback: Callable, accent: bool) -> Button:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_font_size_override("font_size", State.InterfaceUI.TextReadability.CONTROL_TEXT)
 	button.tooltip_text = button.text
-	# FACEIT supplies all these states itself. Avoid allocating four
-	# disposable styles per button before applying the platform skin.
-	if not scene.faceit_workspace:
+	# Both workspace skins supply every state. Only the fallback needs
+	# these colors and styles before the final polish.
+	if not scene.faceit_workspace and not State.CyberDesign.enabled(scene.active_page):
 		button.add_theme_color_override("font_disabled_color", State.MUTED)
 		button.add_theme_stylebox_override("disabled", _make_style(State.PANEL_ALT, State.LINE, 8))
 		button.add_theme_color_override("font_color", State.BG if accent else State.TEXT)

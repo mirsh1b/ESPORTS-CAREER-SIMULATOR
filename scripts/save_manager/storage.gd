@@ -676,8 +676,12 @@ const EXIT_WIDE_CHILDREN:={
 func _exit_helpers() -> int:
 	if OS.has_feature("web") or OS.get_processor_count()<4: return 0
 	if int(OS.get_memory_info().get("available",-1))<EXIT_HELPER_RESERVE: return 0
-	# Keep room for the previous writer and the main thread.
-	return mini(7, OS.get_processor_count()-2)
+	# Each batch waits for every lane. Don't queue a second wave behind a
+	# full pool when the engine has an explicit thread limit. Leave a slot
+	# for the detached compressor while the owner encodes its own rows.
+	var helpers:=mini(7, OS.get_processor_count()-2)
+	var limit:=int(ProjectSettings.get_setting("threading/worker_pool/max_threads",-1))
+	return mini(helpers,maxi(1,limit-1)) if limit>0 else helpers
 
 func _capture_status(guard: Dictionary,done: int,total: int,nested: bool=false) -> void:
 	if total<=0: return
@@ -829,19 +833,21 @@ func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 	for lane in range(helpers+1):
 		var job:=ExitSlice.new()
 		job.daily_books=daily_books
-		for i in range(cursor,mini(rows.size(),cursor+batch_size)):
+		var stop:=mini(rows.size(),cursor+batch_size)
+		var local: bool=lane==helpers or stop==rows.size()
+		for i in range(cursor,stop):
 			if keys.is_empty():
 				job.values.append(rows[i])
 			else:
 				job.names.append(keys[i])
 				# Symmetric edges share a read-only Array after restore.
 				# Godot's read-only indexer uses a scratch Variant. Give each
-				# serializer its own edges before dispatching it to the pool.
+				# worker private edges. Only the owner reads the originals.
 				var value: Variant=rows[keys[i]]
-				job.values.append(value.duplicate(true) if adjacency else value)
+				job.values.append(value.duplicate(true) if adjacency and not local else value)
 		cursor+=job.values.size()
 		slices.append(job)
-		if lane==helpers or cursor==rows.size():
+		if local:
 			job.encode()
 			break
 		job.task=WorkerThreadPool.add_task(job.encode,true,"Career JSON batch")
@@ -906,13 +912,15 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 				out.append(JSON.stringify(item,"",true,true))
 			i+=1
 		if Time.get_ticks_usec()>=int(guard["deadline"]):
-			out.join_staged()
+			# As in _capture_exit_table, all borrowed rows have joined.
+			# Detached compression can overlap a frame until finish or cancel.
 			_capture_status(guard,i,count,depth<2)
 			var tree:=get_tree()
 			await tree.process_frame
 			var live: Dictionary=guard["live"]
-			if not _capture_current(guard): return false
-			if not is_same(live.get(guard["field"]),guard["origin"]) or rows.size()!=count: return false
+			if not _capture_current(guard) or not is_same(live.get(guard["field"]),guard["origin"]) or rows.size()!=count:
+				out.join_staged()
+				return false
 			guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	out.append("]" if array else "}")
 	return true

@@ -15,7 +15,8 @@ const HEADING := 22
 const TOOLTIP := 18
 # Painted axes cannot inherit font sizes from the native theme.
 const CHART_TEXT := 16
-var _pending: Array[WeakRef] = []
+# Object IDs keep the deferred queue non-owning without a WeakRef per label.
+var _pending := PackedInt64Array()
 var _scheduled := false
 var _hover_button: Button
 var _hover_down := false
@@ -204,7 +205,7 @@ func _on_node_added(node: Node) -> void:
 	if node.has_meta(&"nr_exact_design") and bool(node.get_meta(&"nr_exact_design")) and not (node is TabContainer or node is Window): return
 	var root := get_parent()
 	if root==null or not (supported(node) or node is Window) or not root.is_ancestor_of(node): return
-	_pending.append(weakref(node))
+	_pending.append(node.get_instance_id())
 	if _scheduled: return
 	_scheduled=true
 	call_deferred("_flush")
@@ -213,10 +214,10 @@ func _flush() -> void:
 	_scheduled=false
 	var root := get_parent()
 	var batch := _pending
-	_pending=[]
+	_pending=PackedInt64Array()
 	if root==null: return
-	for item in batch:
-		var node = item.get_ref()
+	for id in batch:
+		var node := instance_from_id(id) as Node
 		if is_instance_valid(node) and node.is_inside_tree() and root.is_ancestor_of(node):
 			polish(node)
 			if node is TabContainer: Motion.watch_tabs(node,root)

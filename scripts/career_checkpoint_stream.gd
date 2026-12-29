@@ -161,6 +161,17 @@ class CapturedRows:
 		frames.append(bytes)
 		raw_bytes+=bytes.size()
 		buffer_bytes+=bytes.size()
+		# Once the section outgrows the small-section fast path, the raw
+		# prefix would otherwise stay resident until the entire save commits.
+		# Only verified interior frames have a prepared replacement.
+		if raw_bytes>RAW_COPY_BUDGET and not _prepared.is_empty():
+			for index in _prepared:
+				var pair: Array=_prepared[index]
+				var size:=frames[index].size()
+				_staged[index]=[size,pair[1]]
+				frames[index]=pair[0]
+				buffer_bytes-=size
+			_prepared.clear()
 		# Overlap compression + frame hashing with the next CPU batch.
 		# Small sections on roomy machines can skip a decompression pass.
 		if _can_stage and frames.size()>2:
@@ -197,11 +208,13 @@ class CapturedRows:
 			if proof is Dictionary and _prepared.has(index): proof["digest"]=_prepared[index][1]
 			return frames[index]
 		var meta: Array=_staged[index]
-		var size: int=meta[0]
-		var digest: String=meta[1]
-		var raw: PackedByteArray=frames[index].decompress(size,FileAccess.COMPRESSION_ZSTD)
+		var raw:=decode_staged(frames[index],meta[0],meta[1])
+		if not raw.is_empty() and proof is Dictionary: proof["digest"]=meta[1]
+		return raw
+
+	static func decode_staged(packed: PackedByteArray,size: int,digest: String) -> PackedByteArray:
+		var raw:=packed.decompress(size,FileAccess.COMPRESSION_ZSTD)
 		if raw.size()!=size or Codec._raw_digest(raw)!=digest: return PackedByteArray()
-		if proof is Dictionary: proof["digest"]=digest
 		return raw
 
 	func prepared_frame(index: int) -> PackedByteArray:
@@ -233,6 +246,10 @@ class CapturedRows:
 	func can_block() -> bool:
 		if raw_bytes<2*1024*1024 or raw_bytes>Blocks.MAX_BYTES or frames.size()>1024: return false
 		if frames.is_empty() or frames[0].is_empty() or frames[0][0]!=123: return false
+		# A compressed frame can hide a dense UTF-8 payload larger than
+		# the block reader permits. Keep that section on the raw stream.
+		for index in _staged:
+			if _staged[index][0]>Blocks.Block.LIMIT: return false
 		return not frames.any(func(frame): return frame.size()>Blocks.Block.LIMIT)
 
 func prepare_frozen_archive(archive: Dictionary,tables: bool) -> CapturedRows:
@@ -817,44 +834,56 @@ func _emit_cold_pages(pages: Dictionary) -> void:
 			if sealed: _page_sources[key]=page
 	_append("}")
 
-# Only already sealed frames are visible here. Decode and verify the next
-# staged payload while the writer hashes and stores the current one. The
-# worker never touches the file, the running digest or the frame index.
+# Only detached bytes and scalar metadata go to workers. In particular,
+# parallel readers must not index the same read-only container in Godot.
 class FrameRead:
 	var raw: PackedByteArray
-	var proof: Dictionary={}
+	var index: int
+	var digest: String
 	var task:=-1
 
-	func read(value: CapturedRows,index: int) -> void:
-		raw=value.raw_frame(index,proof)
+	func read(packed: PackedByteArray,size: int) -> void:
+		raw=CapturedRows.decode_staged(packed,size,digest)
 
 func _emit_aligned(value: CapturedRows) -> void:
 	var first:=_parts[0].to_utf8_buffer()
 	_parts.clear()
 	_chars=0
 	first.append_array(value.frames[0])
-	_flush_bytes(first,value.frames.size()==1)
-	var pending: FrameRead
+	var pending: Array[FrameRead]=[]
 	var parallel:=_lanes>1 and not value._staged.is_empty() and WorkerThreadPool.get_caller_task_id()==-1
+	var ahead:=2 if parallel and OS.get_processor_count()>=6 and FrameLayout.parallel_memory() else 1
+	var next:=1
 	var proof: Dictionary={}
-	for i in range(1,value.frames.size()):
-		# A failed output must still join the one outstanding reader.
-		var current:=pending
-		pending=null
+	for i in value.frames.size():
+		var current: FrameRead
+		if not pending.is_empty() and pending[0].index==i: current=pending.pop_front()
 		if current!=null and WorkerThreadPool.wait_for_task_completion(current.task)!=OK: _ok=false
 		if not _ok: break
-		if parallel and i+1<value.frames.size() and value._staged.has(i+1):
-			pending=FrameRead.new()
-			pending.task=WorkerThreadPool.add_task(pending.read.bind(value,i+1),true,"Checkpoint frame verification")
-			if pending.task<0:
-				pending=null
+		while parallel and next<=i+ahead and next<value.frames.size():
+			var index:=next
+			next+=1
+			if not value._staged.has(index): continue
+			var meta: Array=value._staged[index]
+			var job:=FrameRead.new()
+			job.index=index
+			job.digest=meta[1]
+			job.task=WorkerThreadPool.add_task(job.read.bind(value.frames[index],meta[0]),true,"Checkpoint frame verification")
+			if job.task<0:
 				parallel=false
-		if current==null:
+			else:
+				pending.append(job)
+		if i==0:
+			_flush_bytes(first,value.frames.size()==1)
+		elif current==null:
 			proof.clear()
 			var bytes:=value.raw_frame(i,proof)
 			_flush_bytes(bytes,i==value.frames.size()-1,value.prepared_frame(i),str(proof.get("digest","")))
 		else:
-			_flush_bytes(current.raw,i==value.frames.size()-1,value.prepared_frame(i),str(current.proof.get("digest","")))
+			_flush_bytes(current.raw,i==value.frames.size()-1,value.prepared_frame(i),current.digest)
+	# A damaged frame or failed write must not leave work behind on retry.
+	for job in pending:
+		if WorkerThreadPool.wait_for_task_completion(job.task)!=OK: _ok=false
 
 func _emit_captured(value: CapturedRows) -> void:
 	if value.frames.is_empty():

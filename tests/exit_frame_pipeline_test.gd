@@ -50,6 +50,33 @@ func _check_digest() -> void:
 		assert(actual.finish()==reference.finish())
 	print("EXIT_PIPELINE SHA-256 reference OK")
 
+func _check_capture_budget() -> void:
+	# Stage a real verified interior frame without depending on machine RAM.
+	var capture:=Stream.CapturedRows.new("team_chemistry")
+	capture._width=Stream.DENSE_FRAME_CHARS
+	var chunk:="x".repeat(Stream.DENSE_FRAME_CHARS)
+	capture.append("{\"text\":\"")
+	capture.append(chunk)
+	capture.append("🎮".repeat(Stream.DENSE_FRAME_CHARS))
+	assert(capture.raw_bytes<=Stream.CapturedRows.RAW_COPY_BUDGET)
+	var job:=Stream.ExitPack.new()
+	job.raw=capture.frames[1]
+	job.prepare()
+	assert(job.digest.length()==64)
+	capture._prepared[1]=[job.packed,job.digest]
+	capture.buffer_bytes+=job.packed.size()
+	assert(capture.raw_frame(1)==job.raw and capture.buffer_bytes>capture.raw_bytes)
+	capture.append(chunk)
+	capture.append("\"}")
+	assert(capture.finish() and capture._prepared.is_empty())
+	assert(capture.raw_bytes>Stream.CapturedRows.RAW_COPY_BUDGET)
+	assert(capture._staged.size()==1 and capture.prepared_frame(1)==job.packed)
+	assert(capture.raw_frame(1)==job.raw)
+	assert(capture.buffer_bytes==capture.raw_bytes-job.raw.size()+job.packed.size())
+	assert(capture.frames[0][0]==123 and capture.frames[-1][-1]==125)
+	assert(job.raw.size()>Stream.Blocks.Block.LIMIT and not capture.can_block())
+	print("EXIT_PIPELINE verified prefix released, byte accounting OK")
+
 func _check_ordered_verification(path: String) -> void:
 	const WIDTH:=512*1024
 	var raw:=PackedByteArray()
@@ -88,6 +115,15 @@ func _check_shared_rows(path: String) -> void:
 	var manager:=Save.new()
 	root.add_child(manager)
 	manager.save_path=path
+	var notes:=["с".repeat(3*Stream.FRAME_CHARS)]
+	var tail:=Stream.CapturedRows.new("notes",true)
+	var guard:={"field":"notes","origin":notes,"live":{"notes":notes},"path":path,
+		"deadline":0,"notify":Callable(),"can_capture":func() -> bool: return false}
+	paused=true
+	assert(not await manager._capture_exit_rows(tail,notes,2,guard))
+	assert(tail.frames.size()>=3 and tail._staging.is_empty())
+	paused=false
+	print("EXIT_PIPELINE cancelled tail drained")
 	var graph: Dictionary={}
 	var players: Array=[]
 	for i in 256:
@@ -139,6 +175,7 @@ func _check_shared_rows(path: String) -> void:
 func _run() -> void:
 	var path:="user://exit_pipeline_%d_%d.nrz"%[OS.get_process_id(),Time.get_ticks_usec()]
 	_check_digest()
+	_check_capture_budget()
 	_check_ordered_verification(path)
 	await _check_shared_rows(path)
 	_check_blocks(path)

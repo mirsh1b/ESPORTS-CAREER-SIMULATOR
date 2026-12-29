@@ -179,6 +179,7 @@ func set_case_open(opened:bool) -> void:
 func _apply_panel(angle:float)->void:
 	_angle=angle
 	_desk.tower.panel_hinge.rotation.y=angle
+	if _mats.side_glass:_mats.side_glass.set_shader_parameter("hinge",angle)
 	if _desk.moving_parts.has("MicArm"):
 		BaseDesk.Upgrades.Starter.swing(_desk,angle/LIMIT)
 

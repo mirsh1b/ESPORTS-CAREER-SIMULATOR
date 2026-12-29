@@ -1,8 +1,8 @@
 ## Shared first-person arm, with a deformable 15-bone finger rig.
 ## Origin is the wrist, palm down, fingers toward -Z, dimensions in metres.
 ## In a right arm the thumb is on the -X side. Local +Z points up the sleeve.
-## One deformable surface for the hand, another for real nail plates on the
-## same bones. No separate objects for knuckles, creases, tendon or fingertips.
+## The apartment body uses remapped HM08 hands. The kitchen keeps its
+## calibrated grip surfaces and separate nail plates on the same bones.
 extends Node3D
 
 # Anatomical measurements in mm. X (right-hand frame), Z from wrist, base
@@ -40,10 +40,13 @@ const CONDYLE := [Vector2(-1.32,.61),Vector2(.28,1.),Vector2(.66,.79),Vector2(1.
 # The fridge and the standing body use the same immutable right-hand
 # sculpt and knit. Never share Skin bindings, a pose or a scene node.
 # Weak references cannot keep a previous apartment or its textures alive.
-enum Template { LEFT, RIGHT, PRECISION, KNIT }
+enum Template { LEFT, RIGHT, PRECISION, KNIT, CUFF }
 static var _templates:Dictionary = {}
 
 var right: bool
+const RIGHT_SKIN = preload("res://apartment_preview/player/right.res")
+const LEFT_SKIN = preload("res://apartment_preview/player/left.res")
+var body_sleeve := false
 var _precision := false
 var _web_row := 0
 var _nail_profiles: Array[PackedVector3Array] = []
@@ -88,12 +91,17 @@ func _ready() -> void:
 	_add_bone("Forearm",Vector3.ZERO)
 	_skeleton.reset_bone_poses()
 	var form := Template.RIGHT if right else (Template.PRECISION if _precision else Template.LEFT)
-	var skin_mesh := _piece(form)
+	var skin_mesh := MeshInstance3D.new() if body_sleeve else _piece(form)
+	if body_sleeve:
+		skin_mesh.mesh = RIGHT_SKIN if right else LEFT_SKIN
+		skin_mesh.material_override = SkinMaps.hand()
+		skin_mesh.layers = FIRST_PERSON_LAYER
+		skin_mesh.extra_cull_margin = .3
 	skin_mesh.name = "Hand"
 	skin_mesh.skeleton = NodePath("..")
 	skin_mesh.skin = _skeleton.create_skin_from_rest_transforms()
 	_skeleton.add_child(skin_mesh)
-	_sweatshirt = _piece(Template.KNIT)
+	_sweatshirt = _piece(Template.CUFF if body_sleeve else Template.KNIT)
 	_sweatshirt.name = "Sweatshirt"
 	add_child(_sweatshirt)
 	_apply_pose()
@@ -890,6 +898,11 @@ func _sculpt_sleeve() -> void:
 		[53.,38.,.89],[24.,37.,1.],[21.,36.,.79],[18.,36.,.9],[16.,36.,1.06],
 		[14.,35.,1.],[13.,34.,.64],[15.,30.,.62],[18.,26.,.51],
 		[19.3,23.,.47],[20.6,18.3,.40],[21.5,12.,.31],[22.,2.,.29]]
+	if body_sleeve:
+		# The continuous garment already covers the elbow and forearm.
+		folds = [[79.,21.,.64],[76.,39.,.86],[68.,41.,.93]]+folds.slice(19)
+		base_color = Color("233c3e")
+		cuff_color = Color("1e3437")
 	for j in folds.size():
 		var p: Array = folds[j]
 		var z: float = p[0]
@@ -906,7 +919,7 @@ func _sculpt_sleeve() -> void:
 			if j>0 and j<folds.size()-1:
 				lean = clampf((float(folds[j+1][1]) - float(folds[j-1][1])) / maxf(1.,float(folds[j-1][0]) - float(folds[j+1][0])),-1.35,1.35)
 			var normal := Vector3(u,v*1.07,lean).normalized()
-			if j>=31:
+			if j>=folds.size()-7:
 				# The knitted hem rolls under itself. A cotton gusset
 				# closes the wrist even in a deeply flexed supporting pose.
 				normal = Vector3(-u*.46,-v*.5,-1.).normalized()
@@ -920,7 +933,7 @@ func _sculpt_sleeve() -> void:
 			var thread := exp(-232.*(1.-cos(a+1.886+.234*t)))
 			thread += exp(-232.*(1.-cos(a+1.701+.234*t)))
 			bright += thread*(.27+.045*cos(z*.63))*smoothstep(59.,75.,z)
-			if j==25 or j==28:
+			if j==folds.size()-13 or j==folds.size()-10:
 				bright += .214+.042*cos(5.*a+.9)
 			color = Color(color.r*bright,color.g*bright,color.b*bright)
 			_vert(.001*point,normal,color,0)
@@ -1025,13 +1038,13 @@ func _piece(form:Template) -> MeshInstance3D:
 	var known:WeakRef = _templates.get(form)
 	var sculpt:ArrayMesh = known.get_ref() if known else null
 	if sculpt == null:
-		if form==Template.KNIT:
+		if form in [Template.KNIT,Template.CUFF]:
 			_sculpt_sleeve()
 		else:
 			_sculpt_hand()
 			for i in DIGITS.size():
 				_sculpt_finger(i)
-		sculpt = _finish_mesh(form!=Template.KNIT)
+		sculpt = _finish_mesh(form not in [Template.KNIT,Template.CUFF])
 		_templates[form] = weakref(sculpt)
 	var result := MeshInstance3D.new()
 	result.mesh = sculpt

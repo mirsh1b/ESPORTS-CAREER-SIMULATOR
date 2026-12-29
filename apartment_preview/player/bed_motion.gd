@@ -148,6 +148,8 @@ const R_RELEASE := [
 var _down := DOWN+TURN
 var _up := UP_FROM_EDGE+TURN
 var _leg_tracks := [[L_PIVOT+L_OVER,R_PIVOT+R_OVER],[L_STEP+L_OVER,R_STEP+R_OVER]]
+# Keep the sleep pose through a separately randomized wake-up.
+var _rest_take := -1
 var _rising := false
 var _frame:=Transform3D.IDENTITY
 var clock := 0.
@@ -169,6 +171,8 @@ var _sole: Array[Basis] = [Basis.IDENTITY,Basis.IDENTITY]
 var _basis: Array[Basis] = [Basis.IDENTITY,Basis.IDENTITY]
 
 func update(progress:float,rising:bool,station:Dictionary,look_yaw:float) -> void:
+	if not rising or _rest_take<0:
+		_rest_take = take
 	_rising = rising
 	_frame=Fixture.read(station)
 	if _frame!=Transform3D.IDENTITY:
@@ -193,7 +197,7 @@ func update(progress:float,rising:bool,station:Dictionary,look_yaw:float) -> voi
 	# watch the actual support palm. A rigid torso would occlude this view.
 	var twist := Poses.span(.18,.93,t)-Poses.span(1.12,2.51,t)
 	if not rising:
-		attitude.y += 39.5*twist
+		attitude.y += 24.*twist
 	else:
 		attitude.y += 11.*twist
 	# The pelvis loads the near edge before the shoulders settle.
@@ -236,10 +240,14 @@ func update(progress:float,rising:bool,station:Dictionary,look_yaw:float) -> voi
 	# rest transform with zero slope, regardless of the free look angle.
 	var pillow := Poses.span(3.34,3.65,t)
 	var settle := Poses.span(3.44,3.91,t)
+	head.y += .062*(Poses.span(2.78,3.45,t)-settle)
 	head = head.lerp(station.eye,settle)
 	head.y += .017*(Poses.span(3.27,3.54,t)-pillow)-.0047*(pillow-settle)
 	if rising:
 		head += Vector3(.018,.026,-.036)*(Poses.span(1.18,2.19,t)-Poses.span(3.18,3.92,t))
+	var recline := Poses.span(2.93,3.8,t)
+	waist.y += .006*recline
+	collar.y -= .004*recline
 	_prepare_support(t)
 	_load(station._owner,t,pillow)
 	for i in 2:
@@ -299,7 +307,7 @@ func _prepare_support(t:float) -> void:
 		var release := 1.52 if i==0 else 2.45
 		_plant[i] = Poses.span(begin-.34,begin-.03,t)-Poses.span(release+.08,release+.36,t)
 		var pin := Poses.span(begin-.163,begin,t)-Poses.span(release,release+.14,t)
-		var locked := Vector3(.991,.530,4.065) if i==0 else Vector3(.967,.530,4.530)
+		var locked := Vector3(.991,.530,4.065) if i==0 else Vector3(.986,.530,4.626)
 		_palm[i] = _palm[i].lerp(locked,pin)
 		var flat := Basis.from_euler(Vector3(-9.,55. if i==0 else -148.,0.)*DEG)
 		_basis[i] = _basis[i].slerp(flat,pin)
@@ -324,6 +332,33 @@ func _prepare_support(t:float) -> void:
 			var loose := Poses.span(3.12,3.54,t)
 			_plant[i] += .72*loose
 			_palm[i].y += .022*loose
+		var rest := Poses.span(2.86,3.78,t)
+		var tucked := (_rest_take==Motion.Take.SWING and i==0) or (_rest_take==Motion.Take.DRIVE and i==1)
+		var ease := Poses.span(3.13,3.88,t)
+		var relaxed := Vector3(57.,28.,14.) if i==0 else Vector3(66.,-21.,-9.)
+		if tucked:
+			# Draw one heel up the sheet, knee falls a little to the outside.
+			_ankle[i] += Vector3(.045*n,0.,.135)*ease
+			relaxed = Vector3(38.,-24.*n,-11.*n)
+		_sole[i] = _sole[i].slerp(Basis.from_euler(relaxed*DEG),ease)
+		if i==0:
+			_ankle[i] += Vector3(-.029,0.,-.076)*rest
+			_palm[i] = _palm[i].lerp(Vector3(.548,.748,4.382),rest)
+			_basis[i] = _basis[i].slerp(Basis.from_euler(Vector3(-2.,-79.,-7.)*DEG),rest)
+		else:
+			_ankle[i] += Vector3(.012,0.,.001)*rest
+			_palm[i] = _palm[i].lerp(Vector3(.974,.519,4.148),rest)
+			_basis[i] = _basis[i].slerp(Basis.from_euler(Vector3(-3.,8.,19.)*DEG),rest)
+		if _rest_take==Motion.Take.SWING:
+			if i==0:
+				_palm[i] += Vector3(.013,.009,.091)*rest
+			else:
+				_palm[i] += Vector3(.076,0.,.075)*rest
+		elif _rest_take==Motion.Take.DRIVE:
+			if i==0:
+				_palm[i] += Vector3(.026,.004,-.064)*rest
+			else:
+				_palm[i] += Vector3(-.049,.011,.036)*rest
 		if _rising:
 			var lead := Poses.span(1.7,2.52,t)-Poses.span(3.05,3.81,t)
 			_palm[i] += Vector3(n*.011,-.014,-.027)*lead*(1.-_plant[i])
@@ -415,6 +450,9 @@ func _leg(i:int,t:float) -> void:
 	var lift := Poses.span(1.28,2.52,t)
 	var out := .088+.151*lift+Poses.span(2.52,3.68,t)*(.48 if i==0 else .88)
 	var pole := facing.lerp(UP,lift)+hips*n*out
+	pole += hips*n*Poses.span(2.91,3.77,t)*(-.08 if i==0 else -.42)
+	if (_rest_take==Motion.Take.SWING and i==0) or (_rest_take==Motion.Take.DRIVE and i==1):
+		pole = pole.lerp(UP+hips*n*.32,Poses.span(3.13,3.88,t))
 	var sit := Poses.span(.65,1.14,t)-Poses.span(1.67,2.33,t)
 	var knee := _joint(hip,foot,.410,.416+.048*sit,pole)
 	legs[i] = [hip,knee,foot,heel,toe,_sole[i].x]
@@ -428,7 +466,9 @@ func _arm(i:int,t:float) -> void:
 	pole = pole.lerp(plane,body_turn)
 	var wrist := _palm[i]
 	var support := Poses.span(.65,1.08,t)-Poses.span(1.51 if i==0 else 2.45,1.89 if i==0 else 2.84,t)
-	pole = pole.lerp(_basis[i].z+side*n*.32,support)
+	# On the edge the palms carry weight outside the hips. Guide the
+	# elbows away from the ribs even while the thumbs turn inward.
+	pole = pole.lerp(side*n*1.32-forward*.48+_basis[i].z*.18,support)
 	var elbow := _joint(shoulder,wrist,.305,.296,pole,true)
 	# Compress a sleeve a little, but never let the bend of the elbow pass
 	# through the blanket plane while the hand is taking the body's weight.
@@ -436,7 +476,7 @@ func _arm(i:int,t:float) -> void:
 		elbow.y = maxf(elbow.y,.567)
 	var release:=1.52 if i==0 else 2.45
 	var curl := lerpf(.32,.08,Poses.span(.12,.99,t))
-	curl += (.26 if i==0 else .13)*Poses.span(release+.06,release+.58,t)
+	curl += (.10 if i==0 else .13)*Poses.span(release+.06,release+.58,t)
 	curl += (.061 if i==0 else .017)*Poses.span(1.65,2.16,t)
 	# Relax fingers independently as each hand leaves the mattress.
 	var flex:=Poses.span(release,release+.19,t)-Poses.span(release+.19,release+.50,t)

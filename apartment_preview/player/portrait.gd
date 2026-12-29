@@ -33,17 +33,26 @@ func _ready() -> void:
 	neck.layers=LAYER
 	add_child(neck)
 
-func follow(collar:Vector3, eye:Vector3, angles:Vector3, time:float, delta:float) -> void:
+func follow(collar:Vector3, spine:Vector3, angles:Vector3, time:float, delta:float, recline:float=0., body_yaw:float=0.) -> void:
 	# Eyes lead a turn. Damp the skull independently of the view so the
 	# player's input stays immediate even at low frame rates.
 	var weight:=1. if first else 1.-exp(-18.*maxf(0.,delta))
 	first=false
 	turn=lerp_angle(turn,angles.y,weight)
 	pitch=lerpf(pitch,clampf(angles.x*.76,-.85,.78),weight)
-	var orientation:=Basis.from_euler(Vector3(pitch,turn,angles.z))
-	var origin:=eye+orientation.z*.078-Vector3.UP*.009
+	var yaw:=body_yaw+clampf(wrapf(turn-body_yaw,-PI,PI),-1.10,1.10)
+	var orientation:=Basis.from_euler(Vector3(pitch,yaw,angles.z))
+	# When lying down, the skull rests on the pillow even when the
+	# player looks down their body. Keep the throat attached to the chest.
+	var head_yaw:=body_yaw+.24*wrapf(turn-body_yaw,-PI,PI)
+	var supported:=Basis.from_euler(Vector3(1.27+angles.x*.12,head_yaw,angles.z))
+	orientation=orientation.slerp(supported,recline)
+	# Anchor the skull to the spine instead of stretching the neck to
+	# follow the first-person camera during a deep forward lean.
+	var origin:=collar+spine*.095+orientation.y*.056-orientation.z*.023
+	origin=origin.lerp(collar+Vector3.UP*.096+Basis(Vector3.UP,body_yaw).z*.163,recline)
 	head.transform=Transform3D(orientation*Basis(Vector3.UP,PI)*1.17,origin)
-	var base:=collar+Vector3.UP*.012
+	var base:=collar-spine*.016
 	var top:=origin+orientation*Vector3(0,-.045,.017)
 	var axis:=top-base
 	var right:=axis.cross(orientation.z).normalized()

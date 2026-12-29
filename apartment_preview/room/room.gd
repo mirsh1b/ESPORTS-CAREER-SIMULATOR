@@ -150,7 +150,7 @@ func get_apt_stations() -> Array:
 		{
 			"id":"bed", "radius":1.75,
 			"approach":to_global(Vector3(1.665,0,4.40)),
-			"eye":to_global(Vector3(.67,.735,4.97)),
+			"eye":to_global(Vector3(.67,.805,4.905)),
 			"focus":to_global(Vector3(.66,1.38,3.54)),
 			"target":to_global(Vector3(1.12,.52,4.46))
 		},

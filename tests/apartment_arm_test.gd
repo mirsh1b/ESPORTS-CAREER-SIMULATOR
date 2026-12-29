@@ -32,6 +32,8 @@ func _run() -> void:
 						break
 					_check_arms(player._actor)
 				assert(player.mode==("walk" if leaving else id))
+				if id=="bed" and not leaving:
+					_check_rest(player._actor,take)
 				if id=="desk" and not leaving:
 					for frame in 120:
 						player._physics_process(1./60.)
@@ -57,3 +59,26 @@ func _check_arms(actor) -> void:
 				var next:Transform3D = hand._skeleton.get_bone_pose(index+1)
 				var end := pose.origin-pose.basis.z*float(hand.DIGITS[digit][3+joint])*.001
 				assert(end.distance_to(next.origin)<.00001)
+
+func _check_rest(actor, take:int) -> void:
+	var bed = actor.bed_motion
+	var head:Transform3D = actor.portrait.head.global_transform
+	assert(head.origin.distance_to(actor._collar)<.21)
+	assert(head.basis.z.normalized().dot(Vector3.UP)>.85)
+	assert(actor._cloth.get_bone_count()==11)
+	for index in 11:
+		var frame:Transform3D = actor._cloth.get_bone_pose(index)
+		assert(frame.is_finite() and frame.basis.determinant()>.01)
+	for i in 2:
+		var leg = bed.legs[i]
+		var bent := (take==1 and i==0) or (take==2 and i==1)
+		assert((leg[1].y-leg[2].y>.15)==bent)
+		var contact:Vector3 = actor.contact_foot(-1. if i==0 else 1.)
+		assert(contact.is_equal_approx(leg[3].lerp(leg[4],.31)))
+	# Independently selected wake-up variants must start on this pose.
+	var knee:Vector3 = bed.legs[0][1]
+	var wrist:Vector3 = bed.arms[0][0]
+	bed.take = (take+1)%3
+	bed.update(0.,true,actor._station,actor._look_yaw)
+	assert(knee.distance_to(bed.legs[0][1])<.001)
+	assert(wrist.distance_to(bed.arms[0][0])<.001)

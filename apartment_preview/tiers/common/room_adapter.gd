@@ -147,7 +147,7 @@ func get_apt_stations() -> Array:
 	var units: Array = [{
 		"id":"bed", "radius":1.75,"fixture_frame":bed,
 		"approach":bed*Vector3(1.665,0,4.40),
-		"eye":bed*Vector3(.67,.735,4.97),"focus":bed*Vector3(.66,1.38,3.54),
+		"eye":bed*Vector3(.67,.805,4.905),"focus":bed*Vector3(.66,1.38,3.54),
 		"target":bed*Vector3(1.12,.52,4.46)
 	}]
 	if _window.level==2:units.append(_window.station())

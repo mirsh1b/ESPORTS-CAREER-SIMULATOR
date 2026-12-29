@@ -27,7 +27,6 @@ var lamp_clock := 0.
 var _lamp_lean := 0.
 var _space := Clearance.new()
 var _cloth := Cloth.new()
-var _torso:MeshInstance3D
 var _sides:Array[Dictionary] = []
 var _look_yaw := 0.
 var _previous_time := 0.
@@ -59,18 +58,13 @@ var _fixture:=Transform3D.IDENTITY
 func _ready() -> void:
 	top_level = true
 	global_transform = Transform3D.IDENTITY
-	_torso = _cloth.piece("pullover")
-	add_child(_torso)
+	add_child(_cloth)
 	add_child(portrait)
 	for n in [-1,1]:
 		var pieces := {}
 		var side := "Left" if n < 0 else "Right"
-		for kind in ["arm","thigh","calf","sock"]:
-			var part := _cloth.piece(kind)
-			part.name = side+part.name
-			add_child(part)
-			pieces[kind]=part
 		var wrist := Hand.new(n>0)
+		wrist.body_sleeve = true
 		wrist.name = side+"Hand"
 		add_child(wrist)
 		pieces["hand"]=wrist
@@ -100,7 +94,8 @@ func apply_pose(kind:String,phase:String,progress:float,station:Dictionary,feet:
 	_space.gather(get_world_3d(),feet,freedom)
 	_stage_weights(kind,phase,progress)
 	_posture()
-	portrait.follow(_collar,eye_position,angles,elapsed,elapsed-_previous_time)
+	var recline := _at_bed*Poses.span(2.4,3.8,bed_motion.clock)
+	portrait.follow(_collar,(_collar-_waist).normalized(),angles,elapsed,elapsed-_previous_time,recline,atan2(-_side.z,_side.x))
 	for i in 2:
 		var sign_side := 1. if i==1 else -1.
 		_leg(_sides[i],sign_side)
@@ -188,7 +183,7 @@ func _posture() -> void:
 		_collar = _collar.lerp(bed_motion.collar,_at_bed)
 		_side = _side.lerp(bed_motion.side,_at_bed).normalized()
 		_forward = _forward.lerp(bed_motion.forward,_at_bed).normalized()
-		_collar += Vector3.UP*breathing*.38*Poses.span(3.64,3.91,bed_motion.clock)
+		_collar += Vector3.UP*breathing*.84*Poses.span(3.64,3.91,bed_motion.clock)
 	if reach_action:
 		_collar = reach_action.collar(_collar)
 		_side = reach_action.side(_side)
@@ -198,7 +193,7 @@ func _posture() -> void:
 		_waist = _space.fit(_waist,.180,_feet.y+.35,_feet.y+1.29,_side,.126)
 		_collar = _space.fit(_collar,.211,_feet.y+.87,_feet.y+1.53,_side,.118)
 	_shoulder = _collar.lerp(_waist,.064)
-	Cloth.attach(_torso,_waist,_collar,_side)
+	_cloth.fit(0,_waist,_collar,_side)
 
 func _leg(pieces:Dictionary,n:float) -> void:
 	var hip := _waist+(_hip_side if _at_bed==0. and not reach_action else _side)*(.086*n)
@@ -250,17 +245,15 @@ func _leg(pieces:Dictionary,n:float) -> void:
 		toe += shift
 		ankle += shift
 		knee = _space.fit(knee+shift*.41,.095,_feet.y+.075,_feet.y+.92)
-	Cloth.attach(pieces.thigh,knee,hip,_side)
-	Cloth.attach(pieces.calf,ankle,knee,_side)
-	Cloth.attach(pieces.sock,heel,toe,sole_side)
+	pieces.contact = heel.lerp(toe,.31)
+	_cloth.legs(n,hip,knee,ankle,heel,toe,_side,sole_side)
 
 func _arm(pieces:Dictionary,n:float) -> void:
 	var hand:Hand = pieces.hand
-	var above:MeshInstance3D = pieces.arm
 	# During a fridge action, the kitchen owns the animated hand pair, not us.
 	if _using_fridge:
 		hand.hide()
-		above.hide()
+		_cloth.stow(n,_shoulder+_side*(.14*n))
 		return
 	hand.show()
 	var shoulder := _shoulder+_side*(.194*n)
@@ -344,7 +337,7 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		finger_curl = lerpf(finger_curl,points[3],_at_bed)
 		plant = points[4]
 		if n<0.:
-			wrist.y += .0013*sin(_elapsed*1.52)*Poses.span(3.39,3.87,bed_motion.clock)
+			wrist.y += .0021*sin(_elapsed*1.52)*Poses.span(3.39,3.87,bed_motion.clock)
 	if _space.active():
 		# Brush past a cabinet with the elbow tucked and the hand raised
 		# a little in front of the hip, never shrinking the mesh itself.
@@ -413,7 +406,7 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		var distance := wrist.distance_to(rest)
 		cuff_on_desk = Poses.span(.78,.975,_hand_desk)*(1.-smoothstep(.013,.072,distance))
 	hand.set_elbow(elbow,cuff_on_desk)
-	Cloth.attach(above,elbow,shoulder,_side)
+	_cloth.arms(n,shoulder,elbow,wrist,_side)
 
 # Correct only excess wrist bend, preserving the roll of the palm.
 static func align_wrist(frame:Basis,arm:Vector3,support:float) -> Basis:
@@ -428,5 +421,4 @@ static func align_wrist(frame:Basis,arm:Vector3,support:float) -> Basis:
 
 ## Actual heel strike after the elbows and socks have cleared the doorway.
 func contact_foot(n:float) -> Vector3:
-	var sock:MeshInstance3D = _sides[1 if n>0. else 0].sock
-	return sock.to_global(Vector3(0.,0.,.31))
+	return _sides[1 if n>0. else 0].get("contact",_feet)

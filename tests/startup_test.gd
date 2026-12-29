@@ -89,6 +89,7 @@ func _run() -> void:
 			break
 	assert(current_scene != menu, "Existing save did not enter the career scene.")
 	assert(bool(current_scene.get("startup_complete")), "Career startup did not finish.")
+	await preload("res://tests/career_computer.gd").enter(self)
 	assert(current_scene.visible)
 	assert(current_scene.get("career")["player_name"] == "StartupProbe")
 	assert(int(current_scene.get("career")["elo"]) == 1777)

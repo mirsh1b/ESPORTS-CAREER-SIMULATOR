@@ -172,7 +172,7 @@ static func command(path: String,log_path: String,standalone: bool,headless: boo
 	elif compatibility: args+=" --rendering-method gl_compatibility --rendering-driver opengl3"
 	return {"exe":path.replace("/","\\"),"pack":pack,"log":native_log,"arguments":args,
 		"headless":headless,"practice":practice_pid==OS.get_process_id() and not headless,
-		"session":session,"apartments":OS.get_environment("ECS_APARTMENTS")=="1"}
+		"session":session,"apartments":true}
 
 static func _check(process: Dictionary, request: Dictionary) -> String:
 	var pipe: FileAccess=process.get("stdio")

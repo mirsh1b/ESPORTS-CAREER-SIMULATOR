@@ -87,7 +87,6 @@ func refresh() -> void:
 	scene.launcher_home.refs.VersionLabel1.tooltip_text = scene.available_label.tooltip_text
 	refresh_hero_state(installed_ok,remote_ok,same_build)
 	var locked: bool = scene.busy or scene._game_running()
-	scene.apartment_button.disabled=scene._game_running()
 	if is_instance_valid(scene.switch_button): scene.switch_button.disabled=locked or scene.manual_self_pending or scene.patch_self_probe_running
 	scene.self_button.disabled = (locked and not scene.patch_active) or scene.patch_pause_requested or scene.manual_self_pending or not scene._self_supported()
 	var target_version := State.SelfUpdate.product_label(scene.self_remote)

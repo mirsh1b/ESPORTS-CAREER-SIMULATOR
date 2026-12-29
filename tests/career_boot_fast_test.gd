@@ -41,6 +41,7 @@ func _run() -> void:
 	assert(current_scene!=menu and current_scene!=null)
 	var game := current_scene
 	assert(game.get("startup_complete") == true)
+	await preload("res://tests/career_computer.gd").enter(self)
 	assert(game.can_process() and game.is_visible_in_tree())
 	assert(game.find_child("StartSite_pc-store",true,false)!=null)
 	assert(int(game.get("career")["elo"])==1550)

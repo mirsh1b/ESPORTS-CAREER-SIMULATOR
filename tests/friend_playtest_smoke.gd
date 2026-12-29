@@ -34,15 +34,27 @@ func _run() -> void:
 	if current_scene==menu or current_scene==null: fail("career transition"); return
 	var game:=current_scene
 	if not bool(game.get("startup_complete")): fail("career boot"); return
+	await preload("res://tests/career_computer.gd").enter(self)
 	game.set("clock_running",false)
 	var c: Dictionary=game.get("career")
 	if int(c.get("elo",-1))!=1550: fail("save Elo changed"); return
 	print("PASS: existing career loaded, Elo retained, NPCs=",c.get("faceit_players",[]).size())
 	var body:=game.get("page_container") as Control
+	var apartment_sites:={"HOUSING":"HousingPage","PC_STORE":"PCStorePage"}
+	for site in apartment_sites:
+		game.call("_open_career_page",site)
+		await process_frame
+		await process_frame
+		if game.get("active_page")!=site or body.find_child(apartment_sites[site],true,false)==null:
+			fail("missing apartment site "+site); return
+	print("PASS: housing and PC store after waking up")
 	var visited := 0
 	# Use the actual career navigation, then sign into FACEIT through its
 	# visible account action. A login chooser is not a successful queue test.
-	for tab in ["OVERVIEW","TRAINING","CAREER","SOCIAL","INBOX","NEWS","CS_UPDATES","PRO_STATS","CALENDAR","TOURNAMENTS","CLUBS","MARKET","SCENE","AWARDS","ROSTER","MENU","AIM","CYBERSHOKE","DARKNET","SKIN_MARKET","FACEIT"]:
+	for tab in ["OVERVIEW","TRAINING","CAREER","SOCIAL","INBOX","NEWS","CS_UPDATES","PRO_STATS","CALENDAR","TOURNAMENTS","CLUBS","MARKET","SCENE","AWARDS","ACHIEVEMENTS","ROSTER","MENU","AIM","CYBERSHOKE","DARKNET","SKIN_MARKET","FACEIT"]:
+		# The old Teams link redirects to CLUBS. Use the live news section
+		# to exercise SCENE as a distinct workspace.
+		if tab=="SCENE":game.get("section_preferences")["PRO_SCENE"]="NEWS"
 		game.call("_open_career_page",tab)
 		await process_frame
 		await process_frame
@@ -63,8 +75,8 @@ func _run() -> void:
 		if game.get("active_page")!=tab or not is_instance_valid(body) or body.get_child_count()==0: fail("empty FACEIT page "+tab); return
 		visited+=1
 		print("PASS: page ",tab)
-	if visited!=26: fail("incomplete workspace audit"); return
-	print("PASS: all 26 release workspaces")
+	if visited!=27: fail("incomplete workspace audit"); return
+	print("PASS: all 27 release workspaces")
 	game.call("_show_page","FACEIT")
 	await process_frame
 	await process_frame

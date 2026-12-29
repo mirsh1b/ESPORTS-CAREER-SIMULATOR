@@ -106,7 +106,7 @@ func _refresh(message:="") -> void:
 		child.queue_free()
 	for id:String in Housing.HOMES:
 		_listing(id,home,due)
-	var tip:="Нажми F6, чтобы вернуться в квартиру." if game.has_node("ApartmentLayer") else "Для прогулки по квартире включи в лаунчере режим «С квартирами»."
+	var tip:="Нажми F6, чтобы вернуться в квартиру."
 	notice.text=(message+"  " if not message.is_empty() else "")+tip
 
 func _listing(id:String,home:String,due:int) -> void:

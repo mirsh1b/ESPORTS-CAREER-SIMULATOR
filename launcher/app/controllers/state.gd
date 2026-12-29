@@ -130,8 +130,6 @@ var self_retry_at_ms := 0
 var range_jobs: Array[Dictionary] = []
 var range_successes := 0
 var settings: Dictionary = {}
-var apartment_button: Button
-var apartment_menu: PopupMenu
 var pinned_commit := ""
 var selected_tab := 0
 var check_button: Button

@@ -64,6 +64,8 @@ func _restore_home(boot: Boot, expected: String) -> String:
 
 func _ready() -> void:
 	OS.set_environment("NR_CUDA_MODE", "off")
+	# Older installed builds still read this flag when launched directly.
+	OS.set_environment("ECS_APARTMENTS", "1")
 	var args := OS.get_cmdline_user_args()
 	var helper_index := args.find("--apply-launcher-update")
 	if helper_index>=0:
@@ -179,13 +181,14 @@ func _ready() -> void:
 	pending_patch=data.pending
 	settings=data.settings
 	var legacy_mode := settings.erase("compute_mode")
+	var legacy_apartments := settings.erase("apartments")
 	auto_update = account in U.STABLE_ACCOUNTS or bool(settings.get("auto_check",true))
 	auto_self = true # Launcher security/compatibility updates are mandatory.
 	pinned_commit = str(settings.get("pinned_commit",""))
 	# Ignore old local pins without touching another account’s settings.
 	if U.active_account in ["artem666","soul"]: pinned_commit=""
 	build()
-	if legacy_mode: _save_settings()
+	if legacy_mode or legacy_apartments: _save_settings()
 	refresh()
 	if is_instance_valid(login_screen):
 		launcher_home.show()
@@ -297,27 +300,6 @@ func _read_native_start() -> void:
 
 func _game_running() -> bool:
 	return launching or direct_game_open or game_pid>0
-
-func _sync_apartments() -> void:
-	var enabled:bool = settings.get("apartments",false)==true
-	apartment_button.text="С квартирами · Эксп.  ▾" if enabled else "Без квартир  ▾"
-	apartment_button.tooltip_text="Экспериментальный режим · компьютер и сон в квартире" if enabled else "Режим игры · выбрать с квартирами или без"
-	apartment_menu.set_item_checked(0,not enabled)
-	apartment_menu.set_item_checked(1,enabled)
-	launcher_home._align_button(apartment_button)
-
-func _open_apartment_menu() -> void:
-	var origin := apartment_button.get_screen_position()
-	apartment_menu.reset_size()
-	apartment_menu.position=Vector2i(origin+Vector2(0,apartment_button.size.y*apartment_button.get_screen_transform().get_scale().y+5))
-	apartment_menu.popup()
-
-func _choose_apartments(id:int) -> void:
-	if _game_running() or id not in [0,1]:return
-	var old:bool=settings.get("apartments",false)==true
-	settings["apartments"]=id==1
-	if not _save_settings():settings["apartments"]=old
-	_sync_apartments()
 
 func _use_opengl() -> bool:
 	return settings.get("game_renderer")=="gl_compatibility"

@@ -53,6 +53,7 @@ func _run() -> void:
 	assert(current_scene!=menu and current_scene!=null)
 	game=current_scene as Control
 	assert(bool(game.get("startup_complete")))
+	await preload("res://tests/career_computer.gd").enter(self)
 	game.set("clock_running",false)
 	var c: Dictionary=game.get("career")
 	var lobby := World.make_lobby(c,[],"MIRAGE",731,-1)

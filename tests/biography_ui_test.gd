@@ -75,6 +75,7 @@ func _run() -> void:
 	assert(current_scene!=menu and current_scene!=null)
 	game=current_scene as Control
 	assert(bool(game.get("startup_complete")))
+	await preload("res://tests/career_computer.gd").enter(self)
 	game.set("clock_running",false)
 	game.call("_set_ui_preferences","ru",1.0,false,false)
 	root.mode=Window.MODE_WINDOWED

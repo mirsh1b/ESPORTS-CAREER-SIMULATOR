@@ -3,6 +3,11 @@
 ## machine, interaction tracks, sound cues and prop animations.
 extends "res://apartment_preview/player/movement.gd"
 
+signal career_requested
+
+var rise_on_start:=false
+var furniture_speed:=1.0
+
 ## Called by the isolated tier host before this viewport's player is added.
 ## F5 in the Starter still respects stand_by_desk_on_start.
 func set_tier_spawn(feet:Vector3,focus:Vector3)->void:
@@ -58,7 +63,19 @@ func _ready() -> void:
 	_station = station("desk")
 	if not _station.is_empty():
 		_monitor.bind(_station._owner)
-	if _spawn_entrance!=Vector3.INF:
+	if rise_on_start and _stations.has("bed"):
+		# The body stays on the walkable side of this apartment's bed.
+		# The regular rising track places the camera and limbs on the pillow.
+		_station=station("bed")
+		global_position=_station.approach
+		_eye=_station.eye
+		_angles=Poses.seated_view(_station)
+		_fov=Poses.BED_FOV
+		_chair(0.)
+		_set_mode("bed")
+		perform("stand")
+		_animate(0.)
+	elif _spawn_entrance!=Vector3.INF:
 		global_position=_spawn_entrance
 		_eye=global_position+Vector3.UP*Poses.STANDING_EYE
 		_angles=Poses.direction(_eye,_spawn_focus)
@@ -320,6 +337,21 @@ func _unhandled_input(event:InputEvent) -> void:
 		elif cap not in _next_keys:
 			_next_keys.append(cap)
 
+## The walk to the chair ended at the clear approach point. Return control
+## there while the career hides the room, without a second camera sequence.
+func leave_career_desk() -> void:
+	if mode!="desk":return
+	_release_devices()
+	_reset_motion()
+	_chair(0.)
+	_eye=global_position+Vector3.UP*Poses.STANDING_EYE
+	_angles=Poses.direction(_eye,_station.target)
+	_fov=Poses.STANDING_FOV
+	_finish_walk()
+	_update_view()
+	_draw_player()
+	_show_controls()
+
 ## Input-independent action entry, also used to record the native tour.
 func perform(action:String) -> bool:
 	if _overlay_active:
@@ -365,6 +397,9 @@ func perform(action:String) -> bool:
 		if not working and pc_state()!="on":
 			notice("Компьютер запускается…" if pc_state()=="boot" else "Сначала включи компьютер  ·  P")
 			return false
+		if career_requested.has_connections():
+			career_requested.emit()
+			return true
 		_release_devices()
 		_set_working(not working)
 		_look_target = Vector3.INF
@@ -586,6 +621,9 @@ func _animate(delta:float) -> void:
 	# Let the last footfall settle while turning toward the chair or bed.
 	if not _carry_active:
 		_speed_weight *= exp(-delta*11.)
+	# Pose, camera and foley all sample the same authored timeline.
+	if phase in ["lie","sit","stand"]:
+		delta*=furniture_speed
 	if _align_elapsed < _align_duration:
 		_align_elapsed = minf(_align_elapsed+delta,_align_duration)
 		var aim := Poses.calm(_align_elapsed/_align_duration)

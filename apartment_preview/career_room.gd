@@ -3,7 +3,7 @@ const ApartmentAssembly := preload("res://apartment_preview/tiers/common/apartme
 const ApartmentSpec := preload("res://apartment_preview/tiers/spec.gd")
 const TierSheet := preload("res://apartment_preview/tiers/common/tier_sheet.gd")
 const Housing = preload("res://scripts/housing.gd")
-const Honors=preload("res://apartment_preview/room/volt_honors.gd")
+var _honors:Script
 const Store=preload("res://scripts/pc_store.gd")
 var installed:Dictionary={}
 var browser_frame:ImageTexture
@@ -15,6 +15,7 @@ var render_budget:RenderBudget
 var apartment:Node3D
 var actor:CharacterBody3D
 var state:="boot"
+var resuming_slot:=false
 var _actor_unhandled:=false
 var _actor_input:=false
 var current_tier:=ApartmentSpec.STARTER
@@ -34,8 +35,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	prior_mode=game.process_mode
-	_room_setup()
-	_tier_controls()
+	set_process(false)
 	clock=Label.new()
 	clock.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	clock.add_theme_font_size_override("font_size",19)
@@ -49,48 +49,50 @@ func _ready() -> void:
 	bg.content_margin_bottom=9
 	clock.add_theme_stylebox_override("normal",bg)
 	clock.position=Vector2(22,20)
+	clock.hide()
 	add_child(clock)
 	back=Button.new()
 	back.text="  F6   ·   В квартиру  "
 	back.add_theme_font_size_override("font_size",17)
-	back.tooltip_text="Встать из кресла и вернуться в квартиру"
+	back.tooltip_text="Выйти в квартиру. Нажми F6 ещё раз, чтобы вернуться за компьютер."
 	back.pressed.connect(_return_to_room)
-	back.hide()
 	add_child(back)
 	back.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	back.position.y-=12
-	# Take a single frame of the real career browser once the loading screen
-	# has retired. Never sample the viewport while it contains the LCD.
-	room_panel.hide()
-	game._pause_clock(false)
-	game.process_mode=Node.PROCESS_MODE_DISABLED
-	await _capture_browser()
-	if is_inside_tree(): _take_room()
+	if resuming_slot:
+		# Loading a save is a visual wake-up only. Never run calendar sleep.
+		game._pause_clock(false)
+		game.process_mode=Node.PROCESS_MODE_DISABLED
+		back.hide()
+		_room_setup()
+		_tier_controls()
+		_take_room()
+	else:
+		state="computer"
 
 func _desktop() -> Node:
 	return actor.call("station","desk").get("_owner")
 
+func _refresh_honors() -> void:
+	if installed.get("desk")!=4:return
+	if not _honors:_honors=load("res://apartment_preview/room/volt_honors.gd")
+	_honors.refresh(apartment,game.career)
+
 func _capture_browser() -> void:
 	if DisplayServer.get_name()=="headless": return
-	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	if not is_inside_tree(): return
 	var image:=get_viewport().get_texture().get_image()
 	if image==null or image.is_empty(): return
 	if image.get_width()>1600:
-		image.resize(1600,roundi(1600.0*image.get_height()/image.get_width()),Image.INTERPOLATE_LANCZOS)
+		image.resize(1600,roundi(1600.0*image.get_height()/image.get_width()),Image.INTERPOLATE_BILINEAR)
 	image.generate_mipmaps()
 	browser_frame=ImageTexture.create_from_image(image)
-	_desktop().call("set_browser_texture",browser_frame)
-	work.desktop.set_browser_frame(browser_frame)
 
 func _mark(value:String) -> void:
 	state=value
 
 func _take_room() -> void:
-	game._pause_clock(false)
-	game.process_mode=Node.PROCESS_MODE_DISABLED
-	back.hide()
 	room_panel.show()
 	room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	_actor_input_owned(true)
@@ -101,7 +103,7 @@ func _take_room() -> void:
 func _sync_time() -> void:
 	var stamp:int=game._live_page_stamp()
 	var minute:=posmod(stamp,1440)
-	clock.text="День %d   ·   %02d:%02d     |     E  Действие     ·     WASD / стрелки  ·  Идти" % [stamp/1440+1,minute/60,minute%60]
+	clock.text="День %d   ·   %02d:%02d     |     F6  За компьютер     ·     E  Действие     ·     WASD / стрелки  ·  Идти" % [stamp/1440+1,minute/60,minute%60]
 	if installed.has("secondary"):
 		var side_clock:=apartment.find_child("SideClock",true,false) as Label3D
 		if side_clock:side_clock.text="%02d:%02d"%[minute/60,minute%60]
@@ -109,34 +111,51 @@ func _sync_time() -> void:
 	var street:=apartment.get_node_or_null("Lighting/Street")
 	if street:street.call("set_clock_minute",minute)
 
+func _open_computer() -> void:
+	if state!="room" or actor.get("mode")=="busy":return
+	var power:String=actor.call("pc_state")
+	if power!="on":
+		actor.call("notice","Компьютер запускается…" if power=="boot" else "Сначала включи компьютер за столом  ·  P")
+		return
+	_show_career()
+
 func _show_career() -> void:
+	state="computer"
 	_actor_input_owned(false)
 	clock.hide()
 	room_panel.hide()
 	room_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	actor.call("leave_career_desk")
+	work.call("suspend_for_career")
 	game.process_mode=prior_mode
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	back.show()
 
-func _open_genuine() -> void:
-	state="computer"
-	_show_career()
-
 func _return_to_room() -> void:
-	if state not in ["computer","awake"]:return
+	if state!="computer":return
 	if not game._can_start_rest() or game.clock_step_active:
 		back.text="  Сначала выбери роль  " if Role.needs_choice(game.career) else "  Заверши текущее действие  "
 		await get_tree().create_timer(1.6).timeout
 		if is_instance_valid(back):back.text="  F6   ·   В квартиру  "
 		return
-	var waking:=state=="awake"
 	state="return_wait"
 	game._pause_clock(false)
 	game.process_mode=Node.PROCESS_MODE_DISABLED
 	back.hide()
-	if not waking:
-		await _capture_browser()
-		if not is_inside_tree(): return
+	back.text="  F6   ·   В квартиру  "
+	# Only read the browser while the apartment and the F6 button are hidden.
+	await _capture_browser()
+	if not is_inside_tree():return
+	if not room_panel:
+		clock.text="Загружаем квартиру…"
+		clock.show()
+		if DisplayServer.get_name()!="headless":await RenderingServer.frame_post_draw
+		if not is_inside_tree():return
+		_room_setup()
+		_tier_controls()
+		_take_room()
+		return
+	work.call("resume_from_career")
 	var destination:=StringName(Housing.current(game.career))
 	if destination!=current_tier or installed!=Store.installed(game.career):
 		var next_room:=ApartmentAssembly.create(destination)
@@ -145,43 +164,28 @@ func _return_to_room() -> void:
 			_swap_room(next_room,destination)
 			return
 		actor.call("notice","Не удалось загрузить квартиру. Повтори вход в карьеру.")
-	if installed.get("desk")==4:Honors.refresh(apartment,game.career)
-	if waking:
-		apartment.process_mode=Node.PROCESS_MODE_INHERIT
-		_take_room()
-	elif actor.call("perform","stand"):
-		room_panel.show()
-		room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
-	else:
-		_open_genuine()
-
-func _show_warm_room() -> void:
-	_actor_input_owned(true)
-
-func _complete_return() -> void:
+	if browser_frame:_desktop().call("set_browser_texture",browser_frame)
+	_refresh_honors()
 	_take_room()
 
 func _sleep() -> void:
 	if not game._can_start_rest():
 		actor.call("notice","Сначала выбери роль за компьютером" if Role.needs_choice(game.career) else "Сначала заверши дела за компьютером")
 		return
-	state="sleep"
-	apartment.process_mode=Node.PROCESS_MODE_DISABLED
 	_show_career()
+	state="sleep"
 	back.hide()
-	var before:int=game._live_page_stamp()
 	await game._calendar_sleep()
 	if not is_inside_tree():return
-	state="awake"
+	state="computer"
 	back.show()
-	if game._live_page_stamp()!=before and game._can_start_rest() and not game.clock_step_active:
-		_return_to_room()
 
 func _input(event:InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:return
-	if event.keycode==KEY_F6 and state in ["computer","awake"]:
+	if event.keycode==KEY_F6 or event.physical_keycode==KEY_F6:
 		get_viewport().set_input_as_handled()
-		_return_to_room()
+		if state=="computer":_return_to_room()
+		elif state=="room":_open_computer()
 	elif state=="room" and actor.get("mode")=="bed" and (event.physical_keycode==KEY_F or event.keycode==KEY_F):
 		get_viewport().set_input_as_handled()
 		_sleep()
@@ -195,6 +199,7 @@ func _room_setup() -> void:
 	room_panel.stretch=true
 	room_panel.focus_mode=Control.FOCUS_ALL
 	add_child(room_panel)
+	move_child(room_panel,0)
 	room_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	room_view=SubViewport.new()
 	room_view.name="ApartmentWorld"
@@ -214,8 +219,7 @@ func _room_setup() -> void:
 		render_budget=RenderBudget.new()
 		RenderingServer.viewport_set_measure_render_time(room_view.get_viewport_rid(),true)
 		room_view.size_changed.connect(render_budget.apply.bind(room_view))
-	else:
-		set_process(false)
+		set_process(true)
 	resized.connect(_fit_room_pixels)
 	get_viewport().size_changed.connect(_fit_room_pixels)
 	_fit_room_pixels()
@@ -225,22 +229,21 @@ func _room_setup() -> void:
 		current_tier=ApartmentSpec.STARTER
 		initial=ApartmentAssembly.create(current_tier)
 	assert(is_instance_valid(initial),"The original first apartment is required")
-	_attach_apartment(initial,current_tier,false)
-	room_panel.grab_focus.call_deferred()
+	_attach_apartment(initial,current_tier,false,resuming_slot)
 
-func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> void:
+func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool,rise_from_bed:=false) -> void:
 	apartment=next_room
 	installed=Store.installed(game.career)
 	apartment.set_meta("pc_setup",installed)
 	work=apartment.get_node("Work")
 	work.set("hosted_mode",true)
-	work.connect("hosted_world_suspended",_open_genuine)
-	work.connect("hosted_room_frame_ready",_show_warm_room)
-	work.connect("hosted_room_revealed",_complete_return)
 	apartment.get_node("TierDoor").connect("choose_from_door",_tier_selector_requested)
 	var spawn:=apartment.get_node("Player")
 	spawn.set("stand_by_desk_on_start",true)
-	if id==ApartmentSpec.HIGH and not arrive_at_door:
+	spawn.set("furniture_speed",1.3)
+	if rise_from_bed:
+		spawn.set("rise_on_start",true)
+	elif id==ApartmentSpec.HIGH and not arrive_at_door:
 		# From the desk aisle, open on the view while leaving the player free to walk.
 		spawn.call("set_tier_spawn",Vector3(1.75,0.,3.46) if installed.get("chair")==4 else Vector3(1.38,0.,3.825),Vector3(1.712,1.19,.25))
 	elif arrive_at_door and spawn.has_method("set_tier_spawn"):
@@ -249,15 +252,15 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> vo
 		spawn.call("set_tier_spawn",feet,feet+Vector3(0.,1.40,-1.30))
 	room_view.add_child(apartment)
 	if render_budget: render_budget.apply(room_view)
-	if installed.get("desk")==4:Honors.refresh(apartment,game.career)
+	_refresh_honors()
 	actor=apartment.get_node("Player")
+	actor.connect("career_requested",_open_computer,CONNECT_DEFERRED)
 	# Group order is not the authoring order of a packed scene. Register
 	# every live fitting once after the complete room has entered the tree.
 	actor.call("_collect_stations")
 	var desktop:=_desktop()
 	if browser_frame:
 		desktop.call("set_browser_texture",browser_frame)
-		work.desktop.set_browser_frame(browser_frame)
 	desktop.call("set_pc_power",true)
 	desktop.call("advance_pc",3.)
 	var camera:=actor.get("camera") as Camera3D

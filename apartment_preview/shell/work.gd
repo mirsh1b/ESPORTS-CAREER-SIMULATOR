@@ -1,7 +1,4 @@
 extends CanvasLayer
-signal hosted_world_suspended
-signal hosted_room_frame_ready
-signal hosted_room_revealed
 var hosted_mode := false
 ## Hand-off between the seat and the standalone 2D desktop. The apartment
 ## is retained, not destructively freed/reloaded. Only this dedicated view
@@ -61,9 +58,12 @@ func _collect() -> void:
 	_mirrors.clear()
 	for label in ["Shell","Room","Kitchen","Lighting"]:
 		_branches.append(_apartment.get_node(label))
-	for child:Node in _player.get_children():
-		if child.name in ["Body","Sound"]:
-			_branches.append(child)
+	if hosted_mode:
+		_branches.append(_player)
+	else:
+		for child:Node in _player.get_children():
+			if child.name in ["Body","Sound"]:
+				_branches.append(child)
 	for n:Node in _apartment.find_children("*","CollisionObject3D",true,false):
 		_bodies.append(n)
 	for type in ["AudioStreamPlayer3D","AudioStreamPlayer2D","AudioStreamPlayer"]:
@@ -90,6 +90,18 @@ func _indicator(active:bool) -> void:
 	var source:=desk.get("_owner",_room) as Node
 	if is_instance_valid(source) and source.has_method("set_monitor_overlay"):
 		source.call("set_monitor_overlay",active)
+
+# The career has its own full-screen UI. Reuse the world suspension without
+# the standalone desktop's camera move, cover tween or warm-up frames.
+func suspend_for_career() -> void:
+	if not hosted_mode or phase!="room":return
+	phase="covering"
+	_suspend()
+
+func resume_from_career() -> void:
+	if not hosted_mode or phase!="asleep":return
+	_resume()
+	phase="room"
 
 func enter_work() -> bool:
 	if phase!="room" or not is_instance_valid(_player): return false
@@ -160,7 +172,6 @@ func _suspend() -> void:
 		_stash(branch,&"process_mode",Node.PROCESS_MODE_DISABLED)
 	phase="asleep"
 	_mark("world_suspended")
-	if hosted_mode:hosted_world_suspended.emit()
 
 func leave_work() -> bool:
 	if phase!="asleep" and phase!="covering": return false
@@ -205,7 +216,6 @@ func _wake() -> void:
 			await RenderingServer.frame_post_draw
 		if not is_inside_tree() or phase!="waking": return
 	_mark("world_frame_ready")
-	if hosted_mode:hosted_room_frame_ready.emit()
 	phase="uncovering"
 	if is_instance_valid(_player): _player.call("exit_work")
 	_fade=create_tween()
@@ -218,7 +228,6 @@ func _finish() -> void:
 	_indicator(false)
 	phase="room"
 	_mark("overlay_revealed")
-	if hosted_mode:hosted_room_revealed.emit()
 
 func _exit_tree() -> void:
 	if _fade and _fade.is_valid(): _fade.kill()

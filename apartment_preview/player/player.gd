@@ -3,6 +3,8 @@
 ## machine, interaction tracks, sound cues and prop animations.
 extends "res://apartment_preview/player/movement.gd"
 
+signal career_requested
+
 ## Called by the isolated tier host before this viewport's player is added.
 ## F5 in the Starter still respects stand_by_desk_on_start.
 func set_tier_spawn(feet:Vector3,focus:Vector3)->void:
@@ -320,6 +322,21 @@ func _unhandled_input(event:InputEvent) -> void:
 		elif cap not in _next_keys:
 			_next_keys.append(cap)
 
+## The walk to the chair ended at the clear approach point. Return control
+## there while the career hides the room, without a second camera sequence.
+func leave_career_desk() -> void:
+	if mode!="desk":return
+	_release_devices()
+	_reset_motion()
+	_chair(0.)
+	_eye=global_position+Vector3.UP*Poses.STANDING_EYE
+	_angles=Poses.direction(_eye,_station.target)
+	_fov=Poses.STANDING_FOV
+	_finish_walk()
+	_update_view()
+	_draw_player()
+	_show_controls()
+
 ## Input-independent action entry, also used to record the native tour.
 func perform(action:String) -> bool:
 	if _overlay_active:
@@ -365,6 +382,9 @@ func perform(action:String) -> bool:
 		if not working and pc_state()!="on":
 			notice("Компьютер запускается…" if pc_state()=="boot" else "Сначала включи компьютер  ·  P")
 			return false
+		if career_requested.has_connections():
+			career_requested.emit()
+			return true
 		_release_devices()
 		_set_working(not working)
 		_look_target = Vector3.INF

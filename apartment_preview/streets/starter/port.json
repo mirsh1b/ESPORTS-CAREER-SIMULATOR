@@ -33,10 +33,12 @@
   "rendered_images_of_street": false,
   "port": "core glTF, standard PBR, regenerated local procedural maps, no scene photograph, lights, cameras or scripts",
   "elapsed_s": 3.525,
-  "runtime_sha256": "fcdf8bd631a23a67b876c7e03c09dcebcb961e353e0137e17cc2f9624c8f3385",
-  "runtime_bytes": 2903505,
+  "runtime_sha256": "2e2cfedc0792205906547f781735d5f11e8b489f924326a2c2b7961da93e1d45",
+  "runtime_bytes": 2840796,
   "runtime_relative_path": "street.scn",
   "runtime_external_dependencies": 0,
   "native_material_texture_resources": 26,
-  "packing_method": "direct Godot GLTFDocument generate_scene, uncompressed embedded textures, native PackedScene compression, Cold CACHE_MODE_IGNORE readback"
+  "packing_method": "Native PackedScene with the old kerbside vehicle geometry removed. Original authoring counts above.",
+  "runtime_triangles": 148559,
+  "runtime_surfaces": 97
 }

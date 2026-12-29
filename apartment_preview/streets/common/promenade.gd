@@ -9,7 +9,7 @@ var _craft := Craft.new()
 var _light: Node3D
 var _ground: float
 var _sites: Array[Vector3] = []
-var _pedestrian := StandardMaterial3D.new()
+const Pedestrian := preload("res://apartment_preview/streets/common/pedestrian.gd")
 
 func build(id: StringName, road_y: float) -> void:
 	_ground = road_y
@@ -51,7 +51,6 @@ func build(id: StringName, road_y: float) -> void:
 func set_evening(evening: bool) -> void:
 	_light.visible = evening
 	_craft.materials.opal.emission_enabled = evening
-	_pedestrian.albedo_color = Color("c6a9a0" if evening else "ffffff")
 
 func _forest_floor(id: StringName) -> void:
 	var shadow := GradientTexture2D.new()
@@ -108,14 +107,7 @@ func _courtyard() -> void:
 		Vector3(13.4,6.5,-21.6),Vector3(17.,8.5,-22.5),Vector3(-18.,13.,-23.)])
 	# Reuse the apartment's original walk cycle on the pavement between
 	# the parked cars and the lamp columns, outside the player's physics.
-	var path := _craft.part(self,"Pavement",Vector3(-3.7,_ground+6.14,1.58))
-	var walker := preload("res://apartment_preview/art/yard_walk.gd").new()
-	_pedestrian.vertex_color_use_as_albedo = true
-	_pedestrian.vertex_color_is_srgb = true
-	_pedestrian.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_pedestrian.cull_mode = BaseMaterial3D.CULL_DISABLED
-	walker.make(preload("res://apartment_preview/art/courtyard.gd").new(),_pedestrian)
-	path.add_child(walker)
+	_footpath(-18.03,.067,"bd6341")
 	var last := _lantern(-14.2,-18.96,4.37)
 	for x: float in [-7.85,-.03,8.95,17.4]:
 		var next := _lantern(x,-18.96,4.37)
@@ -130,7 +122,14 @@ func _courtyard() -> void:
 		_pool(Vector3(x,_ground+.16,-27.),Vector2(5.,6.))
 		_craft.card(_light,Vector3(x,-.29,-28.43),Vector2.ONE*2.1,"aureole")
 
+func _footpath(z: float, height: float, paint: String) -> void:
+	var path := _craft.part(self,"Pavement",Vector3(-3.7,_ground+6.011+height,z+19.58))
+	var walker := Pedestrian.create(paint,"612c2a",z> -20.)
+	path.add_child(walker)
+	walker.set_process(true)
+
 func _gardens() -> void:
+	_footpath(-25.78,.114,"256471")
 	# Three occupied balconies, distinct from the distant street lamps.
 	for at: Vector3 in [Vector3(-17.98,7.86,-43.27),Vector3(-10.6,2.,-43.27),Vector3(2.07,5.,-37.1)]:
 		var p := at
@@ -138,11 +137,11 @@ func _gardens() -> void:
 		_festoons(p,p+Vector3.RIGHT*2.65)
 	for side: int in [-1,1]:
 		for i in 5:
-			_sites.append(Vector3(side*(4.7+i*4.4),7.3+3.*sin(i*4.+side),-36.7-.85*(i%2)))
+			_sites.append(Vector3(side*(4.7+i*4.4) if side<0 else [4.8,7.6,13.7,16.3,20.][i],6.2+2.*sin(i*4.+side),-38.9 if side<0 else -35.95))
 		for i in 3:
 			_sites.append(Vector3(side*(9.6+i*5.4),12.+2.*sin(i),-23.))
 		for i in 4:
-			var x := side*(2.6+i*7.9)
+			var x: float = [-6.68,-12.1,-18.4,-26.3][i] if side<0 else [2.6,9.12,18.4,26.3][i]
 			_lantern(x,-35.13,4.2)
 			_pool(Vector3(x,_ground+.053,-32.),Vector2(11.,6.))
 			_craft.card(_light,Vector3(x,_ground+.071,-31.6),Vector2(2.3,6.),"glint",FLAT)
@@ -151,15 +150,17 @@ func _avenue() -> void:
 	_sites.assign([Vector3(1.7,12.,-88.),Vector3(5.,8.,-85.2),Vector3(-.6,6.8,-84.4)])
 	for side: int in [-1,1]:
 		for i in 6:
-			_sites.append(Vector3(side*(15.+i*8.6),7.+3.*sin(i*2.+side),-78.))
-			_sites.append(Vector3(side*(13.+i*10.),8.+2.*cos(i),-44.3))
+			var x := side*(21.+i*8.6)
+			if (side<0 and (x> -25. or x< -52.)) or (side>0 and (x<24. or x>64.)):
+				_sites.append(Vector3(x,7.+3.*sin(i*2.+side),-79.))
+			_sites.append(Vector3(side*(21.+i*10.),8.+2.*cos(i),-43.4))
 		for i in 8:
 			var z := -78.-i*12.+side*2.4
-			var x := -10.4+side*6.28
+			var x := -10.61+side*6.42
 			_lantern(x,z,6.2)
 			_pool(Vector3(x-side*3.,_ground+.065,z),Vector2(10.2,19.))
 			if i%2==0:
-				_sites.append(Vector3(x+side*2.,8.,z-5.))
+				_sites.append(Vector3(x+side*3.86,8.,z-5.))
 		for i in range(-4,5):
 			var x := i*18.+(2. if side<0 else 5.)
 			if i==-1: x=-19.5

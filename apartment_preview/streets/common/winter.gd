@@ -9,6 +9,7 @@ var _promenade := preload("res://apartment_preview/streets/common/promenade.gd")
 var _env: Environment
 var _lamps: Array[StandardMaterial3D] = []
 var _snow := StandardMaterial3D.new()
+var _background: ShaderMaterial
 var _pane := ShaderMaterial.new()
 var _id: StringName
 
@@ -34,6 +35,9 @@ func build(id: StringName, road_y: float, geometry: Node3D, world: WorldEnvironm
 	_promenade.name = "Promenade"
 	add_child(_promenade)
 	_promenade.build(id,road_y)
+	if id == &"high":
+		_background = _skyline._facade.duplicate() as ShaderMaterial
+		_background.set_shader_parameter("projected",true)
 	_prepare_lamps(geometry)
 	_snow.vertex_color_use_as_albedo = true
 	_snow.vertex_color_is_srgb = true
@@ -51,6 +55,9 @@ func _prepare_lamps(geometry: Node3D) -> void:
 	for item: MeshInstance3D in geometry.find_children("*","MeshInstance3D",true,false):
 		for i in item.mesh.get_surface_count():
 			var source := item.mesh.surface_get_material(i) as StandardMaterial3D
+			if source and _background and source.resource_name.begins_with("P2 lifted wall geometry"):
+				item.set_surface_override_material(i,_background)
+				continue
 			if not source or not source.emission_enabled:
 				continue
 			if _id == &"starter" and source.resource_name.ends_with("panes"):
@@ -74,6 +81,9 @@ func set_phase(mode: StringName, fade: float) -> void:
 		&"evening":"394773",&"night":"182951"}[mode]
 	_env.fog_light_color = Color(haze)
 	_snow.albedo_color = Color.WHITE.lerp(Color("9db5d4"),fade)
+	if _background:
+		_background.set_shader_parameter("night",fade)
+		_background.set_shader_parameter("late",mode==&"night")
 	if _pane.shader:
 		_pane.set_shader_parameter("night",fade)
 		_pane.set_shader_parameter("late",mode == &"night")

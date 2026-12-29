@@ -4,9 +4,9 @@ extends Node3D
 ## Resource has baked pigments/roughness/normals/emissive only; no scene light.
 const BANK_PATH := "res://apartment_preview/streets/common/kit.scn"
 const STARTER: Array = [
-	[&"bench_old", Vector3(6.70000002, -2.70700002, -18.42000003), 0.000000000],
-	[&"bin", Vector3(7.81000015, -2.73099995, -18.37000079), 0.000000000],
-	[&"pole", Vector3(11.80999967, -2.71000004, -18.65299983), 0.090999991],
+	[&"bench_old", Vector3(6.70000002, -2.70700002, -19.07), 0.000000000],
+	[&"bin", Vector3(7.81000015, -2.73099995, -19.06), 0.000000000],
+	[&"pole", Vector3(11.80999967, -2.71000004, -19.04), 0.090999991],
 ]
 const MIDDLE: Array = [
 	[&"shelter", Vector3(-4.93999981, -23.62999916, -27.14399924), 3.141592654],

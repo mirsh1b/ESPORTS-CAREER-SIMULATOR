@@ -1,8 +1,10 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform float night = 0.0;
+uniform bool projected = false;
 uniform bool late = false;
-uniform sampler2D concrete : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D concrete : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D brick : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
 float hash(vec2 p) {
 	vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -10,38 +12,41 @@ float hash(vec2 p) {
 	return fract((v.x+v.y)*v.z);
 }
 
+void vertex() {
+	if (projected) {
+		vec3 p = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
+		bool side = abs(NORMAL.x)>abs(NORMAL.z);
+		UV = vec2((side ? p.z : p.x)/2.64,(p.y+42.825)/2.85);
+		COLOR.rg = vec2(side ? .57 : .49,side ? .21 : .88);
+	}
+}
+
 void fragment() {
-	vec2 tile=floor(UV);
-	vec2 f=fract(UV);
-	// Quantize the interpolated ID before hashing to keep individual suites stable.
-	float block=round(COLOR.r*255.)/255.;
-	float face=COLOR.g;
-	float suite=hash(vec2(floor(tile.x*.5),tile.y)+block*337.);
-	float pane=hash(tile+block*132.);
-	vec3 plaster=mix(vec3(.24,.28,.35),vec3(.82,.64,.49),block);
-	plaster*=mix(.56,1.,face)*mix(1.,.084,night);
-	float endwall=step(.72,hash(vec2(tile.x,block)));
-	plaster*=1.-.49*endwall;
-	plaster*=.8+.2*smoothstep(.0,.06,min(f.x,1.-f.x));
-	plaster*=.8+.2*smoothstep(.0,.08,min(f.y,1.-f.y));
-	vec2 edge=abs(f-.5);
-	vec2 aa=clamp(fwidth(UV)*.55,vec2(.01),vec2(.23));
-	vec2 opening=1.-smoothstep(vec2(.29,.275)-aa,vec2(.29,.275)+aa,edge);
-	vec3 glass=mix(vec3(.069,.128,.187),vec3(.31,.41,.49),pane)*mix(1.,.076,night);
-	vec3 lamp=mix(vec3(1.5,.57,.16),vec3(.52,.81,1.1),smoothstep(.51,.91,suite));
-	float lit=step(late ? .82 : .61,suite)*step(.11,pane);
-	float curtain=smoothstep(.10,.19,edge.x+.09*(pane-.5));
-	float folds=.9+.1*sin(f.x*62.+suite*12.);
-	float blinds=smoothstep(.45,.48,abs(f.y-.18)+pane*.28);
-	glass+=lamp*lit*(.08+night)*(.18+.82*pane)*(.43+.61*f.y);
-	glass*=mix(1.,folds*.63,curtain)*(1.-blinds*.39);
-	glass*=1.-.5*smoothstep(.18,.28,f.y-.5);
-	float mullion=1.-smoothstep(.006,.026+aa.x,edge.x);
-	mullion=max(mullion,1.-smoothstep(.002,.016+aa.y,abs(f.y-.64)));
-	glass=mix(glass,plaster*.53,mullion*.64);
-	float sill=(1.-smoothstep(.01,.042+aa.y,abs(f.y-.208)))*opening.x;
-	vec3 ageing = texture(concrete,UV*vec2(.1,-.2)+vec2(floor(block*9.)*.1,0.)).rgb;
-	vec3 wall = plaster*(.49+1.07*ageing);
-	vec3 rooms = glass*mix(vec3(.57),vec3(1.37),smoothstep(.04,.48,ageing.r));
-	ALBEDO=mix(wall,rooms,opening.x*opening.y)+sill*plaster*.31;
+	vec2 cell = floor(UV);
+	vec2 local = fract(UV);
+	float block = round(COLOR.r*255.);
+	float room = hash(cell+block);
+	float suite = hash(vec2(floor(cell.x*.5),cell.y)+block);
+	bool masonry = mod(block,5.)<2.;
+	vec2 grid = vec2(masonry ? 7. : 10.,5.);
+	vec2 scale = vec2(1.,masonry ? .938 : 1.)/grid;
+	vec2 id = mod(vec2(cell.x+block,-cell.y+floor(block*.17)),grid);
+	if (masonry) id = floor(vec2(hash(cell+block+17.),room)*grid);
+	vec2 uv = (id+vec2(local.x,1.-local.y))*scale;
+	vec2 dx = dFdx(UV)*scale*vec2(1.,-1.);
+	vec2 dy = dFdy(UV)*scale*vec2(1.,-1.);
+	vec3 art;
+	if (masonry) art = textureGrad(brick,uv,dx,dy).rgb;
+	else art = textureGrad(concrete,uv,dx,dy).rgb;
+	vec3 tint = mix(vec3(.71,.81,1.),vec3(1.,.85,.68),hash(vec2(block,17.)));
+	vec3 sky = mix(vec3(.85,.94,1.),vec3(.073,.112,.213),night);
+	float bounce = mix(.55,1.14,COLOR.g)*mix(.6,1.,smoothstep(.0,3.,UV.y));
+	vec2 edge = abs(local-.5);
+	float frame = (1.-smoothstep(.27,.38,edge.x))*(1.-smoothstep(masonry ? .31 : .21,masonry ? .42 : .31,edge.y));
+	float warm = smoothstep(.015,.23,art.r-art.b);
+	float lit = max(step(late ? .85 : .62,suite)*step(.15,room),warm*(late ? .18 : .86));
+	vec3 lamp = mix(vec3(1.55,.72,.24),vec3(.57,.86,1.12),smoothstep(.75,.91,room));
+	float shade = .47+.53*smoothstep(.04,.31,local.y);
+	vec3 interior = lamp*lit*frame*shade*(.035+1.9*night)*(.04+art.g*1.6);
+	ALBEDO = art*tint*sky*bounce + interior;
 }

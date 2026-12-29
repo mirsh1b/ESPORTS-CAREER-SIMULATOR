@@ -7,7 +7,7 @@ const CAR_CLIP := preload("res://apartment_preview/streets/common/car_clip.gd")
 const HIGH_EXTRA_PATH := "res://apartment_preview/streets/high/traffic_extra.glb"
 const HIGH_SIGNAL_PATH := "res://apartment_preview/streets/high/traffic_signals.gd"
 const TICK_RATE: float = 24.0
-const STARTER_CAR := Vector3(-8.859, -2.75, -13.85)
+const STARTER_CAR := Vector3(-8.859, -2.75, -13.23)
 const MIDDLE_CAR := Vector3(12.760, -23.745, -30.174)
 const HIGH_CAR := Vector3(5.545, -42.825, -56.38)
 const SIGNAL_NAMES := ["40 ", "41 ", "42 ", "43 ", "44 "]
@@ -20,7 +20,8 @@ const Avenue:=preload("res://apartment_preview/streets/high/avenue.gd")
 var _avenue:Avenue
 var _seconds:=0.
 var _return_crossing:=false
-var _walk_basis:Array[Basis]=[]
+const Pedestrian := preload("res://apartment_preview/streets/common/pedestrian.gd")
+var _walkers: Array[Pedestrian.Walk] = []
 var _tier: String = "starter"
 var _car: Node3D
 var _body: Node3D
@@ -51,6 +52,7 @@ var _high_root_positions: Array = []
 var _high_signal_mats: Array[StandardMaterial3D] = []
 var _high_last: Array[float] = []
 var _native_animation: StringName
+var _pool := preload("res://apartment_preview/streets/common/motor_pool.gd").new()
 var _last_high_frame: float = -1.0
 var _last_signal_frame: int = -1
 
@@ -99,13 +101,17 @@ func _ready() -> void:
 		push_error("StreetTraffic missing exact chassis")
 		return
 	_install_car_materials()
+	_pool.contact(_car,Vector2(5.66,2.93),.042)
+	if _tier == "starter":
+		_park(-9.24,-15.86,"66737c",true)
+		_park(3.21,-15.86,"34565b",false)
+		_park(14.86,-15.86,"826256",true)
 	if _tier == "high":
 		_install_high()
 		_avenue=Avenue.new()
 		_avenue.name="Avenue"
 		add_child(_avenue)
-		for walker in _high_root_nodes.slice(1):
-			_walk_basis.append(walker.basis if walker else Basis.IDENTITY)
+		_install_walkers()
 	_install_gate()
 	visibility_changed.connect(_refresh)
 	_ready_done = true
@@ -132,9 +138,59 @@ func _install_car_materials() -> void:
 			_car_brake = _copy_material(mesh, i)
 			_car_brake.emission_enabled = true
 			_car_brake.emission = Color(0.99, 0.035, 0.009)
-		elif source.resource_name.begins_with(PAINT_NAME) and _tier != "middle":
-			var paint := _copy_material(mesh, i)
-			paint.albedo_color = Color(0.423, 0.298, 0.274) if _tier == "starter" else Color(0.506, 0.522, 0.532)
+		elif source.resource_name.begins_with(PAINT_NAME):
+			var paints := {"starter":"813c36","middle":"275259","high":"606c80"}
+			mesh.set_surface_override_material(i,_pool.finish(paints[_tier]))
+		elif "glass" in source.resource_name.to_lower():
+			mesh.set_surface_override_material(i,_pool.finish("122333",true))
+
+func _park(x: float, z: float, paint: String, wagon: bool) -> void:
+	var car := MeshInstance3D.new()
+	car.mesh = _pool.build(paint,wagon,false,true)
+	car.position = Vector3(x,_car_origin.y,z)
+	car.rotation.y = PI
+	car.name = "Parked"
+	add_child(car,true)
+	_pool.contact(car,Vector2(5.66,2.93),.045)
+
+func _install_walkers() -> void:
+	if _high_root_nodes.size()!=3: return
+	for i in 2:
+		var actor := _high_root_nodes[i+1]
+		if actor: actor.hide()
+		var walker := Pedestrian.create("287082" if i==0 else "ac4932","ae844d" if i==0 else "4d283a",i==1)
+		add_child(walker,true)
+		walker.set_process(false)
+		_walkers.append(walker)
+	for i in 2:
+		var person := Pedestrian.create("643856" if i==0 else "43664b","d1a878",i==0)
+		add_child(person,true)
+		person.set_process(false)
+		person.scale = Vector3.ONE*(.93 if i==0 else 1.07)
+		person.position = Vector3(9.5 if i==0 else 15.6,-42.687,-69.43)
+		person.rotation.y = -1.16-i*.85
+
+func _dress_actors() -> void:
+	for mesh: MeshInstance3D in _high_extra.find_children("*","MeshInstance3D",true,false):
+		if mesh.name == &"StreetWaitingFigures":
+			mesh.hide()
+			continue
+		for i in mesh.mesh.get_surface_count():
+			var source := mesh.mesh.surface_get_material(i) as StandardMaterial3D
+			if not source: continue
+			var key := source.resource_name
+			var color := ""
+			if key.begins_with("25 "): color = "12575f"
+			elif key.begins_with("24 "): color = "d1d8ce"
+			elif key.begins_with("27"):
+				mesh.set_surface_override_material(i,_pool.finish("132635",true))
+			if color:
+				var bodywork := _copy_material(mesh,i)
+				bodywork.albedo_color = Color(color)
+				bodywork.clearcoat_enabled = false
+				bodywork.roughness = .86
+	var bus := _high_extra.find_child("Bus",true,false) as Node3D
+	if bus: _pool.contact(bus,Vector2(13.45,3.8),.044)
 
 func _install_high() -> void:
 	# Optional in earlier private candidate revisions; no stub meshes or work when absent.
@@ -148,6 +204,7 @@ func _install_high() -> void:
 		return
 	_high_extra.name = "HighActors"
 	add_child(_high_extra)
+	_dress_actors()
 	_high_player = _high_extra.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if _high_player != null:
 		_high_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -278,6 +335,7 @@ func _process(delta: float) -> void:
 		_refresh()
 
 func set_evening(evening:bool) -> void:
+	_pool.set_evening(evening)
 	if _avenue:_avenue.set_evening(evening)
 
 func _continue_high(t:float) -> void:
@@ -349,13 +407,17 @@ func _apply_exact_high_roots() -> void:
 		var start := Vector3(_high_root_positions[a],_high_root_positions[a+1],_high_root_positions[a+2])
 		var end := Vector3(_high_root_positions[b],_high_root_positions[b+1],_high_root_positions[b+2])
 		control.position=start.lerp(end,t)
-		if i>0 and _walk_basis.size()==2:
-			# Alternate the direction of each crossing, starting exactly where
-			# the same pedestrian reached the pavement on the previous cycle.
-			control.basis=_walk_basis[i-1]
+		if i>0 and _walkers.size()==2:
+			var first: float = _high_root_positions[i*3+2]
+			var last: float = _high_root_positions[417*9+i*3+2]
+			var distance := absf(control.position.z-first)
 			if _return_crossing:
-				control.position.z=_high_root_positions[i*3+2]+_high_root_positions[417*9+i*3+2]-control.position.z
-				control.basis=Basis(Vector3.UP,PI)*control.basis
+				control.position.z = first+last-control.position.z
+			var walker := _walkers[i-1]
+			walker.position = control.position
+			walker.rotation.y = (PI*.5 if i==1 else -PI*.5) + (PI if _return_crossing else 0.)
+			var remaining := absf(last-first)-distance
+			walker.pose_on_route(distance,smoothstep(0.,.39,minf(distance,remaining)))
 
 func _apply_high_signal() -> void:
 	if _high_signal_values.is_empty():

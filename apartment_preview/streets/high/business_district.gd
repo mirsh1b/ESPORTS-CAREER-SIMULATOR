@@ -22,7 +22,7 @@ func _ready() -> void:
 	craft.swatch("shop","463526",.4,0.,.45)
 	facade.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Square helical tower, sloped crown and rounded curtain walls.
-	_tower(-49,-133,27,105,4,1.88,0.)
+	_tower(-56,-133,27,105,4,1.88,0.)
 	_tower(3,-201,32,104,4,.0,27.)
 	_tower(48,-158,34,129,24,.0,0.)
 	_tower(76,-174,31,104,8,.35,18.)
@@ -35,7 +35,7 @@ func _ready() -> void:
 	skin.mesh=facade.commit()
 	skin.material_override=glazing
 	add_child(skin)
-	_shop(-23.3,-72.6,"КОФЕ",true)
+	_shop(-22.14,-72.6,"КОФЕ",true)
 	_shop(4.5,-73.45,"МАРКЕТ",false)
 	_shop(70.,-72.6,"ПЕКАРНЯ",true)
 	_shop(-66.,-72.6,"ЦВЕТЫ",false)
@@ -46,6 +46,7 @@ func _ready() -> void:
 			craft.box(self,portal+Vector3(0,2.38,z),Vector3(23.,4.77,.62),"basalt")
 		craft.box(self,portal+Vector3.UP*5.,Vector3(23.,.75,18.1),"alloy")
 		craft.box(self,portal+Vector3(-side*11.52,4.77,0),Vector3(.1,.14,18.),"amber")
+	_underpass()
 	_boulevard()
 	craft.bake()
 
@@ -177,3 +178,32 @@ func set_phase(evening:bool, fade:float) -> void:
 	for key in ["pearl","amber","shop","ruby"]:
 		craft.materials[key].emission_enabled=evening
 	for sign in signs:sign.shaded=not evening
+
+# From the inner kerbs of the junction to a covered ramp. The deck and
+# pavements leave both 3.6 m running lanes clear for their full length.
+func _underpass() -> void:
+	var road := craft.part(self,"Underpass",Vector3(-10.61,GROUND,-67.38))
+	var asphalt := ShaderMaterial.new()
+	asphalt.shader = preload("res://apartment_preview/streets/high/asphalt.gdshader")
+	craft.materials.asphalt = asphalt
+	craft.swatch("chalk","c8c8bc")
+	craft.swatch("paving","888887")
+	craft.swatch("shade","090f19")
+	craft.box(road,Vector3(0,-.061,-54.),Vector3(10.79,.139,108.),"asphalt")
+	for side: int in [-1,1]:
+		craft.box(road,Vector3(side*6.46,.036,-68.),Vector3(2.12,.18,80.),"paving")
+		craft.box(road,Vector3(side*5.36,.063,-66.),Vector3(.16,.18,81.),"chalk")
+		craft.box(road,Vector3(side*4.99,.018,-53.5),Vector3(.093,.012,99.),"chalk")
+		craft.box(road,Vector3(side*5.58,2.4,-101.),Vector3(.44,4.82,14.),"basalt")
+		for i in 6:
+			craft.box(road,Vector3(side*5.34,2.8,-94.6-i*2.35),Vector3(.09,.17,1.1),"amber")
+		for i in 10:
+			var p := Vector3(side*10.4,.15,-32.-i*6.2)
+			craft.box(road,p,Vector3(4.8,.31,5.84),"basalt")
+			for j in 3:
+				craft.egg(road,p+Vector3(0,.35,(j-1)*1.62),Vector3(1.54,.79,1.23),"hedge",9,5)
+	for i in 16:
+		craft.box(road,Vector3(0,.021,-5.-6.*i),Vector3(.116,.018,2.97),"chalk")
+	craft.box(road,Vector3(0,5.06,-101.),Vector3(11.9,.65,14.),"alloy")
+	craft.box(road,Vector3(0,4.83,-93.95),Vector3(11.84,.13,.11),"amber")
+	craft.box(road,Vector3(0,2.4,-107.95),Vector3(10.8,4.87,.1),"shade")

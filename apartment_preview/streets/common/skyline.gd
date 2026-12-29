@@ -21,6 +21,7 @@ func build(id: StringName, ground: float) -> void:
 	_rng.seed = 218573
 	_facade.shader = preload("res://apartment_preview/streets/common/residential.gdshader")
 	_facade.set_shader_parameter("concrete",preload("res://apartment_preview/streets/textures/panel.png"))
+	_facade.set_shader_parameter("brick",preload("res://apartment_preview/streets/textures/brick.png"))
 	_roofs.swatch("concrete", "647182")
 	_roofs.swatch("snow", "c4d2db")
 	_roofs.swatch("metal", "374454", .47, .36)
@@ -67,9 +68,15 @@ func build(id: StringName, ground: float) -> void:
 			_rooftop(Vector3(19.,-1.6,-95.),1.55)
 			_rooftop(Vector3(45.,7.6,-80.),1.78)
 			for side: int in [-1,1]:
-				_block(side*65.,-80.,17.,16.,7 if side<0 else 9)
-				_block(side*86.,-89.,18.,17.,12)
+				_block(side*72.,-83.,15.,13.,7 if side<0 else 9)
+				_block(side*91.,-76.,16.,11.,12)
 				_block(side*113.,-79.,20.,15.,15)
+			_block(-32.,-101.,17.,13.,10)
+			_block(8.,-113.,15.,13.,14)
+			_block(27.,-116.,15.,15.,11)
+			_block(-31.,-141.,16.,16.,15)
+			_block(10.,-147.,21.,17.,12)
+			_block(-31.,-167.,17.,14.,8)
 			_row(388.,28.,14,27,51)
 			_mast(Vector3(-38.,ground,-219.), 160.)
 	var blocks := MeshInstance3D.new()
@@ -145,6 +152,11 @@ func _block(x: float, z: float, width: float, depth: float, floors: int) -> void
 		var duct := roof+Vector3(side*width*.34,.55,-.4)
 		_roofs.box(self,duct,Vector3(1.,.94,1.3),"metal")
 		_roofs.box(self,duct+UP*.48,Vector3(1.16,.11,1.52),"snow")
+	if z > -175.:
+		_parapet(roof+Vector3.BACK*(depth*.5-.38),width-.64)
+		_roofs.box(self,roof+UP*1.41,Vector3(width*.37+.24,.12,depth*.46+.26),"snow")
+		for j in range(3,floors,4):
+			_roofs.box(self,Vector3(x,_ground+2.85*j,z+.031),Vector3(width,.089,.16),"concrete")
 	if tone>.5:
 		var tip := roof+Vector3(width*.15,4.2,0.)
 		_roofs.rod(self,tip-UP*3.,tip,.059,"metal",5)

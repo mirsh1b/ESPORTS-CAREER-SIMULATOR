@@ -7,7 +7,10 @@ const World = preload("res://scripts/faceit_world.gd")
 const Levels = preload("res://scripts/faceit_level_badge.gd")
 const DIALOG_SIZE := Vector2i(760,658)
 const ROLE_NAMES := {"AWP":"AWP","RIFLER":"Рифлер","IGL":"Капитан","SUPPORT":"Поддержка","ENTRY":"Энтри"}
-const REQUESTS := {"AWP":"Уступишь мне AWP?","RIFLER":"Дашь сыграть рифлером?","IGL":"Можно я буду коллить?","SUPPORT":"Возьму поддержку?","ENTRY":"Можно я пойду первым?"}
+
+# Direct requests are distinct from ambient chatter. Always respect account restrictions.
+static func can_contact(career: Dictionary, id: String) -> bool:
+	return not Rules.is_muted(career,id) and not Rules.is_blocked(career,id)
 
 # A request is only actionable when the real allocator agrees to this exact
 # exchange. Never infer intent from a translated chat string.
@@ -23,7 +26,9 @@ static func offer(ui: Control) -> Dictionary:
 	for p in team:
 		if p.id=="you": mine=p
 		elif plan.reactions.get(p.id,{}).get("asks_swap",false): other=p
-	if mine.is_empty() or other.is_empty() or not Rules.visible_chat(ui.career,[other],str(other.name)+":"):
+	var exchange: Dictionary=plan.get("swap_dialogue",{})
+	if mine.is_empty() or other.is_empty() or exchange.get("id","")!=other.id or not can_contact(ui.career,other.id):
+		return {}
 		return {}
 	var current: String = plan.roles.you
 	var next: String = plan.roles[other.id]
@@ -36,21 +41,8 @@ static func offer(ui: Control) -> Dictionary:
 		"elo":int(other.get("elo",0)),
 		"my_from":mine.role_skills[current],"my_to":mine.role_skills[next],
 		"their_from":other.role_skills[next],"their_to":other.role_skills[current],
-		"matches":int(other.get("role_matches",{}).get(current,0)),
+		"title":exchange.title,"reason":exchange.reason,
 		"ct_from":plan.ct.you,"ct_to":preview.ct.you}
-
-static func _reason(data: Dictionary) -> String:
-	var reason := "На этой роли я чувствую себя увереннее."
-	if data.matches>=30:
-		var count := int(data.matches)
-		var unit := "матчей"
-		if count%100<11 or count%100>14:
-			if count%10==1: unit="матч"
-			elif count%10 in [2,3,4]: unit="матча"
-		reason="Я уже сыграл %d %s на этой роли." % [count,unit]
-	if data.my_to>=data.their_from+Roles.Allocation.MASTERY_GAP:
-		return reason+" "+str({"AWP":"Ты лучше меня стреляешь с AWP.","RIFLER":"А с винтовкой ты играешь лучше меня.","IGL":"У тебя лучше получается вести команду.","SUPPORT":"Ты лучше меня справляешься с поддержкой.","ENTRY":"У тебя лучше получается открывать раунд."}[data.next])
-	return reason+" Давай поменяемся на эту карту?"
 
 static func _row(parent: Control, nick: String, current: String, next: String, before: float, after: float) -> void:
 	var row := S.box(parent,true,12,42)
@@ -163,7 +155,7 @@ static func open(ui: Control, parent: Control) -> void:
 	var nick := S.D.label(data.nick,20,S.ORANGE,true)
 	nick.mouse_filter=Control.MOUSE_FILTER_PASS
 	info.add_child(nick)
-	S.label(info,REQUESTS[data.current],29,S.WHITE,true)
+	S.label(info,data.title,29,S.WHITE,true).name="RoleSwapQuestion"
 	# Live snapshots omit history. Resolve this public account, never the owner's main.
 	var profile := World.profile(ui.career,data.id)
 	var stats := World.stats(profile)
@@ -176,7 +168,7 @@ static func open(ui: Control, parent: Control) -> void:
 		S.label(rating,"%d ELO"%elo,21,S.WHITE,true).name="RoleSwapElo"
 		if int(profile.get("matches",-1))>=int(stats.count):
 			S.label(rating,"Матчей · %d"%int(profile.matches),15,S.MUTED).name="RoleSwapTotal"
-	S.label(body,_reason(data),19,S.WHITE,false,true)
+	S.label(body,data.reason,19,S.WHITE,false,true).name="RoleSwapReason"
 	_recent(body,profile,stats)
 	var table := S.box(S.panel(body,S.RAISED,10,18,14,S.EDGE),false,5)
 	var headers := S.box(table,true,0)
@@ -200,5 +192,7 @@ static func open(ui: Control, parent: Control) -> void:
 	for button in [keep,swap]:
 		button.custom_minimum_size.y=56
 		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	dialog.popup_centered(DIALOG_SIZE-Vector2i(0,84 if stats.count==0 else 0))
+	var height := DIALOG_SIZE.y-(84 if stats.count==0 else 0)
+	if data.reason.length()>110: height+=30
+	dialog.popup_centered(Vector2i(DIALOG_SIZE.x,height))
 	keep.grab_focus.call_deferred()

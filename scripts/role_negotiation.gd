@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Allocation = preload("res://scripts/role_allocation.gd")
+const Voice = preload("res://scripts/role_swap_voice.gd")
 
 # A reaction is a behavioral state, not just a dialogue variant.
 # Five independent 3-bit dispositions cover every team member.
@@ -39,6 +40,7 @@ static func claims(team: Array, requested: String = "") -> Dictionary:
 static func evaluate(team: Array, assignments: Dictionary, positions: Dictionary, preferred_positions: Dictionary, context: Dictionary) -> Dictionary:
 	var reactions := {}
 	var chat: Array = []
+	var exchange: Dictionary = {}
 	var vector := PackedStringArray()
 	var friction := 0.0
 	var commitment := 0.0
@@ -121,13 +123,22 @@ static func evaluate(team: Array, assignments: Dictionary, positions: Dictionary
 		if id=="you": continue
 		var reply: Dictionary = context.get("swap_answer",{})
 		if reply.get("id","")==id and reply.roles==assignments:
-			chat.append("%s: %s" % [p.name,"Спасибо, договорились!" if reply.accepted else "Понял, сыграю на своей позиции."])
+			exchange={"id":id,"index":chat.size()}
+			chat.append("%s: %s" % [p.name,Voice.reply(p,wanted,reply.accepted,seed,affinity)])
 			continue
 		# With two claimants the actor can give up the role by selecting
 		# the vacant alternative. Never promise a swap in a three-way dispute.
 		if actor=="you" and actor_took_role and contenders.size()==2 and state in [3,4] and gap>=Allocation.MASTERY_GAP and not context.has("swap_answer"):
 			reactions[id]["asks_swap"]=true
-			chat.append("%s: Уступишь мне %s? На %s у меня навык %.1f, а на %s — %.1f." % [p["name"],wanted,wanted,float(mastery.get(wanted,base_skill)),role,float(mastery.get(role,base_skill))])
+			var human: Dictionary={}
+			for member in team:
+				if member.id==actor:
+					human=member
+					break
+			exchange=Voice.request(p,wanted,role,human,seed,affinity,state)
+			exchange.id=id
+			exchange.index=chat.size()
+			chat.append("%s: %s %s" % [p.name,exchange.title,exchange.reason])
 			continue
 		var line: String = LINES[state][absi(("%s:%d:%s:%s" % [id, seed, role, positions[id]]).hash()) % 3]
 		if contested and state>=3:
@@ -136,7 +147,9 @@ static func evaluate(team: Array, assignments: Dictionary, positions: Dictionary
 			if state==7: line = "Fine. But I wanted my main role."
 			chat.append("%s: %s %s." % [p["name"],"I wanted",wanted])
 		chat.append("%s: %s %s / CT %s." % [p["name"], line, role, positions[id]])
-	return {"reactions": reactions, "signature": "-".join(vector), "friction": clampf(friction, -5.0, 24.0), "commitment": commitment / maxf(1.0, slot), "chat": chat,"disputes":disputes}
+	var result := {"reactions": reactions, "signature": "-".join(vector), "friction": clampf(friction, -5.0, 24.0), "commitment": commitment / maxf(1.0, slot), "chat": chat,"disputes":disputes}
+	if not exchange.is_empty(): result.swap_dialogue=exchange
+	return result
 
 
 # Each response remains possible, but stable personalities and past relationships

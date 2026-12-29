@@ -27,7 +27,9 @@ func _check_contested_role() -> void:
 	var context:={"seed":16,"actor_id":"you"}
 	var plan:=Roles.assign(team,"AWP",false,"","NUKE",context)
 	_check(plan.roles.you=="AWP" and plan.roles.qa_1=="RIFLER","clear lead survives strong fallback")
-	_check(" ".join(plan.chat).contains("Уступишь мне AWP?"),"teammate explains the swap")
+	var request: Dictionary=plan.swap_dialogue
+	_check(request.id=="qa_1" and request.title in Roles.Negotiation.Voice.QUESTIONS.AWP and not request.reason.is_empty(),"AWP request with a reason")
+	_check(plan.chat[request.index]=="QA 1: %s %s"%[request.title,request.reason],"chat matches the actual request")
 	var swap:=Roles.assign(team,"RIFLER",false,"","NUKE",context)
 	_check(swap.roles.you=="RIFLER" and swap.roles.qa_1=="AWP" and swap.disputes.is_empty(),"voluntary swap")
 	for lead in [4.99,5.0]:
@@ -43,7 +45,7 @@ func _check_contested_role() -> void:
 	team[2].preferred_role="AWP"
 	team[2].role_skills.AWP=90.0
 	var multi:=Roles.assign(team,"AWP",false,"","NUKE",context)
-	_check(multi.roles.qa_2=="AWP" and not " ".join(multi.chat).contains("Уступишь"),"three claimants")
+	_check(multi.roles.qa_2=="AWP" and not multi.has("swap_dialogue") and not " ".join(multi.chat).contains("Уступишь"),"three claimants")
 	print("ROLE PROGRESS: contested roles and voluntary exchange checked")
 
 func _run() -> void:

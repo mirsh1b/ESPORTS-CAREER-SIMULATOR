@@ -48,9 +48,6 @@ func _run() -> void:
 	assert(lobby.ours.size()==5)
 	var team: Array=lobby.ours
 	var speaker_id := "npc_900370"
-	for candidate in game.career.faceit_players:
-		if not World.profile(game.career,speaker_id).is_empty() and Rules.visible_chat(game.career,[{"id":speaker_id,"name":"Probe"}],"Probe:"): break
-		speaker_id=candidate.id
 	var account := World.Accounts.owner(game.career,speaker_id)
 	var nick: String=World.profile(game.career,speaker_id).name
 	# Only the isolated test profile receives a controlled match history.
@@ -91,6 +88,8 @@ func _run() -> void:
 	assert(Swap.offer(game).is_empty())
 	social.blocked.erase(speaker_id)
 	assert(not Swap.offer(game).is_empty())
+	assert(not Rules.visible_chat(game.career,[team[1]],nick+": ..."))
+	assert(Swap.offer(game).nick=="Frame Tamer")
 	print("ROLE PROGRESS: isolated lobby and chat permissions checked")
 	for size in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(2560,1440)]:
 		root.size=size
@@ -110,6 +109,10 @@ func _run() -> void:
 		await _frames()
 		var dialog := game.find_child("RoleSwapDialog",true,false) as Window
 		assert(dialog!=null and dialog.visible)
+		var title: Label=dialog.find_child("RoleSwapQuestion",true,false)
+		var reason: Label=dialog.find_child("RoleSwapReason",true,false)
+		assert(title.text==expected.title and reason.text==expected.reason)
+		assert(" ".join(game.role_preview.chat).contains(title.text+" "+reason.text))
 		assert(dialog.find_child("RoleSwapElo",true,false).text=="2262 ELO")
 		assert(dialog.find_child("FaceitLevelBadge",true,false).texture==Swap.Levels.texture(2262))
 		var stats := dialog.find_child("RoleSwapStats",true,false)
@@ -157,6 +160,8 @@ func _run() -> void:
 		assert(not is_instance_valid(dialog) and not is_instance_valid(overlay))
 		assert(game.find_child("RoleSwapReceipt",true,false)!=null)
 		assert(not " ".join(game.role_preview.chat).contains("Уступишь"))
+		assert(not " ".join(game.role_preview.chat).contains(expected.title))
+		assert(game.role_preview.swap_dialogue.id==speaker_id)
 		assert(game.role_preview.roles.you==("RIFLER" if size.x==1920 else "AWP"))
 		if size.x==1920:
 			assert(game.role_preview.roles==expected.roles and game.role_preview.ct.you==expected.ct_to)

@@ -178,8 +178,12 @@ static func build(ui: Control, parent: Control) -> void:
 	confirm.name = "ConfirmMatchRoles"
 	ui.fixed_page_bar.add_child(confirm)
 	var chat: VBoxContainer = ui._card(parent, "ОБЩЕНИЕ КОМАНДЫ" if ru else "TEAM CHAT", "", 0)
-	for line in ui.role_preview["chat"]:
-		if FaceitRules.visible_chat(ui.career, ui.pending_lobby["ours"], str(line)):
+	var exchange: Dictionary=ui.role_preview.get("swap_dialogue",{})
+	for i in ui.role_preview["chat"].size():
+		var line: String=ui.role_preview.chat[i]
+		var direct: bool=i==exchange.get("index",-1)
+		var visible := Swap.can_contact(ui.career,exchange.id) if direct else FaceitRules.visible_chat(ui.career,ui.pending_lobby["ours"],line)
+		if visible:
 			var content := InterfaceUI.event_text(str(line), ui.ui_language)
 			if line=="YOU: %s / CT %s" % [ui.role_preview.roles.you,ui.role_preview.ct.you]:
 				content="Ты · %s / CT %s" % [ui._t(ui.role_preview.roles.you),ui._t(ui.role_preview.ct.you)]

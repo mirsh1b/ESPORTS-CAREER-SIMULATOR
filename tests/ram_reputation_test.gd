@@ -81,7 +81,37 @@ func _imports() -> bool:
 	print("RAM_REPUTATION mutable rows and nested extensions isolated")
 	return true
 
+func _restore_pool() -> bool:
+	var player:={"id":"npc_a"}
+	for i in 32: Parties.record_ranked(player,25,1+i)
+	var wire: Array=JSON.parse_string(Rows.encode(Rows.PLAYERS,player))
+	var sorted_player: Dictionary=JSON.parse_string(JSON.stringify(player,"",true,true))
+	var sorted_wire: Array=JSON.parse_string(Rows.encode(Rows.PLAYERS,sorted_player))
+	var profiles: Array=[wire,wire.duplicate(true),sorted_wire,sorted_wire.duplicate(true)]
+	var table: Array=profiles[1][1][FIELD]
+	for field in ["before","after","delta","day"]:
+		var j: int=table[0].find(field)
+		table[2][j][j]+=0.00000000001
+	var reasons: Array=table[2][table[0].find("reason")]
+	reasons[6]="CUSTOM"
+	reasons[7]=["future"]
+	var plain:=profiles.duplicate(true)
+	assert(Rows.restore(Rows.PLAYERS,plain))
+	assert(Rows.restore(Rows.PLAYERS,profiles,true))
+	assert(var_to_bytes(profiles)==var_to_bytes(plain))
+	var a: Array=profiles[0][FIELD]
+	var b: Array=profiles[1][FIELD]
+	assert(not is_same(a,b) and is_same(a[10],b[10]) and a[10].is_read_only())
+	assert(is_same(profiles[2][FIELD][10],profiles[3][FIELD][10]))
+	assert(not is_same(profiles[2][FIELD][10],a[10]))
+	assert(not plain[0][FIELD][10].is_read_only() and not is_same(plain[0][FIELD][10],plain[1][FIELD][10]))
+	assert(not b[7].is_read_only() and b[7].reason==["future"])
+	b.clear()
+	assert(a.size()==32)
+	print("RAM_REPUTATION private batch, exact collisions, schema order and mutable public reader OK")
+	return true
+
 func _initialize() -> void:
-	var ok:=_same_day() and _history() and _imports()
+	var ok:=_same_day() and _history() and _imports() and _restore_pool()
 	if ok: print("PASS RAM_REPUTATION")
 	quit(0 if ok else 1)

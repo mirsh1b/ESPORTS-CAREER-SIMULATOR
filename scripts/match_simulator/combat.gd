@@ -340,7 +340,9 @@ func _power(i: int, step: int, ct: bool, tactic: String) -> float:
 # Cache only match-owned immutable inputs. Preserve the original sequence of
 # floating point additions; equipment, utility, form, morale and cohesion
 # continue to be read from the live round for every power evaluation.
-func _round_terms(i: int, step: int, ct: bool, weapon: String, phase: int) -> Array[float]:
+# Store the 19 coefficients as doubles directly, including on the scripted
+# fallback. The native round packet consumes this exact same layout.
+func _round_terms(i: int, step: int, ct: bool, weapon: String, phase: int) -> PackedFloat64Array:
 	var code := int(WEAPON_KEYS.get(weapon,-1))
 	var key := code*6+phase*2+int(ct)
 	var cache: Dictionary = _round_power_terms[i]
@@ -355,7 +357,7 @@ func _round_terms(i: int, step: int, ct: bool, weapon: String, phase: int) -> Ar
 	var ct_pos := str(row.get("ct_position",""))
 	var weapon_power: float = WEAPON_POWER.get(weapon,0.0)
 	weapon_power += CSMeta.offset(meta_snapshot,"weapon",weapon)
-	var terms: Array[float] = [
+	var terms:=PackedFloat64Array([
 		_power_prefix(i,step,ct,weapon), weapon_power,
 		MatchPerformanceModel.style_power(str(p["playing_style"]),step,weapon),
 		(mastery-float(p["skill"]))*0.30,
@@ -373,7 +375,7 @@ func _round_terms(i: int, step: int, ct: bool, weapon: String, phase: int) -> Ar
 		CSMeta.offset(meta_snapshot,"tactic","DEFAULT"),
 		float(p.get("pro_game_factor",1.0)), AntiCheat.combat_bonus(str(p.get("ac_mode","")),step,ct,weapon,int(p.get("ac_effects_version",1))),
 		RoundV4.awp_bonus(a,weapon,step,ct) if round_balance_model>=RoundV4.VERSION else 0.0
-	]
+	])
 	if code>=0: cache[key] = terms
 	return terms
 
@@ -410,6 +412,17 @@ func _round_power(i: int, step: int, ct: bool, tactic: String) -> float:
 		value += -2.0 if step<3 else 4.0
 	if round_balance_model>=RoundV4.VERSION: value+=t[18]
 	return maxf(8.0,value*t[16]+t[17])
+
+# Only utility and the phase can change the base power inside a round.
+# Reapply the clutch bonus separately after each elimination.
+func _duelist_power(i: int, step: int, phase: int, ct: bool, tactic: String, alone: bool, keys: Array[int], values: Array[float]) -> float:
+	var key:=phase*8+int(players[i]["utility"])
+	if not power_cache_enabled or keys[i]!=key:
+		keys[i]=key
+		values[i]=_round_power(i,step,ct,tactic)
+	var power:=values[i]
+	if alone: power+=float(players[i]["development"]["attributes"]["clutch"])*0.12
+	return power
 
 # Keep gear, aim, utility, team numbers and roles relevant, while reducing
 # the double amplification of a single opening kill and round momentum.
@@ -504,6 +517,17 @@ func _trade_pick(mates: Array,contacts: Array[float],victim: int,scratch: Array[
 
 func _name(i: int) -> String:
 	return str(result["scoreboard"][i]["name"])
+
+# These two frequent events have fixed ordered fields. Both combat paths
+# can emit them directly without allocating and merging an extra dictionary.
+func _kill_event(events: Array, killer: int, victim: int, weapon: String, damage: int, hs: bool, trade: bool) -> void:
+	var message:="%s > %s · %s%s%s"%[_name(killer),_name(victim),weapon," · HS" if hs else ""," · TRADE" if trade else ""]
+	events.append({"type":"kill","actor":killer,"target":victim,"text":message,"damage":damage,"headshot":hs,"trade":trade,"weapon":weapon})
+
+func _assist_event(events: Array, helper: int, victim: int, utility: bool, flash: bool, damage: int) -> void:
+	var kind:="flash" if flash else ("grenade" if utility else "assist")
+	var message:="%s · %s on %s"%[_name(helper),"flash support" if flash else ("utility pressure" if utility else "damage assist"),_name(victim)]
+	events.append({"type":kind,"actor":helper,"target":victim,"text":message,"damage":damage})
 
 func _event(events: Array, kind: String, actor: int, target: int, message: String, extra: Dictionary = {}) -> void:
 	var e := {"type": kind, "actor": actor, "target": target, "text": message}

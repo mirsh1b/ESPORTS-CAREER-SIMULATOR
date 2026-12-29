@@ -61,11 +61,9 @@ static func panel(ui, parent: Control, heading: String = "", minimum: float = 0.
 static func decorate_button(_ui, button: Button, selected: bool) -> void:
 	button.begin_bulk_theme_override()
 	var normal := _native_surface(Color("#ff712e") if selected else Color("#242831"),Color("#ff915a") if selected else Color("#393f4a"))
-	button.add_theme_stylebox_override("normal",normal)
-	button.add_theme_stylebox_override("hover",_native_surface(Color("#ff905a") if selected else Color("#30333b"),ORANGE))
+	var hover := _native_surface(Color("#ff905a") if selected else Color("#30333b"),ORANGE)
 	var pressed := _native_surface(Color("#ff621f") if selected else Color("#38271e"),ORANGE)
-	button.add_theme_stylebox_override("pressed",pressed)
-	button.add_theme_stylebox_override("hover_pressed",pressed)
+	SharedSkin.SurfaceDetails.install_action(button,ORANGE,normal,hover,pressed)
 	var ink := Color("#18100b") if selected else WHITE
 	for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
 		button.add_theme_color_override(state,ink)
@@ -73,7 +71,6 @@ static func decorate_button(_ui, button: Button, selected: bool) -> void:
 	button.add_theme_stylebox_override("disabled",_native_surface(Color("#1b1e24"),Color("#30343e")))
 	button.add_theme_color_override("font_disabled_color",Color("#949ba7"))
 	button.end_bulk_theme_override()
-	SharedSkin.SurfaceDetails.action(button,ORANGE)
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 
 static func orange_button(ui, title: String, action: Callable, selected: bool = true) -> Button:

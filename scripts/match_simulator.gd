@@ -315,17 +315,15 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 		var last_victim := -1
 		var step := 0
 		var opening_resolved := false
-		# Gear, morale and form are constant inside a round except spent utility.
-		# _power changes with the early/mid/late step bucket and utility count.
-		# Keep the exact original calculation and invalidate only when necessary.
+		# Contact weights depend on the phase, not on utility. Only the two
+		# selected players and a possible trade actually use combat power.
+		var contact_phase:=-1
 		var power_keys: Array[int] = []
 		var cached_powers: Array[float] = []
-		var powers: Array[float] = []
 		var contacts: Array[float] = []
 		power_keys.resize(10)
 		power_keys.fill(-1)
 		cached_powers.resize(10)
-		powers.resize(10)
 		contacts.resize(10)
 		# Attributes do not change during a round; only alive lists, equipment,
 		# utility and counters do. Lazily cache the pure support calculation.
@@ -372,21 +370,25 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 					reason = "ELIMINATION"
 				break
 			# A plant is a real objective: subsequent eliminations alone may not win the round.
-			var t_tactic: String = tactic if t_team == 0 else enemy_tactic
-			var plant_chance := clampf((0.42 if t_tactic == "FAST" else (0.28 if t_tactic == "DEFAULT" else 0.34)) + 0.065 * float(alive[t_team].size() - alive[ct_team].size()), 0.08, 0.75)
-			if round_balance_model>=RoundV4.VERSION and not planted:
-				var utility_count:=0
-				for member in alive[t_team]: utility_count+=int(players[member]["utility"])
-				if site_terms.is_empty():
-					site_terms=RoundV4.site_cover_terms(str(result["map"]).to_upper(),site,alive[ct_team],players,result["scoreboard"])
-				plant_chance=RoundV4.plant_chance(t_tactic,alive[t_team].size(),alive[ct_team].size(),utility_count,captain[t_team],captain[ct_team])+RoundV4.site_access_from_terms(alive[ct_team],site_terms)
-				plant_chance=clampf(plant_chance,0.08,0.75)
-			if not emergency and not planted and step >= (3 if round_balance_model>=RoundV4.VERSION else 2) and rng.randf() < plant_chance:
-				var planter: int = RoundV4.planter(alive[t_team],players,result["scoreboard"]) if round_balance_model>=RoundV4.VERSION else int(alive[t_team].back())
-				planted = true
-				plant_step = step
-				_event(events, "plant", planter, -1, "%s planted · %s site" % [_name(planter), site])
-				players[planter]["money"] = mini(16000, int(players[planter]["money"]) + 300)
+			if not emergency and not planted and step >= (3 if round_balance_model>=RoundV4.VERSION else 2):
+				var t_tactic: String = tactic if t_team == 0 else enemy_tactic
+				var plant_chance: float
+				if round_balance_model>=RoundV4.VERSION:
+					var utility_count:=0
+					for member in alive[t_team]: utility_count+=int(players[member]["utility"])
+					# The set of surviving defenders can only shrink. Build
+					# their immutable terms at the first possible plant.
+					if site_terms.is_empty():
+						site_terms=RoundV4.site_cover_terms(str(result["map"]).to_upper(),site,alive[ct_team],players,result["scoreboard"])
+					plant_chance=RoundV4.plant_chance(t_tactic,alive[t_team].size(),alive[ct_team].size(),utility_count,captain[t_team],captain[ct_team])+RoundV4.site_access_from_terms(alive[ct_team],site_terms)
+				else:
+					plant_chance=(0.42 if t_tactic == "FAST" else (0.28 if t_tactic == "DEFAULT" else 0.34)) + 0.065 * float(alive[t_team].size() - alive[ct_team].size())
+				if rng.randf() < clampf(plant_chance,0.08,0.75):
+					var planter: int = RoundV4.planter(alive[t_team],players,result["scoreboard"]) if round_balance_model>=RoundV4.VERSION else int(alive[t_team].back())
+					planted = true
+					plant_step = step
+					_event(events, "plant", planter, -1, "%s planted · %s site" % [_name(planter), site])
+					players[planter]["money"] = mini(16000, int(players[planter]["money"]) + 300)
 			if planted and step - plant_step >= 4:
 				winner = t_team
 				reason = "BOMB EXPLODED"
@@ -413,30 +415,28 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 				if alive[side].size() == 1 and alive[1 - side].size() >= 2:
 					clutch[side] = int(alive[side][0])
 			var phase := 0 if step < 3 else (1 if step < 4 else 2)
-			for side in range(2):
-				for member in alive[side]:
-					var i := int(member)
-					var key := phase * 8 + int(players[i]["utility"])
+			if contact_phase!=phase or not power_cache_enabled:
+				contact_phase=phase
+				for side in range(2):
 					var team_tactic: String=tactic if side==0 else enemy_tactic
-					if not power_cache_enabled or power_keys[i] != key:
-						power_keys[i] = key
-						cached_powers[i] = _round_power(i, step, side == ct_team, team_tactic)
+					for member in alive[side]:
+						var i:=int(member)
 						contacts[i] = _owned_live_contact(i,step,side==ct_team,team_tactic,phase) if live_factors else _round_contact(i,step,side==ct_team,team_tactic,str(players[i]["weapon"]))
-					var power := cached_powers[i]
-					if alive[side].size() == 1:
-						power += float(players[i]["development"]["attributes"]["clutch"]) * 0.12
-					powers[i] = power
 			var first: int = _pick(alive[0], contacts)
 			var second: int = _pick(alive[1], contacts)
 			var numbers := float(alive[0].size() - alive[1].size())
-			var chance: float = _duel_chance(powers[first],powers[second],numbers)
+			var first_power:=_duelist_power(first,step,phase,ct_team==0,tactic,alive[0].size()==1,power_keys,cached_powers)
+			var second_power:=_duelist_power(second,step,phase,ct_team==1,enemy_tactic,alive[1].size()==1,power_keys,cached_powers)
+			var chance: float = _duel_chance(first_power,second_power,numbers)
 			var killer := first if rng.randf() < chance else second
 			var victim := second if killer == first else first
 			var trade := false
 			if last_killer >= 0 and last_loser >= 0 and not alive[last_loser].is_empty() and alive[1 - last_loser].has(last_killer) and rng.randf() < MatchPerformanceModel.trade_chance(cohesion[last_loser],float(players[int(alive[last_loser][0])]["development"]["attributes"]["communication"]),alive[last_loser].size()) * _trade_factor(last_victim,alive[last_loser]):
 				var trader := _trade_pick(alive[last_loser], contacts,last_victim,trade_weights)
 				var trade_numbers := float(alive[last_loser].size()-alive[1-last_loser].size())
-				var retaliation := _duel_chance(powers[trader],powers[last_killer],trade_numbers)
+				var trader_power:=_duelist_power(trader,step,phase,ct_team==last_loser,tactic if last_loser==0 else enemy_tactic,alive[last_loser].size()==1,power_keys,cached_powers)
+				var target_power:=_duelist_power(last_killer,step,phase,ct_team!=last_loser,enemy_tactic if last_loser==0 else tactic,alive[1-last_loser].size()==1,power_keys,cached_powers)
+				var retaliation := _duel_chance(trader_power,target_power,trade_numbers)
 				if rng.randf() < clampf(retaliation*MatchPerformanceModel.trade_exposure(str(players[last_killer]["playing_style"]))*(RoundV4.trade_exposure(players[last_killer]["development"]["attributes"],str(players[last_killer]["weapon"])) if round_balance_model>=RoundV4.VERSION else 1.0),0.03,0.97):
 					killer = trader
 					victim = last_killer
@@ -513,7 +513,7 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 				pair_assists[_pair_index(killer,helper)]+=1
 				deltas[helper]["assists"]+=1
 				deltas[helper]["damage"]+=damage
-				_event(events,"flash" if flash else ("grenade" if utility else "assist"),helper,victim,"%s · %s on %s"%[_name(helper),"flash support" if flash else ("utility pressure" if utility else "damage assist"),_name(victim)],{"damage":damage})
+				_assist_event(events,helper,victim,utility,flash,damage)
 			var ac_mode := str(players[killer].get("ac_mode",""))
 			if not ac_mode.is_empty():
 				var account := str(result["scoreboard"][killer]["id"])
@@ -533,7 +533,7 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 				if int(mate)!=victim: pair_opportunities[_pair_index(victim,int(mate))]+=1
 			alive[defending].erase(victim)
 			players[killer]["money"]=mini(16000,int(players[killer]["money"])+(100 if weapon=="AWP" else (600 if weapon=="SMG" else 300)))
-			_event(events,"kill",killer,victim,"%s > %s · %s%s%s"%[_name(killer),_name(victim),weapon," · HS" if hs else ""," · TRADE" if trade else ""],{"damage":100-damage,"headshot":hs,"trade":trade,"weapon":weapon})
+			_kill_event(events,killer,victim,weapon,100-damage,hs,trade)
 			last_killer=killer
 			last_loser=defending
 			last_victim=victim
@@ -649,7 +649,7 @@ func _apply_native_trace(trace:PackedFloat64Array,site:String,events:Array,delta
 				var flash := bool(flags&2)
 				if helper>=0 and utility:
 					players[helper]["utility"]=maxi(0,int(players[helper]["utility"])-1)
-					_event(events,"flash" if flash else "grenade",helper,victim,"%s · %s on %s"%[_name(helper),"flash support" if flash else "utility pressure",_name(victim)],{"damage":0})
+					_assist_event(events,helper,victim,utility,flash,0)
 				if k==8:
 					deltas[a]["damage"]+=damage
 					if bool(flags&16):
@@ -676,7 +676,7 @@ func _apply_native_trace(trace:PackedFloat64Array,site:String,events:Array,delta
 					pair_assists[_pair_index(a,helper)]+=1
 					deltas[helper]["assists"]+=1
 					deltas[helper]["damage"]+=damage
-					_event(events,"flash" if flash else ("grenade" if utility else "assist"),helper,victim,"%s · %s on %s"%[_name(helper),"flash support" if flash else ("utility pressure" if utility else "damage assist"),_name(victim)],{"damage":damage})
+					_assist_event(events,helper,victim,utility,flash,damage)
 				var p: Dictionary = players[a]
 				var ac_mode := str(p.get("ac_mode",""))
 				var board: Array = result["scoreboard"]
@@ -698,7 +698,7 @@ func _apply_native_trace(trace:PackedFloat64Array,site:String,events:Array,delta
 					if int(mate)!=victim: pair_opportunities[_pair_index(victim,int(mate))]+=1
 				alive[defending].erase(victim)
 				p["money"]=mini(16000,int(p["money"])+(100 if p["weapon"]=="AWP" else (600 if p["weapon"]=="SMG" else 300)))
-				_event(events,"kill",a,victim,"%s > %s · %s%s%s"%[_name(a),_name(victim),p["weapon"]," · HS" if hs else ""," · TRADE" if trade else ""],{"damage":100-damage,"headshot":hs,"trade":trade,"weapon":p["weapon"]})
+				_kill_event(events,a,victim,p["weapon"],100-damage,hs,trade)
 				last=victim
 
 # One confirmed event per map; never infer malicious intent from poor stats.

@@ -42,6 +42,18 @@ func _run() -> void:
 		var retained:=PackedFloat64Array()
 		var retained_bytes:=PackedByteArray()
 		var captain: Array=[Match.RoundV4.captain_quality(sim.players,sim.result["scoreboard"],0),Match.RoundV4.captain_quality(sim.players,sim.result["scoreboard"],1)]
+		# Compare shared contacts to a fresh packet for each tactic. The
+		# header must still distinguish DEFAULT from BALANCED.
+		for tactic_name in ["BALANCED","DEFAULT","FAST"]:
+			var fresh:=Bridge.new()
+			fresh.compact_live_rows=false
+			var cold:=fresh.prepare_input(sim,0,tactic_name,tactic_name,false,captain,"A")
+			var warm:=candidate.prepare_input(sim,0,tactic_name,tactic_name,false,captain,"A")
+			_check(cold.size()==WORDS and var_to_bytes(cold)==var_to_bytes(warm),"cold tactic packet "+tactic_name)
+			var expected_rows:=2 if tactic_name=="FAST" else 1
+			for seat in range(10):
+				_check(candidate.phase_cache[seat].size()==expected_rows and candidate.live_tail_rows[seat].size()==expected_rows,"only distinct contact weights cached")
+		candidate.reset()
 		for i in range(48):
 			var ct:=i%2
 			var tactic: String=Bridge.TACTICS[floori(float(i)/8.0)%3]

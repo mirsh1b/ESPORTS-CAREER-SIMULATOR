@@ -98,26 +98,19 @@ static func polish(theme: Theme, bg: Color, raised: Color, edge: Color, accent: 
 	var fill := clone_flat(theme,"ProgressBar","fill")
 	theme.set_stylebox("fill","ProgressBar",progress_fill(fill,accent))
 
-# Explicitly styled actions bypass the shared Theme. Keep their brand colors,
-# but give them consistent depth, pressed-hover feedback and keyboard outline.
-static func action(button: Button, accent: Color) -> void:
-	for key in ["normal","hover","pressed","hover_pressed"]:
-		var source: StyleBox = button.get_theme_stylebox("pressed" if key == "hover_pressed" and not button.has_theme_stylebox_override(key) else key)
-		if not source is StyleBoxFlat: continue
-		var box := source.duplicate() as StyleBoxFlat
-		box.bg_color=NeutralPalette.surface(source.bg_color)
-		box.border_color=NeutralPalette.surface(source.border_color)
-		for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
-			box.set_content_margin(side,source.get_margin(side))
-		box.set_corner_radius_all(4)
-		box.border_width_bottom = 1
-		if not button.text.is_empty() and button.icon == null:
-			box.content_margin_left=maxf(7.0,box.content_margin_left)
-			box.content_margin_right=maxf(7.0,box.content_margin_right)
-		if key == "hover_pressed": box.border_color = box.border_color.lerp(accent,0.30)
-		button.add_theme_stylebox_override(key,box)
-	var normal := button.get_theme_stylebox("normal") as StyleBoxFlat
-	if normal == null: return
+static func _finish_state(button: Button, box: StyleBoxFlat) -> void:
+	box.bg_color=NeutralPalette.surface(box.bg_color)
+	box.border_color=NeutralPalette.surface(box.border_color)
+	# Resolve implicit margins before changing any border width.
+	for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
+		box.set_content_margin(side,box.get_margin(side))
+	box.set_corner_radius_all(4)
+	box.border_width_bottom = 1
+	if not button.text.is_empty() and button.icon == null:
+		box.content_margin_left=maxf(7.0,box.content_margin_left)
+		box.content_margin_right=maxf(7.0,box.content_margin_right)
+
+static func _focus(button: Button, normal: StyleBoxFlat, accent: Color) -> void:
 	var focus := normal.duplicate() as StyleBoxFlat
 	focus.bg_color = Color.TRANSPARENT
 	focus.border_color = accent.lightened(0.16)
@@ -126,3 +119,29 @@ static func action(button: Button, accent: Color) -> void:
 	focus.shadow_size = 0
 	for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]: focus.set_content_margin(side,normal.get_margin(side))
 	button.add_theme_stylebox_override("focus",focus)
+
+# Only the button factory owns these three fresh resources. Finish them before
+# attaching them, so no intermediate overrides or theme notifications escape.
+static func install_action(button: Button, accent: Color, normal: StyleBoxFlat, hover: StyleBoxFlat, pressed: StyleBoxFlat) -> void:
+	_finish_state(button,normal)
+	_finish_state(button,hover)
+	_finish_state(button,pressed)
+	var hover_pressed := pressed.duplicate() as StyleBoxFlat
+	hover_pressed.border_color=pressed.border_color.lerp(accent,0.30)
+	button.add_theme_stylebox_override("normal",normal)
+	button.add_theme_stylebox_override("hover",hover)
+	button.add_theme_stylebox_override("pressed",pressed)
+	button.add_theme_stylebox_override("hover_pressed",hover_pressed)
+	_focus(button,normal,accent)
+
+# Existing controls may inherit shared styles or have distinct pressed states.
+static func action(button: Button, accent: Color) -> void:
+	for key in ["normal","hover","pressed","hover_pressed"]:
+		var source: StyleBox = button.get_theme_stylebox("pressed" if key == "hover_pressed" and not button.has_theme_stylebox_override(key) else key)
+		if not source is StyleBoxFlat: continue
+		var box := source.duplicate() as StyleBoxFlat
+		_finish_state(button,box)
+		if key == "hover_pressed": box.border_color = box.border_color.lerp(accent,0.30)
+		button.add_theme_stylebox_override(key,box)
+	var normal := button.get_theme_stylebox("normal") as StyleBoxFlat
+	if normal != null: _focus(button,normal,accent)

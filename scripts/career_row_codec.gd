@@ -173,7 +173,54 @@ static func _can_seal(keys: Array,columns: Array) -> bool:
 				if not key is String or typeof(value[key])>TYPE_STRING: return false
 	return true
 
-static func _decode_rows(table: Array, rows: Array, materialize: bool,seal: bool=false) -> bool:
+# A private roster fragment owns its lookup, even on parallel loads. Many
+# players made the same reputation step on the same day. Reuse only the
+# sealed scalar record, never the array or an imported extension. Positive
+# JSON floats exclude signed zero and keep exact types on a hit.
+class ReputationPool:
+	const LIMIT:=16384
+	const LIVE_ORDER:=["day","reason","before","after","delta"]
+	const SORTED_ORDER:=["after","before","day","delta","reason"]
+	var seen: Dictionary={}
+
+	static func _index(day: Variant,before: Variant,after: Variant,delta: Variant,reason: Variant,sorted_keys: bool) -> int:
+		if not reason is String or reason!="RANKED_PARTICIPATION": return -1
+		if not (day is float and day>0 and day<=10000000): return -1
+		if not (before is float and before>0 and before<=100): return -1
+		if not (after is float and after>0 and after<=100): return -1
+		if not (delta is float and delta>0 and delta<=100): return -1
+		# This is only an index. Check every value before sharing.
+		return (int(day)*10001+roundi(before*100.0))*2+int(sorted_keys)
+
+	func decode(columns: Array,rows: Array,sorted_keys: bool) -> void:
+		var days: Array=columns[2 if sorted_keys else 0]
+		var reasons: Array=columns[4 if sorted_keys else 1]
+		var starts: Array=columns[1 if sorted_keys else 2]
+		var ends: Array=columns[0 if sorted_keys else 3]
+		var deltas: Array=columns[3 if sorted_keys else 4]
+		for i in rows.size():
+			var day: Variant=days[i]
+			var before: Variant=starts[i]
+			var after: Variant=ends[i]
+			var delta: Variant=deltas[i]
+			var reason: Variant=reasons[i]
+			var key:=_index(day,before,after,delta,reason,sorted_keys)
+			if key>=0:
+				var prior: Variant=seen.get(key)
+				if prior!=null and prior.day==day and prior.before==before and prior.after==after and prior.delta==delta:
+					rows[i]=prior
+					continue
+			var row: Dictionary
+			if sorted_keys:
+				row={"after":after,"before":before,"day":day,"delta":delta,"reason":reason}
+			else:
+				row={"day":day,"reason":reason,"before":before,"after":after,"delta":delta}
+			if key>=0 and seen.size()<LIMIT:
+				row.make_read_only()
+				seen[key]=row
+			rows[i]=row
+
+static func _decode_rows(table: Array, rows: Array, materialize: bool,seal: bool=false,pool: ReputationPool=null) -> bool:
 	if table.size() not in [2,3] or not table[0] is Array: return false
 	var keys: Array=table[0]
 	var row: Dictionary={}
@@ -214,7 +261,10 @@ static func _decode_rows(table: Array, rows: Array, materialize: bool,seal: bool
 		rows.resize(count)
 		# Common, exactly ordered columns can build a row in one pass. Keep
 		# the generic decoder for custom column orders and immutable diaries.
-		if not seal and keys==["after","before","day","delta","reason"]:
+		if pool!=null and (keys==ReputationPool.LIVE_ORDER or keys==ReputationPool.SORTED_ORDER):
+			pool.decode(columns,rows,keys==ReputationPool.SORTED_ORDER)
+			return true
+		if not seal and keys==ReputationPool.SORTED_ORDER:
 			for i in count:
 				rows[i]={"after":columns[0][i],"before":columns[1][i],"day":columns[2][i],"delta":columns[3][i],"reason":columns[4][i]}
 			return true
@@ -330,7 +380,7 @@ static func _player(person: Dictionary,prior: GrowthIndex=null,next: GrowthIndex
 				tables[BONDS]=[ids,dense]
 	return [base,tables]
 
-static func _restore_player(base: Dictionary,tables: Dictionary,materialize: bool=true,seal: bool=false) -> bool:
+static func _restore_player(base: Dictionary,tables: Dictionary,materialize: bool=true,seal: bool=false,pool: ReputationPool=null) -> bool:
 	var remaining:=tables.size()
 	if tables.has(BONDS):
 		var life: Variant=base.get("career_life")
@@ -365,7 +415,7 @@ static func _restore_player(base: Dictionary,tables: Dictionary,materialize: boo
 		if not pages.is_empty() and table.size()==1:
 			if not table[0] is Array: return false
 			rows=table[0]
-		elif not _decode_rows(table,rows,materialize,seal and diary): return false
+		elif not _decode_rows(table,rows,materialize,seal and diary,pool if k=="community_reputation_history" else null): return false
 		if materialize:
 			parent[path[1]]=rows
 			if not pages.is_empty():
@@ -649,6 +699,7 @@ static func restore_parsed(rows: Variant,seal: bool) -> bool:
 static func restore(key: String,rows: Variant,seal: bool=false,link: bool=false) -> bool:
 	var players:=key==PLAYERS
 	if (players and not rows is Array) or (not players and not rows is Dictionary): return false
+	var pool:=ReputationPool.new() if players and seal and rows.size()>1 else null
 	for i in (range(rows.size()) if players else rows.keys()):
 		var wire: Variant=rows[i]
 		if not wire is Array or wire.size() not in [1,2]: return false
@@ -658,7 +709,7 @@ static func restore(key: String,rows: Variant,seal: bool=false,link: bool=false)
 		if wire.size()==2:
 			if not wire[0] is Dictionary or not wire[1] is Dictionary: return false
 			if players:
-				if not _restore_player(wire[0],wire[1],true,seal): return false
+				if not _restore_player(wire[0],wire[1],true,seal,pool): return false
 			elif not _restore_observer(wire[0],wire[1],true,link,seal and link): return false
 		rows[i]=wire[0]
 	return true

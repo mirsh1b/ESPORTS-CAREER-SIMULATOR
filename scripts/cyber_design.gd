@@ -155,36 +155,28 @@ static func action(button: Button, primary: bool, color: Color = CYAN,page: Stri
 	# disciplines (clutch, team play). Semantic warning labels remain independent.
 	if page=="TRAINING" or is_hltv(page):
 		color=page_accent(page)
-	var normal := BaseUI.surface(color.darkened(0.64) if primary else raised,color.darkened(0.28) if primary else edge,7 if page=="TRAINING" else 5)
-	if primary: normal.border_width_bottom = 2
-	var hover := BaseUI.surface(color.darkened(0.51) if primary else raised.lerp(color,0.16),color,7 if page=="TRAINING" else 5)
-	hover.shadow_color = Color.TRANSPARENT
-	hover.shadow_size = 0
+	var normal: StyleBoxFlat
+	var hover: StyleBoxFlat
 	if is_hltv(page):
 		normal=Portal.surface(Color("#236293") if primary else raised,Portal.SKY if primary else Portal.EDGE,6)
 		hover=Portal.surface(Color("#337bb0") if primary else Color("#375874"),Portal.SKY,6)
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
+	else:
+		normal=BaseUI.surface(color.darkened(0.64) if primary else raised,color.darkened(0.28) if primary else edge)
+		if primary: normal.border_width_bottom=2
+		hover=BaseUI.surface(color.darkened(0.51) if primary else raised.lerp(color,0.16),color)
+		hover.shadow_color=Color.TRANSPARENT
 	var pressed := normal.duplicate() as StyleBoxFlat
 	pressed.bg_color = color.darkened(0.60)
 	pressed.border_color = color
 	pressed.border_width_bottom = 2
-	button.add_theme_stylebox_override("pressed", pressed)
-	button.add_theme_stylebox_override("hover_pressed", pressed)
+	button.begin_bulk_theme_override()
+	BaseUI.SurfaceDetails.install_action(button,color,normal,hover,pressed)
 	button.add_theme_stylebox_override("disabled", BaseUI.surface(page_panel(page),edge.darkened(0.25),5))
 	button.add_theme_color_override("font_color", WHITE)
 	button.add_theme_color_override("font_hover_color", WHITE)
 	button.add_theme_color_override("font_pressed_color", WHITE)
 	button.add_theme_color_override("font_disabled_color", MUTED.darkened(0.16))
-	var focus := BaseUI.surface(Color.TRANSPARENT,color.lightened(0.25),2)
-	focus.set_border_width_all(2)
-	focus.content_margin_left = 0
-	focus.content_margin_right = 0
-	focus.content_margin_top = 0
-	focus.content_margin_bottom = 0
-	focus.draw_center = false
-	button.add_theme_stylebox_override("focus",focus)
-	BaseUI.SurfaceDetails.action(button,color)
+	button.end_bulk_theme_override()
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 static func width(ui) -> float:

@@ -46,10 +46,29 @@ static func _stats(row: Array) -> bool:
 # Called after migration, only by the owner of the privately restored world.
 # Compare both directions, including field order. No reference into this
 # roster survives the call. Missing, retired and custom records stay separate.
-static func compact_owned(career: Dictionary) -> void:
-	if career.get(CONTACTS) is Dictionary: _compact_contacts(career[CONTACTS])
+static func compact_owned(career: Dictionary,parallel: bool=false) -> void:
+	var players: Array=career.get("faceit_players",[])
+	var contacts: Variant=career.get(CONTACTS)
+	var chemistry: Dictionary=career.get(CHEMISTRY,{})
+	# Detached JSON gives each graph its own containers. Pass only the
+	# relevant branch and join both tasks before publishing the career.
+	var concurrent:=parallel and players.size()>=128 and not OS.has_feature("web") and OS.get_processor_count()>=6 and WorkerThreadPool.get_caller_task_id()==-1
+	var contacts_task:=-1
+	var chemistry_task:=-1
+	if concurrent:
+		if contacts is Dictionary and not contacts.is_empty():
+			contacts_task=WorkerThreadPool.add_task(_compact_contacts.bind(contacts),false,"Restore ranked contacts")
+		if not chemistry.is_empty():
+			chemistry_task=WorkerThreadPool.add_task(_compact_chemistry.bind(chemistry),false,"Restore chemistry pairs")
+	if contacts_task<0 and contacts is Dictionary: _compact_contacts(contacts)
+	_compact_bonds(players)
+	if chemistry_task<0: _compact_chemistry(chemistry)
+	if contacts_task>=0: WorkerThreadPool.wait_for_task_completion(contacts_task)
+	if chemistry_task>=0: WorkerThreadPool.wait_for_task_completion(chemistry_task)
+
+static func _compact_bonds(players: Array) -> void:
 	var by_id: Dictionary={}
-	for p in career.get("faceit_players",[]):
+	for p in players:
 		if not p.get("id") is String: continue
 		var links: Variant=p.career_life.get(BONDS)
 		if links is Dictionary and not links.is_read_only(): by_id[p.id]=links
@@ -63,9 +82,10 @@ static func compact_owned(career: Dictionary) -> void:
 			if row!=other or row.keys()!=other.keys(): continue
 			row.make_read_only()
 			by_id[b][a]=row
+
+static func _compact_chemistry(graph: Dictionary) -> void:
 	# Both the validated native projection and Chemistry.normalize return
 	# symmetric numeric pairs with string keys, in separate writable arrays.
-	var graph: Dictionary=career.get(CHEMISTRY,{})
 	for a in graph:
 		var peers: Dictionary=graph[a]
 		for b in peers:

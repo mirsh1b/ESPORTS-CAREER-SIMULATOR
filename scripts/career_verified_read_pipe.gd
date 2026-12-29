@@ -17,12 +17,14 @@ var _pending: Array[PackedByteArray] = []
 # a raw frame may be mutated at the already-authenticated section seam.
 var _current: Array[PackedByteArray] = []
 var _cursor := 0
+# The codec owns the digest type and preloads this pipe. Both streams
+# are used exclusively by the producer until stop_and_join returns.
 # Written only by the producer; observable by caller only after join.
 var decoded_frames := 0
 var decoded_bytes := 0
 var largest_packet := 0
 
-func start_read(file: FileAccess, left: int, total: int, limit: int, physical: HashingContext, logical: HashingContext) -> bool:
+func start_read(file: FileAccess, left: int, total: int, limit: int, physical: RefCounted, logical: RefCounted) -> bool:
 	_room.post()
 	return _thread.start(_produce.bind(file,left,total,limit,physical,logical), Thread.PRIORITY_LOW) == OK
 
@@ -65,7 +67,7 @@ func _reject(packet: Array[PackedByteArray]) -> bool:
 	_publish(packet)
 	return false
 
-func _produce(file: FileAccess, left: int, remaining: int, limit: int, physical: HashingContext, logical: HashingContext) -> bool:
+func _produce(file: FileAccess, left: int, remaining: int, limit: int, physical: RefCounted, logical: RefCounted) -> bool:
 	while remaining > 0:
 		_room.wait()
 		_mutex.lock()

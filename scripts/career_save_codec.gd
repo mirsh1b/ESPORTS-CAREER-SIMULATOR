@@ -89,6 +89,9 @@ class CheckpointDigest:
 	var _stock: HashingContext
 
 	func start(tables: bool) -> bool:
+		# A rejected section seam can restart the same physical stream.
+		_stock=null
+		_native=Callable()
 		if ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD) and OS.get_environment("NR_DISABLE_NATIVE")!="1":
 			_native=ClassDB.class_call_static(CORE,METHOD)
 		if not _native.is_valid():
@@ -166,15 +169,15 @@ static func read_dictionary(path: String,identity_only: bool=false,progress: Cal
 # parsing and again at slot handover. Never substitute the logical JSON hash.
 # Legacy fallback still takes its independent before/after hashes.
 static func read_dictionary_with_file_digest(path: String,progress: Callable=Callable(),rehydrate: Callable=Callable(),on_players: Callable=Callable(),allow_resident: bool=false,budget: LoadBudget=null) -> Dictionary:
-	var physical:=HashingContext.new()
-	var can_capture:=physical.start(HashingContext.HASH_SHA256)==OK
+	var physical:=CheckpointDigest.new()
+	var can_capture:=physical.start(false)
 	if can_capture:
 		var streamed:=_read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident,true,budget)
 		if budget!=null and budget.exhausted: return {}
 		if not streamed.is_empty():
 			var digest:=physical.finish().hex_encode()
 			return {"data":streamed,"digest":digest} if digest.length()==64 else {}
-	var before:=FileAccess.get_sha256(path)
+	var before:=file_digest(path)
 	if before.length()!=64: return {}
 	# Some NRZ2 files aren't section-framed. Don't retry the section parser;
 	# if the optional hash couldn't start, keep the old non-capturing route.
@@ -184,12 +187,12 @@ static func read_dictionary_with_file_digest(path: String,progress: Callable=Cal
 # Verify every fragment before retiring old copies. Retain only the identity
 # and migration flag, and bind the result to the file still on disk.
 static func read_identity_receipt(path: String) -> Dictionary:
-	var physical:=HashingContext.new()
-	if physical.start(HashingContext.HASH_SHA256)!=OK: return {}
+	var physical:=CheckpointDigest.new()
+	if not physical.start(false): return {}
 	var streamed:=_read_sectioned_dictionary(path,true,Callable(),Callable(),physical)
 	if not streamed.is_empty():
 		return {"data":streamed,"digest":physical.finish().hex_encode()}
-	var digest:=FileAccess.get_sha256(path)
+	var digest:=file_digest(path)
 	return {"data":_read_dictionary_fallback(path,true,Callable(),Callable()),"digest":digest}
 
 
@@ -297,11 +300,16 @@ class TableQueue:
 		if budget!=null and budget.commit_free>=0:
 			free=mini(free,budget.commit_free) if free>=0 else budget.commit_free
 		limit=clampi(processors-2,2,10)
-		if not background or free<4096*MIB:
+		# A row batch is capped at 2 MiB of input. A single archive field
+		# can be 128 MiB. Keep large fields bounded independently so the
+		# growing decoded roster does not serialize its remaining rows.
+		if not background or free<2560*MIB:
 			limit=mini(limit,3)
+		elif free<3072*MIB:
+			limit=mini(limit,6)
+		if not background or free<4096*MIB:
 			field_limit=2
 		elif free<6144*MIB:
-			limit=mini(limit,5)
 			field_limit=3
 		else:
 			# Leave room for roster rows when a slow archive is still running.
@@ -360,9 +368,9 @@ class TableQueue:
 		if batches_since_sample>=16:
 			set_budget(OS.get_memory_info(),OS.get_processor_count())
 			batches_since_sample=0
-			# A long roster may span a drop in available memory. Resolve
-			# earlier fields before adding another row to the smaller pool.
-			while fields.size()>field_limit:
+			# Only wait for a field when the new pool cannot accommodate
+			# even one row. The next field still observes field_limit.
+			while fields.size()>=limit:
 				if not join_field(result): return false
 		var slots:=limit
 		for field in fields:
@@ -443,7 +451,7 @@ static func _short_section_frame(part: PackedByteArray,previous_size: int) -> bo
 	if previous_size>=4*LEGACY_FRAME_CHARS or previous_size>part.size(): return false
 	return part.slice(part.size()-previous_size).get_string_from_utf8().length()<LEGACY_FRAME_CHARS
 
-static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null,on_players: Callable=Callable(),allow_resident: bool=false,defer_fields: bool=true,budget: LoadBudget=null) -> Dictionary:
+static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: CheckpointDigest=null,on_players: Callable=Callable(),allow_resident: bool=false,defer_fields: bool=true,budget: LoadBudget=null) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null: return {}
 	# FileAccess.get_length on disk seeks to the end and back. Hold this
@@ -463,8 +471,8 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if total<READ_PIPE_MIN_BYTES: budget=null
 	if budget!=null and not budget.check(): return {}
 	if physical!=null and physical.update(header)!=OK: return {}
-	var ctx:=HashingContext.new()
-	if not start_digest(ctx,tables): return {}
+	var ctx:=CheckpointDigest.new()
+	if not ctx.start(tables): return {}
 	# Keep inexpensive/identity-only reads and the serial reference available.
 	# Starting a helper never transfers ownership unless Thread.start succeeds.
 	var pipe: VerifiedReadPipe
@@ -502,13 +510,13 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		result.clear()
 		if physical!=null:
 			physical.finish()
-			if physical.start(HashingContext.HASH_SHA256)!=OK: return {}
+			if not physical.start(false): return {}
 		return _read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident,false,budget)
 	if not verified_end: return {}
 	if result.is_empty() or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return result
 
-static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe,on_players: Callable=Callable(),allow_resident: bool=false,queue: TableQueue=null,budget: LoadBudget=null) -> Dictionary:
+static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: CheckpointDigest,ctx: CheckpointDigest,pipe: VerifiedReadPipe,on_players: Callable=Callable(),allow_resident: bool=false,queue: TableQueue=null,budget: LoadBudget=null) -> Dictionary:
 	var literals: ArchiveLiterals
 	var native_archive:=not identity_only and NativeArchiveRead.enabled()
 	# Only the explicit live-game restore call may hold resident ASCII. General

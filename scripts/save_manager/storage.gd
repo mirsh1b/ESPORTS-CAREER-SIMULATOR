@@ -333,12 +333,14 @@ func _write_launcher_profile(absolute: String, career: Dictionary, display_refre
 	var summary: Dictionary={"version":1,"elo":int(career.get("elo",650)),"name":str(career.get("player_name","")),"modified":FileAccess.get_modified_time(absolute),"bytes":bytes,"saved_ms":int(Time.get_unix_time_from_system()*1000.0)}
 	# Opening the browser is not playing or saving a career. Keep launcher
 	# ordering based on the actual checkpoint, not preview completion time.
+	var prior:=""
 	if display_refresh:
 		summary["saved_ms"]=int(summary["modified"])*1000
 		var existing:=FileAccess.open(path,FileAccess.READ)
 		if existing!=null:
 			if existing.get_length()<=8192:
-				var old: Variant=JSON.parse_string(existing.get_as_text())
+				prior=existing.get_as_text()
+				var old: Variant=JSON.parse_string(prior)
 				if old is Dictionary and old.get("modified")==summary["modified"] and old.get("bytes")==bytes:
 					var saved: Variant=old.get("saved_ms")
 					if (saved is int or saved is float) and is_finite(float(saved)) and float(saved)>=0 and float(saved)<=9007199254740991.0: summary["saved_ms"]=int(saved)
@@ -346,9 +348,12 @@ func _write_launcher_profile(absolute: String, career: Dictionary, display_refre
 	summary["day"]=int(career.get("day",1)) if career.get("day") is int or career.get("day") is float else 1
 	summary["matches"]=int(career.get("matches",0)) if career.get("matches") is int or career.get("matches") is float else 0
 	summary["player_portrait"]=Portraits.choice(career)
+	var encoded:=JSON.stringify(summary)
+	# A menu refresh must still repair stale or malformed summaries.
+	if display_refresh and encoded==prior: return
 	var out:=FileAccess.open(temp,FileAccess.WRITE)
 	if out==null: return
-	out.store_string(JSON.stringify(summary))
+	out.store_string(encoded)
 	out.flush()
 	var ok:=out.get_error()==OK
 	out.close()

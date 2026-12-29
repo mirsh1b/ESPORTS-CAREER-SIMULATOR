@@ -13,6 +13,7 @@ const SocialVoice = preload("res://scripts/faceit_match_chat_social_voice.gd")
 const CatalogVoice = preload("res://scripts/faceit_match_chat_catalog_voice.gd")
 const Format = preload("res://scripts/match_score_rules.gd")
 const Personality = preload("res://scripts/npc_chat_personality.gd")
+const Conversation = preload("res://scripts/match_conversation.gd")
 const KEY := "_faceit_chat_v1"
 const VERSION := 1
 const MAX_MESSAGES := 10
@@ -58,7 +59,7 @@ static func begin(result: Dictionary,lobby: Dictionary,seed_value: int) -> Dicti
 	var roster: Array=[]
 	var seen := {}
 	var human := -1
-	var revision := clampi(int(lobby.get("_faceit_chat_revision",1)),1,17)
+	var revision := clampi(int(lobby.get("_faceit_chat_revision",1)),1,18)
 	for i in range(10):
 		var p: Dictionary=board[i]
 		var id := str(p.get("id",""))
@@ -96,13 +97,15 @@ static func _same_party(state: Dictionary,a: int,b: int) -> bool:
 		if group is Array and first in group and second in group: return true
 	return (first=="you" and second in state["party_ids"]) or (second=="you" and first in state["party_ids"])
 
-static func _available(state: Dictionary,actor: int,round_no: int) -> bool:
+static func _available(state: Dictionary,actor: int,round_no: int,quoted_serial: int=0) -> bool:
 	if actor==int(state["human"]): return false
 	var count := 0
 	var id: String=state["roster"][actor]["id"]
 	for raw in state["rows"]:
 		if raw["speaker_id"]!=id: continue
 		count+=1
+		# A human can ask about a fresh remark. Never chain exceptions for replies.
+		if quoted_serial>0 and raw.serial==quoted_serial and raw.kind!="ACK" and round_no>raw.round: continue
 		if round_no-int(raw["round"])<4: return false
 	return count<3
 
@@ -119,6 +122,7 @@ static func _speaker(state: Dictionary,target: int,channel: String,topic: String
 	for i in range(10):
 		if i==target or not _available(state,i,round_no): continue
 		if channel=="TEAM" and roster[i]["side"]!=roster[target]["side"]: continue
+		if int(state.get("revision",1))>=18 and topic in ["FINISH_WIN","FINISH_LOSS"] and roster[i].side!=roster[target].side: continue
 		if topic=="FAN" and (bool(roster[i]["pro"]) or _same_party(state,i,target)): continue
 		if int(state.get("revision",1))>=2 and topic=="FAN" and not bool(roster[target]["public_pro"]): continue
 		var traits := _traits(state,i)
@@ -194,12 +198,13 @@ static func _record_grief_event(state: Dictionary,result: Dictionary,entry: Dict
 	var rng := _rng(state,number)
 	var speaker_name := str(speaker.get("name",""))
 	var victim_name := str(victim.get("name",""))
-	var first_serial := _append_grief_line(state,actor,target,"GRIEF",number,victim_name,GRIEF_LINES,rng)
+	var modern := int(state.get("revision",1))>=18
+	var first_serial := _append_grief_line(state,actor,target,"GRIEF",number,victim_name,Conversation.GRIEF if modern else GRIEF_LINES,rng)
 	if first_serial<0:
 		var fallback := "Да, %s, я специально не стал помогать. И что?"%victim_name
 		first_serial=rows.size()+1
 		if not _append(state,actor,target,"ALL","GRIEF",number,{"ru":fallback,"en":fallback}): return false
-	var reply_serial := _append_grief_line(state,target,actor,"GRIEF_REPLY",number,speaker_name,GRIEF_REPLY_LINES,rng,first_serial)
+	var reply_serial := _append_grief_line(state,target,actor,"GRIEF_REPLY",number,speaker_name,Conversation.OBJECTION if modern else GRIEF_REPLY_LINES,rng,first_serial)
 	if reply_serial<0:
 		var fallback_reply := "Ты специально сливаешь раунд, %s? Я всё видел."%speaker_name
 		reply_serial=rows.size()+1
@@ -218,6 +223,18 @@ static func _say(state: Dictionary,target: int,channel: String,topic: String,rou
 	if actor<0: return false
 	var style := str(_traits(state,actor)["style"])
 	var name: String=state["roster"][target]["name"]
+	if int(state.get("revision",1))>=18:
+		var speaker: Dictionary=state.roster[actor]
+		var teammate: bool=speaker.side==state.roster[target].side
+		if not teammate and topic in ["HALF","CLOSE"]:
+			facts=facts.duplicate()
+			var score := str(facts.get("score","")).split(":")
+			score.reverse()
+			facts.score=":".join(score)
+		for attempt in 3:
+			var line := Conversation.moment(_traits(state,actor),topic,name,facts,teammate,_same_party(state,actor,target),speaker.role,rng)
+			if _append(state,actor,target,channel,topic,round_no,line,reply_to): return true
+		return false
 	# V6 chooses the actual core sentence from the frozen individual lexicon.
 	# Older replays retain the old RNG and composition paths.
 	if int(state.get("revision",1))>=10:
@@ -388,9 +405,11 @@ static func _already_replied(rows: Array,serial: int) -> bool:
 		if int(row.get("reply_to",0))==serial: return true
 	return false
 
-static func _reply_v2(state: Dictionary,number: int,rng: RandomNumberGenerator) -> bool:
+static func _reply_v2(state: Dictionary,number: int,rng: RandomNumberGenerator,quoted_only: bool=false) -> bool:
 	var rows: Array=state["rows"]
-	if _recent_topic(state,"ACK",number): return false
+	var modern := int(state.get("revision",1))>=18
+	var recent := _recent_topic(state,"ACK",number)
+	if recent and not modern: return false
 	var roster: Array=state["roster"]
 	for i in range(rows.size()-1,-1,-1):
 		var last: Dictionary=rows[i]
@@ -398,6 +417,9 @@ static func _reply_v2(state: Dictionary,number: int,rng: RandomNumberGenerator) 
 		if age>3: break
 		if age<1 or _already_replied(rows,int(last["serial"])): continue
 		var kind := str(last["kind"])
+		var quoted := int(last.get("reply_to",0)) if modern and kind=="PLAYER" else 0
+		if quoted_only and (quoted<=0 or age!=1): continue
+		if modern and kind!="PLAYER" and (recent or _recent_topic(state,"PLAYER",number)): continue
 		var channel := str(last["channel"])
 		var actor := -1
 		var target := -1
@@ -410,10 +432,11 @@ static func _reply_v2(state: Dictionary,number: int,rng: RandomNumberGenerator) 
 			if int(state.get("revision",1))>=17:
 				var addressed := _mention_v17(state,str(last["ru"]),channel)
 				if int(addressed["actor"])==-2: continue
-				topic=_intent_v17(str(addressed["body"]))
+				topic=Conversation.intent(addressed.body,channel) if modern else _intent_v17(str(addressed["body"]))
 			else:
 				topic=_intent(str(last["ru"]))
 			if topic.is_empty(): continue
+			if modern and age>1 and topic in ["DROP","FLASH_CALL","PLAN","CHECK"]: continue
 			if bool(last.get("ambiguous_mention",false)): continue
 			# A private friendship request requires a specific recipient.
 			if actor<0 and topic=="FRIEND": continue
@@ -422,8 +445,8 @@ static func _reply_v2(state: Dictionary,number: int,rng: RandomNumberGenerator) 
 		elif kind=="HELLO": topic="HELLO"
 		elif kind in ["CLUTCH","ACE","MULTI","EXACT_MULTI","DEFUSE","AWP_MULTI","HS_MULTI","PLANT"]: topic="PRAISE"
 		elif kind in ["FLASH","TRADE"]: topic="HELP"
-		elif kind in ["LOSS","DRY","COMEBACK"]: topic="ENCOURAGE"
-		if topic.is_empty() or actor<0 or actor==target or not _available(state,actor,number): continue
+		elif kind in ["LOSS","DRY","COMEBACK"] and not modern: topic="ENCOURAGE"
+		if topic.is_empty() or actor<0 or actor==target or not _available(state,actor,number,quoted): continue
 		if channel=="TEAM" and roster[actor]["side"]!=roster[target]["side"]: continue
 		var traits := _traits(state,actor)
 		var chance := 0.18+float(traits["sociability"])*0.004
@@ -432,7 +455,9 @@ static func _reply_v2(state: Dictionary,number: int,rng: RandomNumberGenerator) 
 		if int(state.get("revision",1))>=4: chance*=Persona.response_factor(traits)
 		if rng.randf()>=chance: continue
 		var words: Dictionary
-		if int(state.get("revision",1))>=10:
+		if modern:
+			words=Conversation.reply(traits,topic,kind,roster[target].name,roster[actor].side==roster[target].side,_same_party(state,actor,target),rng,roster[actor].role,channel=="TEAM")
+		elif int(state.get("revision",1))>=10:
 			words=CatalogVoice.reply(traits,topic,channel,str(roster[target]["name"]),rng,_same_party(state,actor,target),roster[actor]["side"]==roster[target]["side"])
 		elif int(state.get("revision",1))>=9:
 			words=SocialVoice.reply(traits,topic,channel,str(roster[target]["name"]),rng,_same_party(state,actor,target),roster[actor]["side"]==roster[target]["side"])
@@ -464,7 +489,7 @@ static func can_send(result: Dictionary) -> bool:
 		if row.get("kind")=="PLAYER" and int(row.get("round",-1))==number: return false
 	return true
 
-static func player_message(state: Dictionary,result: Dictionary,raw: String,channel: String) -> bool:
+static func player_message(state: Dictionary,result: Dictionary,raw: String,channel: String,reply_to: int=0) -> bool:
 	if state.is_empty() or int(state["human"])<0 or channel not in ["ALL","TEAM"]: return false
 	var text := _clean(raw,120)
 	if text.is_empty(): return false
@@ -473,7 +498,12 @@ static func player_message(state: Dictionary,result: Dictionary,raw: String,chan
 		if row["kind"]=="PLAYER" and int(row["round"])==round_no: return false
 	if int(state.get("revision",1))>=2:
 		var mention := int(_mention_v17(state,text,channel)["actor"]) if int(state.get("revision",1))>=17 else _mention(state,text,channel)
-		if not _append(state,int(state["human"]),mention if mention>=0 else -1,channel,"PLAYER",round_no,{"ru":text,"en":text}): return false
+		if reply_to!=0:
+			if reply_to<1 or reply_to>state.rows.size() or mention<0: return false
+			var parent: Dictionary=state.rows[reply_to-1]
+			if parent.serial!=reply_to or parent.channel!=channel or parent.speaker_id!=state.roster[mention].id: return false
+			if channel=="TEAM" and parent.side!=state.roster[state.human].side: return false
+		if not _append(state,int(state["human"]),mention if mention>=0 else -1,channel,"PLAYER",round_no,{"ru":text,"en":text},reply_to): return false
 		if mention==-2: state["rows"].back()["ambiguous_mention"]=true
 		return true
 	return _append(state,int(state["human"]),-1,channel,"PLAYER",round_no,{"ru":text,"en":text})
@@ -581,14 +611,18 @@ static func _advance_v2(state: Dictionary,result: Dictionary,entry: Dictionary,f
 			_fact_candidate(candidates,"CLUTCH",actor,"ALL",winner_score)
 			critical=true
 	for raw in rows:
-		if raw["kind"]!="PLAYER" and number-int(raw["round"])<(1 if final or critical else 2): return
+		if raw["kind"]!="PLAYER" and number-int(raw["round"])<(1 if final or critical else 2):
+			if int(state.revision)>=18 and number-int(raw["round"])==1:
+				_reply_v2(state,number,rng,true)
+			return
 	# An actual deciding ace or clutch takes priority over a generic GG.
 	if final:
 		for candidate in candidates:
 			if _say(state,int(candidate[1]),str(candidate[2]),str(candidate[0]),number,rng,0,candidate[3]): return
 		var side := winner if rng.randf()<0.65 else loser
 		var topic := "FINISH_WIN" if side==winner else "FINISH_LOSS"
-		_say(state,_side_target(side,rng),"TEAM",topic,number,rng,0,{"score":_score(entry,side)})
+		var scope := "ALL" if int(state.revision)>=18 else "TEAM"
+		_say(state,_side_target(side,rng),scope,topic,number,rng,0,{"score":_score(entry,side)})
 		return
 	if not critical and _reply_v2(state,number,rng): return
 	for i in range(mini(10,delta.size())):
@@ -661,6 +695,8 @@ static func _advance_v2(state: Dictionary,result: Dictionary,entry: Dictionary,f
 	# Pace low-value commentary; rare highlights can still be noticed.
 	var chance := 0.9 if critical else (0.53 if candidates.size()>1 else 0.22)
 	if rng.randf()>chance: return
+	if int(state.revision)>=18:
+		Conversation.prioritize(candidates,state)
 	for candidate in candidates:
 		if _say(state,int(candidate[1]),str(candidate[2]),str(candidate[0]),number,rng,0,candidate[3]): return
 

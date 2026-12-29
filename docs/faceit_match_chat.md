@@ -118,3 +118,13 @@ Added 100 previously procedural named roster entries: 9 with public material ref
 ## Revision 17 — friend-playtest hardening
 
 Literal @mention resolution now uses the longest eligible full nickname, rejects multiple or ambiguous mentions, and removes the entire nickname before interpreting the message. Conservative response classification avoids acknowledging negative/insulting phrases as praise. Human messages can repeat in later rounds; the one-per-round and global 8–10 limit remain. Warm-up fan probability reduced to 20% for new matches. Composer checks the current simulator/result before submitting, hides reply controls when finished/exhausted, and disables writing for non-player matches. Existing Russian-only localization contract is retained. No balance, save schema or combat changes; prior NPC generation revisions remain selected for old frozen lobbies. Static review only, no engine build, CI, or simulation.
+
+## Версия 18 — чат матча
+
+В новых лобби `scripts/match_conversation.gd` выбирает короткую реплику по событию завершённого раунда. Например, клатч важнее установки бомбы. Учитываются сторона, роль, характер и совместная игра в пати. Персональные реплики вымышлены и доступны только на узнаваемом аккаунте из игрового каталога. Старые лобби сохраняют свою версию генерации, записанные сообщения остаются без изменений.
+
+«Ответить» выбирает канал исходной реплики и вставляет ник. Цитата ссылается на номер сообщения и отображается только для доступного собеседника в том же канале. У команды и общего канала отдельные черновики на время работы панели. Быстрая фраза дополняет текст, отправка происходит по кнопке или Enter. Вопрос о плане, просьба дать флешку или дроп могут вызвать ответ напарника. Диалог не управляет закупом, боем или добавлением в друзья.
+
+Если игрок цитирует свежую реплику, её автор может ответить уже в следующем раунде. Это исключение из паузы не распространяется на повторные ответы и не увеличивает лимит сообщений. Игроки не отвечают на устаревшие вопросы о плане, закупе, флешке или связи.
+
+Проверка `tests/match_conversation_test.gd` охватывает каталог, упоминания, видимость переписки, сохранённые реплики, действия в панели и совпадение событий, экономики и состояния генератора боя между версиями 17 и 18.

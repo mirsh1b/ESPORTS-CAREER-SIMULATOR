@@ -534,6 +534,6 @@ func _event(events: Array, kind: String, actor: int, target: int, message: Strin
 	if not extra.is_empty(): e.merge(extra)
 	events.append(e)
 
-func send_match_chat(text: String,channel: String) -> bool:
+func send_match_chat(text: String,channel: String,reply_to: int=0) -> bool:
 	if finished or result.is_empty(): return false
-	return MatchChat.player_message(match_chat_state,result,text,channel)
+	return MatchChat.player_message(match_chat_state,result,text,channel,reply_to)

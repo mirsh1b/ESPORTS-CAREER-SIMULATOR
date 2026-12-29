@@ -11,6 +11,7 @@ const AdvancedVoice = preload("res://scripts/faceit_match_chat_public_voices.gd"
 const PressureVoice = preload("res://scripts/faceit_match_chat_pressure_voice.gd")
 const SocialVoice = preload("res://scripts/faceit_match_chat_social_voice.gd")
 const CatalogVoice = preload("res://scripts/faceit_match_chat_catalog_voice.gd")
+const Conversation = preload("res://scripts/match_conversation.gd")
 const StreamerCatalog = preload("res://scripts/russian_streamers.gd")
 const ReferenceNames = preload("res://scripts/npc_nicknames.gd")
 
@@ -123,7 +124,10 @@ static func _chat_profile(c: Dictionary,profile: Dictionary,row: Dictionary) -> 
 	var pressure_voice := PressureVoice.freeze(str(row.get("account_uid","")),handle)
 	var social_voice := SocialVoice.freeze(str(row.get("account_uid","")),handle)
 	var catalog_voice := CatalogVoice.freeze(str(row.get("account_uid","")),public_id,handle,str(profile.get("role",profile.get("preferred_role",""))))
-	return {"pro":pro,"public_pro":publicly_known,"public_club":public_club,"elo":int(profile.get("elo",0)),"voice":{"style":persona["style"],"sociability":voice["sociability"],"patience":voice["patience"],"ambition":voice["ambition"],"delivery":delivery,"persona":persona,"speech":speech,"advanced_voice":advanced,"pressure_voice":pressure_voice,"social_voice":social_voice,"catalog_voice":catalog_voice}}
+	var snapshot := {"pro":pro,"public_pro":publicly_known,"public_club":public_club,"elo":int(profile.get("elo",0)),"voice":{"style":persona["style"],"sociability":voice["sociability"],"patience":voice["patience"],"ambition":voice["ambition"],"delivery":delivery,"persona":persona,"speech":speech,"advanced_voice":advanced,"pressure_voice":pressure_voice,"social_voice":social_voice,"catalog_voice":catalog_voice}}
+	var lines := Conversation.freeze(handle)
+	if not lines.is_empty(): snapshot.voice.match_lines=lines.duplicate()
+	return snapshot
 
 static func freeze(c: Dictionary, lobby: Dictionary, ours: Array, theirs: Array) -> void:
 	var records := {}
@@ -150,7 +154,7 @@ static func freeze(c: Dictionary, lobby: Dictionary, ours: Array, theirs: Array)
 	for id in chat_profiles.keys():
 		if not records.has(id): chat_profiles.erase(id)
 	lobby["_faceit_chat_v1"]=chat_profiles
-	lobby["_faceit_chat_revision"]=17
+	lobby["_faceit_chat_revision"]=18
 
 # Legacy lobbies have no stamp: preserve the old slot check in Accounts.
 # New stamped lobbies fail closed for the human if the account UID changed.

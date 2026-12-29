@@ -124,8 +124,8 @@ func _main() -> void:
 	var other_button:=match_ui.find_child("ProLivePlayer_npc_poor",true,false) as Button
 	var own_button:=match_ui.find_child("ProLivePlayer_you",true,false) as Button
 	if not _require(is_instance_valid(other_button) and is_instance_valid(own_button),"Live row links preserved"): return
-	if not _require("ENTRY" in _all_text(other_button.get_parent().get_parent()) and not "OVR" in _all_text(other_button.get_parent().get_parent()),"Other live player retains role, not OVR/tooltip"): return
-	if not _require("SUPPORT  ·  OVR 81" in _all_text(own_button.get_parent().get_parent()),"Own live rating intact"): return
+	if not _require("ЭНТРИ" in _all_text(other_button.get_parent().get_parent()) and not "OVR" in _all_text(other_button.get_parent().get_parent()),"Other live player retains role, not OVR/tooltip"): return
+	if not _require("ПОДДЕРЖКА  ·  OVR 81" in _all_text(own_button.get_parent().get_parent()),"Own live rating intact"): return
 
 	var other_low:=other.duplicate(true)
 	other_low["skill"]=12.0

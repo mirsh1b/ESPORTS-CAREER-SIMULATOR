@@ -6,7 +6,7 @@ const Life=preload("res://scripts/living_world.gd")
 const Aim=preload("res://scripts/aim_hub/motivation.gd")
 const Calendar=preload("res://scripts/career_calendar.gd")
 
-func fixture(extras:int=4) -> Dictionary:
+static func fixture(extras:int=4) -> Dictionary:
 	var c:=Game.fresh_career()
 	c.day=5
 	c.calendar={"minute":1080,"energy":100}
@@ -56,7 +56,7 @@ func _initialize()->void:
 		return offer.candidates[0].id
 	var selection:=await C.captain_choices(c,pick)
 	assert(selection[own.id]==c.faceit_players[22].id)
-	assert(C.advance(c,true,"",selection)==1)
+	assert(await C.advance(c,true,"",selection)==1)
 	assert(e.results[0].maps[0].scoreboard.any(func(p):return p.id==selection[own.id] and int(p.team)==0))
 	var semi:Dictionary=e.results[0]
 	assert(semi.kind=="PLAYED" and semi.participants.size()==10 and semi.changes.size()==2)
@@ -79,17 +79,17 @@ func _initialize()->void:
 	e.final_bo=3
 	C.reserve(e,e.finalists)
 	C.Activity.LifeTime.reserve(c.faceit_players[9],5,C.TIME,30,"AIM DUEL")
-	assert(C.advance(c,true) in [2,3])
+	assert(await C.advance(c,true) in [2,3])
 	var final:Dictionary=C.state(c).archive[0].results[0]
 	assert(final.kind=="PLAYED" and final.changes.size()==1)
 	for m in final.maps:
 		assert(m.scoreboard.size()==10 and m.scoreboard.any(func(p):return p.id==final.changes[0]["in"]))
-	assert(C.advance(c,true)==0)
+	assert(await C.advance(c,true)==0)
 	print("PASS final: real BO3, same stand-in on all maps, single settlement")
 	c=fixture(0)
 	e=C.current(c)
 	C.Activity.LifeTime.reserve(c.faceit_players[4],5,C.TIME,30,"DEATHMATCH")
-	assert(C.advance(c,true)==0)
+	assert(await C.advance(c,true)==0)
 	assert(e.results[0].winner==0 and e.results[0].maps.is_empty() and e.results[0].reason.contains("Игрок4 — DM, нет замены"))
 	c=fixture()
 	e=C.current(c)
@@ -127,7 +127,7 @@ func _initialize()->void:
 	assert(shown.size()==3 and c.faceit_players[20].id in shown and c.faceit_players[22].id in shown and c.faceit_players[23].id in shown)
 	assert(not c.faceit_players[19].id in shown and not c.faceit_players[21].id in shown and not c.faceit_players[24].id in shown)
 	c.faceit_players[20].elo=2401
-	assert(C.advance(c,true,"",selection)==0)
+	assert(await C.advance(c,true,"",selection)==0)
 	assert(e.results[0].kind=="FORFEIT" and e.results[0].reason.contains("замена недоступна"))
 	print("PASS team average ceiling, known contacts only, blocked and stale choice")
 	c=fixture()
@@ -160,7 +160,7 @@ func _initialize()->void:
 		return picks.back()
 	selection=await C.captain_choices(c,repeat_pick)
 	assert(picks.size()==2 and selection.size()==2)
-	assert(C.advance(c,true,"",selection)==1 and e.results[0].changes.size()==2)
+	assert(await C.advance(c,true,"",selection)==1 and e.results[0].changes.size()==2)
 	print("PASS two captain decisions use the same registered five and distinct substitutes")
 	c=fixture()
 	e=C.current(c)
@@ -169,6 +169,6 @@ func _initialize()->void:
 	C.Activity.LifeTime.reserve(c.faceit_players[0],5,C.TIME,30,"DEATHMATCH")
 	selection=await C.captain_choices(c,repeat_pick)
 	assert(selection.is_empty() and picks.size()==2)
-	assert(C.advance(c,true)==1 and e.results[0].changes.size()==1)
+	assert(await C.advance(c,true)==1 and e.results[0].changes.size()==1)
 	print("PASS NPC captain handles a replacement without prompting the player")
 	quit()

@@ -3,6 +3,7 @@ const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 
 const ClubNames = preload("res://scripts/game_data.gd")
 
+const RU = preload("res://scripts/interface/ru.gd").RU
 const Art = preload("res://scripts/visual_assets.gd")
 const Format = preload("res://scripts/match_score_rules.gd")
 
@@ -48,7 +49,10 @@ static func _label(ui,parent: Control,value: String,size: int,color: Color=INK,s
 	if strong: label.add_theme_font_override("font",_font_bold())
 	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Ellipsis gives labels zero minimum width. Preserve intrinsic widths for
+	# inline badges, the HLTV masthead, score separator and round details.
+	if not (parent is HBoxContainer or parent is PanelContainer):
+		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	return label
 
 static func _skin(fill: Color,tint: Color=LINE,radius: int=8,accented: bool=false) -> StyleBoxFlat:
@@ -141,7 +145,7 @@ static func _event_totals(result: Dictionary) -> Dictionary:
 
 static func _team_data(result: Dictionary,session: Dictionary,side: int) -> Dictionary:
 	var key: String="0" if side==0 else "1"
-	var meta: Dictionary=result.get("team_meta",{}).get(key,{})
+	var meta: Dictionary=session.get("team_meta",result.get("team_meta",{})).get(key,{})
 	if meta.is_empty():
 		var roster: Array=result.get("lobby",{}).get("ours" if side==0 else "theirs",[])
 		var fallback: String=str(roster[0].get("team_tag",roster[0].get("club_tag","TEAM")) if not roster.is_empty() else ("TEAM A" if side==0 else "TEAM B"))
@@ -193,7 +197,7 @@ static func _team_identity(ui,parent: Control,team: Dictionary,side: int,team_ze
 	var tint: Color=_side_tint(team_zero_ct,side)
 	var row:=_h(parent,9)
 	var logo_size:=58 if large else 40
-	var logo:=Art.view(Art.logo(str(team.get("tag","TEAM"))),Vector2(logo_size,logo_size))
+	var logo:=Art.view(Art.logo(str(team.get("mark",team.get("tag","TEAM")))),Vector2(logo_size,logo_size))
 	var stack:=VBoxContainer.new()
 	stack.add_theme_constant_override("separation",2)
 	stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -263,7 +267,7 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 	if ui.get_viewport_rect().size.x>=1050.0: preload("res://scripts/ui_workspace_art.gd").place(masthead,"PRO_LIVE",Vector2(48,29))
 	var brand:=_label(null,masthead,"HLTV",22,INK,true)
 	masthead.add_child(brand)
-	var slash:=_label(null,masthead,"/  ПРО-СЦЕНА",10,MUTED,true)
+	var slash:=_label(null,masthead,"/  МИКСЫ" if session.get("mix_cup",false) else "/  ПРО-СЦЕНА",10,MUTED,true)
 	masthead.add_child(slash)
 	var tier:=_label(null,masthead,str(session.get("tier","PRO"))+"  ·  "+("ПРАК" if session.get("scrim",false) else "ПРОСМОТР" if bool(session.get("trial_match",false)) else "ОФИЦИАЛЬНЫЙ МАТЧ"),10,Color("#c1d0df"),true)
 	tier.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -285,7 +289,9 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 	var center:=_v(body,3)
 	center.custom_minimum_size.x=205
 	center.alignment=BoxContainer.ALIGNMENT_CENTER
+	var series:=int(session.get("best_of",1))>1 and bool(session.get("mix_cup",false))
 	var score_caption:=_label(null,center,"СЧЁТ МАТЧА" if ui.ui_language=="ru" else "MATCH SCORE",8,FAINT,true)
+	if series: score_caption.text="СЧЁТ КАРТЫ"
 	score_caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	center.add_child(score_caption)
 	var score:=_h(center,3)
@@ -298,13 +304,14 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 	var rounds: Array=result.get("rounds",[])
 	var format_caption:=Format.label(Format.version_of(result))+"  ·  BO1"
 	if ui.ui_language=="ru": format_caption=Format.label(Format.version_of(result))+"  ·  ОДНА КАРТА"
+	if session.get("mix_cup",false): format_caption=Format.label(Format.version_of(result))+"  ·  BO%d"%session.best_of
 	var round_text:=_label(null,center,map_name+"  ·  "+format_caption,10,Color("#c6d3e1"),true)
 	round_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	center.add_child(round_text)
 	var stage_text:=stage
 	if ui.ui_language=="ru":
 		if stage=="PRE-MATCH": stage_text="ПРЕДМАТЧЕВАЯ СТУДИЯ"
-		elif stage=="FINAL": stage_text="МАТЧ ЗАВЕРШЁН"
+		elif stage=="FINAL": stage_text="КАРТА ЗАВЕРШЕНА" if series else "МАТЧ ЗАВЕРШЁН"
 		elif stage.begins_with("HALFTIME"): stage_text="СМЕНА СТОРОН"
 		elif stage.begins_with("OVERTIME"): stage_text="ОВЕРТАЙМ · СМЕНА СТОРОН"
 		elif stage.begins_with("LIVE"): stage_text=stage.replace("LIVE · ROUND ","МАТЧ ИДЁТ · РАУНД ")
@@ -317,7 +324,7 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 	_team_identity(ui,right,_team_data(result,session,1),1,team_zero_ct,true)
 	_map_tile(body,map_name,rounds.size(),Format.label(Format.version_of(result)),ui.ui_language=="ru")
 	var meta:=_h(frame,8)
-	var opponent:=_label(null,meta,ClubNames.club_display_name(str(session.get("opponent","OPPONENT"))),10,MUTED,false)
+	var opponent:=_label(null,meta,ClubNames.club_display_name(str(session.get("opponent","Соперник"))),10,MUTED,false)
 	opponent.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	meta.add_child(opponent)
 	var fmt:=Format.label(Format.version_of(result))
@@ -344,8 +351,12 @@ static func _value(parent: Control,value: String,width: int,color: Color=INK,str
 	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(label)
 
+static func _role_name(player: Dictionary) -> String:
+	var key:=str(player.get("role","ИГРОК"))
+	return str(RU.get(key,key))
+
 static func _player_role_caption(player: Dictionary) -> String:
-	var role:=str(player.get("role","PLAYER")).replace("_"," ").to_upper()
+	var role:=_role_name(player)
 	return role+"  ·  OVR "+str(int(player.get("ovr",0))) if str(player.get("id",""))=="you" else role
 
 static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary,side: int,stage: String,totals: Dictionary,team_zero_ct: bool) -> void:
@@ -357,7 +368,7 @@ static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary
 	var box:=_card(parent,Color("#101b28"),tint,true,8)
 	box.name="ProLiveTeamHome" if side==0 else "ProLiveTeamAway"
 	var top:=_h(box,8)
-	top.add_child(Art.view(Art.logo(str(team.get("tag","TEAM"))),Vector2(38,38)))
+	top.add_child(Art.view(Art.logo(str(team.get("mark",team.get("tag","TEAM")))),Vector2(38,38)))
 	var title_stack:=_v(top,1)
 	title_stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var tag:=str(team.get("tag",""))
@@ -370,6 +381,7 @@ static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary
 	title_stack.add_child(_label(null,title_stack,roster_caption,9,tint,true))
 	var team_label:="TEAM A" if side==0 else "TEAM B"
 	if ui.ui_language=="ru": team_label="КОМАНДА A" if side==0 else "КОМАНДА B"
+	if session.get("human_side",-1)==side: team_label="ВАША КОМАНДА"
 	_pill(top,team_label,tint,Color("#1b2937"),9)
 	_pill(top,_side_caption(team_zero_ct,side),tint,Color("#1b2937"),8)
 	_line(box,Color(tint.r,tint.g,tint.b,0.35))
@@ -544,7 +556,7 @@ static func _killfeed(ui,parent: Control,result: Dictionary) -> void:
 		var is_headshot:=bool(raw.get("headshot",false))
 		var is_trade:=bool(raw.get("trade",false))
 		var event_tint:=Color("#e7c56e") if is_headshot else tint
-		var actor_name:=str(board[actor].get("name","UNKNOWN"))
+		var actor_name:=str(board[actor].get("name","Игрок"))
 		var target_name:=str(board[target].get("name","—")) if target>=0 and target<board.size() else "—"
 		var tile:=PanelContainer.new()
 		tile.custom_minimum_size=Vector2(172,50)
@@ -561,7 +573,7 @@ static func _killfeed(ui,parent: Control,result: Dictionary) -> void:
 		if is_headshot:
 			_pill(top,"HS",Color("#e7c56e"),Color("#302b1d"),7)
 		if is_trade:
-			_pill(top,"TRADE",GREEN,Color("#1c3028"),7)
+			_pill(top,"РАЗМЕН",GREEN,Color("#1c3028"),7)
 		var names:=_h(body,2)
 		var event_token:=str(flow.get_child_count())
 		var actor_id:=str(board[actor].get("id",""))
@@ -584,6 +596,7 @@ static func _killfeed(ui,parent: Control,result: Dictionary) -> void:
 		else:
 			names.add_child(_label(null,names,target_name,9,MUTED,false))
 		var weapon:=str(raw.get("weapon",""))
+		weapon=str({"RIFLE":"ВИНТОВКА","PISTOL":"ПИСТОЛЕТ"}.get(weapon,weapon))
 		if not weapon.is_empty():
 			body.add_child(_label(null,body,weapon,8,FAINT,false))
 			tile.tooltip_text=weapon+" · "+actor_name+" → "+target_name
@@ -641,7 +654,7 @@ static func _timeline(ui,parent: Control,result: Dictionary) -> void:
 		score.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		content.add_child(score)
 
-static func _mvp(ui,parent: Control,result: Dictionary) -> void:
+static func _mvp(ui,parent: Control,result: Dictionary,session: Dictionary) -> void:
 	var board: Array=result.get("scoreboard",[])
 	if board.is_empty(): return
 	var index:=clampi(int(result.get("mvp_index",0)),0,board.size()-1)
@@ -649,6 +662,7 @@ static func _mvp(ui,parent: Control,result: Dictionary) -> void:
 	var rounds: Array=result.get("rounds",[])
 	var round_count:=rounds.size()
 	var won:=bool(result.get("won",false))
+	if session.get("human_side",0)==1: won=not won
 	var tint: Color=GREEN if won else Color("#e5a0a0")
 	var gold:=Color("#e7c56e")
 	var box:=_card(parent,Color("#14231f") if won else Color("#24191e"),tint,true,10)
@@ -656,7 +670,8 @@ static func _mvp(ui,parent: Control,result: Dictionary) -> void:
 	var top:=_h(box,8)
 	var stack:=_v(top,2)
 	stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	stack.add_child(_label(null,stack,"★  ИГРОК МАТЧА" if ui.ui_language=="ru" else "★  PLAYER OF THE MATCH",9,gold,true))
+	var award:="★  ИГРОК КАРТЫ" if session.get("mix_cup",false) and int(session.best_of)>1 else "★  ИГРОК МАТЧА"
+	stack.add_child(_label(null,stack,award,9,gold,true))
 	var player_id:=str(player.get("id",""))
 	var player_name:=str(player.get("name","—"))
 	var player_link: Button=ui._profile_button(player_id,player_name,34,0)
@@ -664,9 +679,9 @@ static func _mvp(ui,parent: Control,result: Dictionary) -> void:
 	player_link.add_theme_font_size_override("font_size",18)
 	stack.add_child(player_link)
 	var side:=int(player.get("team",0))
-	var team:=_team_data(result,{},side)
+	var team:=_team_data(result,session,side)
 	var team_tag:=str(team.get("tag",""))
-	var team_title:=ClubNames.club_display_name(str(team.get("name",team_tag if not team_tag.is_empty() else "TEAM")))+"  ·  "+str(player.get("role","PLAYER"))
+	var team_title:=ClubNames.club_display_name(str(team.get("name",team_tag if not team_tag.is_empty() else "TEAM")))+"  ·  "+_role_name(player)
 	if not team_tag.is_empty():
 		_club_link(ui,stack,team_tag,team_title,MUTED,9)
 	else:
@@ -734,5 +749,5 @@ static func _render(ui,parent: Control,session: Dictionary,stage: String) -> voi
 	lower.add_child(timeline_column)
 	_timeline(ui,timeline_column,result)
 	if stage=="FINAL" and not board.is_empty():
-		_mvp(ui,root,result)
+		_mvp(ui,root,result,session)
 

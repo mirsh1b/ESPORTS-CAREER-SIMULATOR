@@ -95,15 +95,15 @@ func _initialize()->void:
 	assert(e["results"][0]["participants"].size()==10)
 	assert(int(A.owner(c,own)["career_life"]["amateur_maps"])==1)
 	assert(int(c["elo"])==elo and int(c["matches"])==prior)
-	assert(C.advance(c,true)==0,"duplicate settlement")
+	assert(await C.advance(c,true)==0,"duplicate settlement")
 	var saved: Dictionary=JSON.parse_string(JSON.stringify(e))
 	assert(saved["results"].size()==2 and saved["finalists"].size()==2)
 	c["day"]=6
 	# The remaining NPC final resolves even when the player does not attend.
-	C.advance(c,false)
+	await C.advance(c,false)
 	assert(C.current(c).is_empty())
 	assert(C.state(c)["archive"][0]["results"].size()==3)
-	assert(C.advance(c,true)==0)
+	assert(await C.advance(c,true)==0)
 	assert(C.state(c)["archive"].size()==1)
 	var human_maps:=int(Pro.state(c)["amateur"]["matches"])
 	print("PASS player bracket, attendance and archive")
@@ -116,12 +116,12 @@ func _initialize()->void:
 	assert(R.can_recruit(c),"NPC-only cups must not lock human recruitment")
 	assert(C.player_reserve(c,19)==0)
 	c["day"]=19
-	assert(C.advance(c,false)==0)
+	assert(await C.advance(c,false)==0)
 	assert(e["results"].size()==2)
 	assert(e["results"][0]["kind"]=="PLAYED" and e["results"][1]["kind"]=="PLAYED","NPC index zero is not the human")
 	assert(e["day"]==20)
 	c["day"]=20
-	assert(C.advance(c,false)==0)
+	assert(await C.advance(c,false)==0)
 	assert(C.current(c).is_empty())
 	var final: Dictionary=C.state(c)["archive"][0]["results"][2]
 	assert(final["best_of"]==3 and final["kind"]=="PLAYED")

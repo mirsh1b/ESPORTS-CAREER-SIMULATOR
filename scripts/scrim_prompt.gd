@@ -57,12 +57,28 @@ static func ask(ui: Control,slot: Dictionary,reminder: bool,reason: String) -> b
 	return choice
 
 static func broadcast(ui: Control,cmd) -> void:
+	await broadcast_session(ui,cmd.session)
+
+static func _cup_title(session: Dictionary,a: int,b: int) -> String:
+	var series:="BO%d"%session.best_of
+	if session.best_of>1:
+		series+="   ·   Счёт серии %d:%d   ·   Карта %d"%[a,b,session.map_number]
+	return "%s   /   %s   ·   %s   /   %s"%[session.tier,session.stage,series,session.map]
+
+static func broadcast_session(ui: Control,session: Dictionary) -> void:
+	var simulator=session.simulator
+	var cup:=bool(session.get("mix_cup",false))
 	var popup=_window(ui)
+	if cup:
+		popup.name="MixCupLive"
+		popup.title=str(session.tier)
 	var body:=U.card(popup,U.DARK,U.MINT,12)
 	body.get_parent().set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bar:=U.row(body)
-	var title:=U.label(bar,"ПРАК   /   "+str(cmd.session.map),16,U.MINT,true,true)
+	var caption:=_cup_title(session,session.wins_a,session.wins_b) if cup else "ПРАК   /   "+str(session.map)
+	var title:=U.label(bar,caption,16,U.MINT,true,true)
 	var finish:=U.button(bar,"К результату",func():popup.fast=true)
+	finish.name="LiveMapAction"
 	popup.close_requested.connect(func():popup.fast=true)
 	var scroll:=ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -70,16 +86,24 @@ static func broadcast(ui: Control,cmd) -> void:
 	var stage:=U.stack(scroll)
 	popup.min_size=Vector2i(ui.get_viewport_rect().size*0.94)
 	popup.popup_centered(popup.min_size)
-	Live.build(ui,stage,cmd.session,"PRE-MATCH")
+	Live.build(ui,stage,session,"PRE-MATCH")
 	await ui.get_tree().create_timer(0.45).timeout
-	while not cmd.finished():
-		cmd.play_round()
+	while not simulator.finished:
+		simulator.play_round()
 		if popup.fast: continue
-		Live.refresh(ui,stage,cmd.session,"LIVE · ROUND %d"%cmd.completed_rounds())
+		Live.refresh(ui,stage,session,"LIVE · ROUND %d"%simulator.result.rounds.size())
 		await ui.get_tree().create_timer(0.52*maxf(0.1,ui.match_pacing_scale)).timeout
-	Live.refresh(ui,stage,cmd.session,"FINAL")
-	title.text="ИТОГ ПРАКА    /    "+str(cmd.session.map)
+	Live.refresh(ui,stage,session,"FINAL")
 	finish.text="Закрыть"
+	if cup:
+		var won:=bool(simulator.result.won)
+		var a:=int(session.wins_a)+int(won)
+		var b:=int(session.wins_b)+int(not won)
+		title.text=_cup_title(session,a,b)
+		if not preload("res://scripts/amateur_format.gd").series_done(a,b,session.best_of):
+			finish.text="Следующая карта"
+	else:
+		title.text="ИТОГ ПРАКА    /    "+str(session.map)
 	finish.pressed.connect(popup.decided.emit.bind(true))
 	popup.close_requested.connect(popup.decided.emit.bind(true))
 	await popup.decided

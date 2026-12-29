@@ -314,7 +314,7 @@ static func _side(c: Dictionary,e: Dictionary,index: int,missed: String,used: Di
 	if team.key=="player" and not missed.is_empty(): return {"reason":missed}
 	return _resolve(c,team,int(e.day),true,e,used,choices)
 
-static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: bool,reason: String="",choices: Dictionary={}) -> int:
+static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: bool,reason: String="",choices: Dictionary={},broadcast: Callable=Callable()) -> int:
 	var day:=int(e["day"])
 	var human:=Format.human_index(e)
 	var used:=_used(e)
@@ -362,7 +362,23 @@ static func _match(c: Dictionary,e: Dictionary,ia: int,ib: int,allow_player: boo
 			load("res://scripts/club_market.gd").prepare_lobby(lobby,map_name)
 			Chemistry.freeze(c,lobby,day)
 			Plan.tactics(c,lobby,Plan.cup_teams(c,e,ia,ib,ours,theirs),map_name)
-			var result: Dictionary=load("res://scripts/match_simulator.gd").new().simulate_match(c,map_name,map_seed,lobby)
+			var simulator=load("res://scripts/match_simulator.gd").new()
+			var result: Dictionary
+			if human in [ia,ib] and broadcast.is_valid():
+				simulator.start_match(c,map_name,map_seed,lobby)
+				# Keep bracket order and simulation state intact, even when the player is B.
+				await broadcast.call({
+					"simulator":simulator,"map":map_name,"mix_cup":true,"tier":e.name,
+					"stage":"Финал" if int(e.round)==1 else "Полуфинал",
+					"best_of":bo,"map_number":n+1,"wins_a":wins_a,"wins_b":wins_b,
+					"human_side":0 if human==ia else 1,"opponent":e.teams[ib if ia==human else ia].name,
+					"team_meta":{"0":{"name":e.teams[ia].name,"mark":"A"},"1":{"name":e.teams[ib].name,"mark":"B"}}
+				})
+				# A skipped broadcast must finish the same map before settlement.
+				while not simulator.finished: simulator.play_round()
+				result=simulator.result
+			else:
+				result=simulator.simulate_match(c,map_name,map_seed,lobby)
 			var duration:=Activity.LifeTime.map_minutes(result["rounds"].size())
 			Activity.reserve_roster(c,result["scoreboard"],day,TIME+elapsed,duration,"TEAM MATCH DAY")
 			elapsed+=duration
@@ -470,13 +486,13 @@ static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 
 # Called from the authoritative calendar at 18:00, even without the player.
 # An event cannot be re-run by opening the UI, saving or loading.
-static func advance(c: Dictionary,allow_player: bool,reason: String="",choices: Dictionary={}) -> int:
+static func advance(c: Dictionary,allow_player: bool,reason: String="",choices: Dictionary={},broadcast: Callable=Callable()) -> int:
 	var e:=current(c)
 	if e.is_empty() or int(e["day"])!=int(c["day"]): return 0
 	var before:=int(Data.state(c)["amateur"].get("matches",0))
 	if int(e["round"])==0:
-		var first:=_match(c,e,0,1,allow_player,reason,choices)
-		var second:=_match(c,e,2,3,allow_player,reason,choices)
+		var first:=await _match(c,e,0,1,allow_player,reason,choices,broadcast)
+		var second:=await _match(c,e,2,3,allow_player,reason,choices,broadcast)
 		e["finalists"]=[first,second]
 		e["round"]=1
 		e["day"]=Format.final_day(e)
@@ -488,7 +504,7 @@ static func advance(c: Dictionary,allow_player: bool,reason: String="",choices: 
 				Ballot.post(c,"Вышли в финал %s! %s. Оставьте время на всю серию."%[e.name,Format.fixture(e)]+note,e)
 			else: Ballot.post(c,"Выбыли из %s. Финал %s пройдёт без нас."%[e.name,Format.Dates.date_text(int(e.day))]+note,e)
 	else:
-		var winner:=_match(c,e,int(e["finalists"][0]),int(e["finalists"][1]),allow_player,reason,choices)
+		var winner:=await _match(c,e,int(e["finalists"][0]),int(e["finalists"][1]),allow_player,reason,choices,broadcast)
 		var human:=Format.human_index(e)
 		finish(c,e,winner)
 		if human>=0 and human in e.finalists and R.active(c):

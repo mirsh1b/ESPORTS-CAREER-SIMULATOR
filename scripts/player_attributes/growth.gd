@@ -3,6 +3,12 @@ extends "res://scripts/player_attributes/common.gd"
 const Age = preload("res://scripts/player_attributes/age.gd")
 const SimBatch = preload("res://scripts/simulation_batches.gd")
 
+static func practice_limit(player: bool) -> float:
+	return DAILY_PRACTICE_LIMIT if player else NPC_DAILY_PRACTICE_LIMIT
+
+static func _full_quality(player: bool) -> float:
+	return FULL_QUALITY_BUDGET if player else NPC_FULL_QUALITY_BUDGET
+
 # Shared physical-player learning ledger. Alternate accounts use their owner's ledger.
 static func progress_state(data: Dictionary, activity_day: int = -2147483648) -> Dictionary:
 	var day := int(data["age_day"]) if activity_day == -2147483648 else activity_day
@@ -20,7 +26,7 @@ static func progress_state(data: Dictionary, activity_day: int = -2147483648) ->
 		ledger["day"] = day
 		ledger["used"] = 0.0
 		ledger["match_overflow"] = 0.0
-	ledger["used"] = clampf(float(ledger["used"]), 0.0, DAILY_PRACTICE_LIMIT)
+	ledger["used"] = clampf(float(ledger["used"]), 0.0, practice_limit(data["is_player"]))
 	ledger["match_overflow"] = clampf(float(ledger["match_overflow"]),0.0,MATCH_OVERFLOW_LIMIT)
 	for key in ["sources","counts"]:
 		var bucket: Dictionary = ledger[key]
@@ -40,11 +46,12 @@ static func practice_used_on(profile: Dictionary, day: int) -> float:
 	var data: Variant = profile.get("development")
 	var ledger: Variant = data.get("practice_v2") if data is Dictionary else null
 	if ledger is Dictionary and ledger.get("day")==day and _finite_number(ledger.get("used")):
-		return clampf(float(ledger["used"]),0.0,DAILY_PRACTICE_LIMIT)
+		return clampf(float(ledger["used"]),0.0,practice_limit(data.get("is_player",true)))
 	return 0.0
 
 static func remaining_practice(profile: Dictionary) -> float:
-	return maxf(0.0, DAILY_PRACTICE_LIMIT - float(progress_state(Age.ensure(profile))["used"]))
+	var data := Age.ensure(profile)
+	return maxf(0.0, practice_limit(data["is_player"]) - float(progress_state(data)["used"]))
 
 static func practice_quality(profile: Dictionary) -> float:
 	var condition: Dictionary = profile.get("condition", {}) if profile.get("condition", {}) is Dictionary else {}
@@ -54,22 +61,23 @@ static func practice_quality(profile: Dictionary) -> float:
 static func _fatigue_quality(fatigue: float) -> float:
 	return clampf(1.0 - 0.006 * fatigue, 0.60, 1.0)
 
-const LATE_SPAN := DAILY_PRACTICE_LIMIT - FULL_QUALITY_BUDGET
-
 # Instantaneous rate for the meter. Physical fatigue and injuries are separate.
-static func practice_rate(used: float) -> float:
-	var t := clampf((used-FULL_QUALITY_BUDGET)/LATE_SPAN,0.0,1.0)
+static func practice_rate(used: float, player: bool = true) -> float:
+	var full := _full_quality(player)
+	var t := clampf((used-full)/(practice_limit(player)-full),0.0,1.0)
 	return 1.0 - (1.0-LATE_SESSION_FACTOR)*t*t*(3.0-2.0*t)
 
 # Integral of the smoothstep penalty. Splitting a session into shorter
 # intervals must award the same credit, even when crossing the yellow line.
-static func _load_penalty(used: float) -> float:
-	var t := clampf((used-FULL_QUALITY_BUDGET)/LATE_SPAN,0.0,1.0)
-	return (1.0-LATE_SESSION_FACTOR)*LATE_SPAN*t*t*t*(1.0-0.5*t)
+static func _load_penalty(used: float, full: float, span: float) -> float:
+	var t := clampf((used-full)/span,0.0,1.0)
+	return (1.0-LATE_SESSION_FACTOR)*span*t*t*t*(1.0-0.5*t)
 
-static func practice_credit(used: float, accepted: float) -> float:
-	if used+accepted<=FULL_QUALITY_BUDGET: return accepted
-	return accepted-(_load_penalty(used+accepted)-_load_penalty(used))
+static func practice_credit(used: float, accepted: float, player: bool = true) -> float:
+	var full := _full_quality(player)
+	if used+accepted<=full: return accepted
+	var span := practice_limit(player)-full
+	return accepted-(_load_penalty(used+accepted,full,span)-_load_penalty(used,full,span))
 
 # Only uninterrupted 5 x 3 minute windows. At the
 # daily thresholds, or after decline starts (a changing total age budget),
@@ -79,7 +87,9 @@ static func try_dm_window(profile: Dictionary,data: Dictionary,keys: Array,inten
 	if float(data.age_exact)>AgeModel.decline_start(data) or not data.get("attribute_caps") is Dictionary: return false
 	var raw: float=SOURCE_UNITS.DEATHMATCH
 	var used:=float(ledger.used)
-	var limit:=FULL_QUALITY_BUDGET if used<FULL_QUALITY_BUDGET else DAILY_PRACTICE_LIMIT
+	var player: bool=data["is_player"]
+	var full:=_full_quality(player)
+	var limit:=full if used<full else practice_limit(player)
 	if limit-used<5.0*raw: return false
 	var ordered:=MECHANICS+MENTAL
 	var mask:=0
@@ -92,7 +102,7 @@ static func try_dm_window(profile: Dictionary,data: Dictionary,keys: Array,inten
 	var injury:=Injuries.practice_factor(form)
 	for step in 5:
 		if limit-used<raw: return false
-		params.append(practice_credit(used,raw))
+		params.append(practice_credit(used,raw,player))
 		params.append(_fatigue_quality(loads[start+4+2*step])*injury*clampf(intensity,0.65,1.15))
 		used+=raw
 	var pairs:=SimBatch.run([data.attributes,data.attribute_caps,params],[SimBatch.DM_GROWTH])
@@ -134,9 +144,11 @@ static func _begin_growth(profile: Dictionary, data: Dictionary, source: String,
 	var ledger: Dictionary=dm_ledger if dm_ledger!=null else progress_state(data,activity_day)
 	var used := float(ledger["used"])
 	var raw := float(SOURCE_UNITS.get(source, 0.0))*maxf(0.0,unit_scale)
-	var accepted := minf(raw, maxf(0.0, DAILY_PRACTICE_LIMIT - used))
-	var credit := practice_credit(used,accepted)
-	ledger["used"] = minf(DAILY_PRACTICE_LIMIT, used + accepted)
+	var player: bool=data["is_player"]
+	var limit := practice_limit(player)
+	var accepted := minf(raw, maxf(0.0, limit - used))
+	var credit := practice_credit(used,accepted,player)
+	ledger["used"] = minf(limit, used + accepted)
 	# Only full matches may learn beyond the normal daily budget. Each 0.8
 	# additional load grants less credit; the finite reserve prevents farming.
 	if source in MATCH_SOURCES:

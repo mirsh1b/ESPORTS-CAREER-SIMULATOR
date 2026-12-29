@@ -51,7 +51,7 @@ static func migrate_player(profile: Dictionary, data: Dictionary) -> void:
 		var exact := Dates.exact_years(born,day)
 		row["age"]=floori(exact)
 		if (row.get("peak_age") is int or row.get("peak_age") is float) and (row.get("potential") is int or row.get("potential") is float):
-			row["age_ceiling"]=AgeModel.ceiling({"age_exact":exact,"peak_age":row["peak_age"],"potential":row["potential"]})
+			row["age_ceiling"]=AgeModel.ceiling({"is_player":true,"age_exact":exact,"peak_age":row["peak_age"],"potential":row["potential"]})
 
 static func resolved_day(value: Variant, start_day: int) -> int:
 	var parts: Variant = default_date(start_day) if value==null else value

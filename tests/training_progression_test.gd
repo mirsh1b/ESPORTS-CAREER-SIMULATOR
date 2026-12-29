@@ -1,4 +1,5 @@
 extends SceneTree
+const Report = preload("res://tests/daily_test_report.gd")
 const A = preload("res://scripts/player_attributes.gd")
 const Data = preload("res://scripts/game_data.gd")
 const Form = preload("res://scripts/player_form.gd")
@@ -46,6 +47,7 @@ func _initialize() -> void:
 	assert(is_equal_approx(float(d["training_units"]),total) and d["attributes"] == saved_attrs)
 	assert(int(d["training_sessions"]) == sessions)
 	assert(is_zero_approx(float(A.progress_state(d)["last"]["gain"])))
+	Report.day(1,1,{"phase":"budget","used":A.progress_state(d)["used"],"sessions":sessions})
 	c["day"] = 2
 	A.sync_age(c,2)
 	assert(float(A.progress_state(d)["used"]) == 0.0)
@@ -138,7 +140,8 @@ func _match_parity() -> void:
 			A.practice(npc,"MIRAGE","RIFLER",1.0,true,kind,24,day)
 			assert(float(nd["attributes"]["aim"])>old,"NPC match learning skipped")
 			assert(hd["attributes"]==nd["attributes"] and hd["maps"]==nd["maps"],"Same inputs must give identical learning")
-		assert(float(nd["practice_v2"]["used"])<=A.DAILY_PRACTICE_LIMIT)
+		assert(float(nd["practice_v2"]["used"])<=A.NPC_DAILY_PRACTICE_LIMIT)
+		Report.day(day,30,{"phase":"match_parity","maps":3,"hero_used":hd.practice_v2.used,"npc_used":nd.practice_v2.used})
 	var delta := A.average(nd["attributes"],A.MECHANICS+A.MENTAL)-before
 	assert(delta>0.0 and delta<10.0)
 	assert(int(nd["practice_v2"]["counts"]["FACEIT"])==30)
@@ -166,7 +169,7 @@ func _match_parity() -> void:
 	assert(nd["practice_v2"]["sources"].has("DEATHMATCH"))
 	assert(is_equal_approx(float(nd["practice_v2"]["used"]),0.8+0.9/3.0+0.18+0.045))
 	for i in range(50): A.train_npc(npc,"RIFLER",1.0,32)
-	assert(is_equal_approx(float(nd["practice_v2"]["used"]),A.DAILY_PRACTICE_LIMIT))
+	assert(is_equal_approx(float(nd["practice_v2"]["used"]),A.NPC_DAILY_PRACTICE_LIMIT))
 	var full: Dictionary=nd["attributes"].duplicate(true)
 	A.practice_dm_credit(npc,nd,["aim"],1.0,32)
 	assert(nd["attributes"]==full,"DM bypassed the shared daily practice budget")

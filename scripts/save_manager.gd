@@ -908,8 +908,7 @@ func prepare_new_slot(slot: int, nickname: String, role: String = "ENTRY", birth
 	if accounts == null:
 		return {}
 	var state: Variant = accounts.call("state",fresh)
-	# Don't expose the player-selected age to the NPC-only prehistory. The
-	# generator installs it at arrival and removes this private handoff field.
+	# The hero turns 18 on arrival, after the NPC-only world history.
 	fresh[CreationBirth.PENDING_FIELD]=birth_day
 	return fresh if state is Dictionary and not state.is_empty() else {}
 

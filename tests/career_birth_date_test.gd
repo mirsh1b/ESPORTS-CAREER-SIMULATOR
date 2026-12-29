@@ -26,30 +26,28 @@ func _run() -> void:
 	for days: int in Dates.WORLD_HISTORY_DAYS:
 		var start := Dates.career_start_day(days)
 		assert(Dates.exact_years(Dates.date(Birth.resolved_day(null,start)),start)==18.0)
-		for age in range(18,24):
-			var choice := Birth.default_date(start,age)
-			var birth := Birth.resolved_day(choice,start)
-			assert(birth!=Dates.INVALID_DAY and Dates.exact_years(Dates.date(birth),start)==float(age))
+		var birthday := Birth.resolved_day(null,start)
+		assert(Birth.valid_day(float(birthday),start))
+		assert(not Birth.valid_day(birthday-1,start) and not Birth.valid_day(birthday+1,start))
+		for age in range(19,24):
+			var date := Birth.default_date(start)
+			date.x-=age-18
+			assert(Birth.resolved_day(date,start)==Dates.INVALID_DAY)
+		for pending in [false,true]:
 			var arrival := Data.fresh_career()
 			var development := Attributes.ensure(arrival)
 			arrival["day"]=start
 			arrival["_world_generation_active"]=true
-			if age!=18: arrival[Birth.PENDING_FIELD]=birth
+			if pending: arrival[Birth.PENDING_FIELD]=birthday
 			assert(Task._apply_arrival_birth(arrival,start))
-			assert(development["age_exact"]==float(age) and development["training_start_day"]==start)
-			var expected_cap := float([85.0,89.0,93.0,96.5,99.0,99.0][age-18])
-			assert(Attributes.age_ceiling(development)==expected_cap)
-			assert(development["history_v1"][0]["age_ceiling"]==expected_cap)
+			assert(development["age_exact"]==18.0 and development["training_start_day"]==start)
+			assert(Attributes.age_ceiling(development)==85.0)
+			assert(development["history_v1"][0]["age_ceiling"]==85.0)
 			assert(development["history_v1"].size()==1 and development["history_v1"][0]["day"]==start)
-	assert(Birth.resolved_day(Vector3i(2008,12,2),quick)!=Dates.INVALID_DAY) # exactly 18
-	assert(Birth.resolved_day(Vector3i(2008,12,3),quick)==Dates.INVALID_DAY) # a day before 18
-	assert(Birth.resolved_day(Vector3i(2003,12,2),quick)!=Dates.INVALID_DAY) # exactly 23
-	assert(Birth.resolved_day(Vector3i(2002,12,3),quick)!=Dates.INVALID_DAY) # a day before 24
-	assert(Birth.resolved_day(Vector3i(2002,12,2),quick)==Dates.INVALID_DAY) # exactly 24
-	assert(Birth.resolved_day(Vector3i(2003,1,1),quick)!=Dates.INVALID_DAY)
-	assert(Birth.resolved_day(Vector3i(2003,1,1),full)==Dates.INVALID_DAY)
-	assert(Birth.resolved_day(Vector3i(2009,5,1),quick)==Dates.INVALID_DAY)
-	assert(Birth.resolved_day(Vector3i(2009,5,1),full)!=Dates.INVALID_DAY)
+	assert(Birth.resolved_day(Vector3i(2008,12,2),quick)!=Dates.INVALID_DAY)
+	assert(Birth.resolved_day(Vector3i(2008,12,3),quick)==Dates.INVALID_DAY)
+	assert(Birth.resolved_day(Vector3i(2008,12,1),quick)==Dates.INVALID_DAY)
+	assert(Birth.resolved_day(Vector3i(2009,5,1),full)==Dates.INVALID_DAY)
 	for invalid: Variant in [Vector3i(2005,2,29),Vector3i(2004,4,31),Vector3i(2005,0,9),Vector3i(2005,4,0),"2004-02-29",23]:
 		assert(Birth.resolved_day(invalid,full)==Dates.INVALID_DAY)
 	assert(Dates.days_in_month(2000,2)==29 and Dates.days_in_month(2100,2)==28)
@@ -79,7 +77,7 @@ func _run() -> void:
 	old["skin_archive_cleanup_v1"]=true
 	old["reference_roles_v3"]=true
 	var legacy_development := Attributes.ensure(old,"you")
-	assert(int(legacy_development["age"])>Birth.MAX_AGE)
+	assert(int(legacy_development["age"])>23)
 	old["world_prehistory"]={"days":360,"end_day":full,"maps":[]}
 	legacy_development.erase("player_start_day")
 	legacy_development["birth_day"]=Dates.day_from_date(Vector3i(2010,12,1))
@@ -100,12 +98,13 @@ func _run() -> void:
 	assert(not save.create_slot(2,"Персонаж","ENTRY",Vector3i(2008,12,3),1))
 	assert(not FileAccess.file_exists(save.slot_path(2)))
 	# A formerly valid selection cannot start a worker with longer history.
-	var stale := save.prepare_new_slot(2,"Персонаж","ENTRY",Vector3i(2003,1,1),1)
+	assert(save.prepare_new_slot(2,"Персонаж","ENTRY",Vector3i(2007,12,2),1).is_empty())
+	var stale := save.prepare_new_slot(2,"Персонаж","ENTRY",null,1)
 	assert(not stale.is_empty())
 	assert(Task.new().start(null,stale,360)==ERR_INVALID_PARAMETER)
 	assert(Task.generate_new(null,stale,Callable(),360).is_empty())
 
-	var chosen := Vector3i(2004,2,29)
+	var chosen := Vector3i(2009,11,26)
 	var birth_day := Dates.day_from_date(chosen)
 	var fresh := save.prepare_new_slot(2,"Персонаж","AWP",chosen,360)
 	assert(fresh.get(Birth.PENDING_FIELD)==birth_day and int(fresh["day"])==1)
@@ -117,9 +116,9 @@ func _run() -> void:
 	fresh["_world_generation_active"]=true
 	assert(Task._apply_arrival_birth(fresh,full))
 	assert(not fresh.has(Birth.PENDING_FIELD))
-	assert(int(original["birth_day"])==birth_day and int(original["age"])==23)
+	assert(int(original["birth_day"])==birth_day and int(original["age"])==18)
 	assert(original["attributes"]==initial_skills and fresh["preferred_role"]=="AWP" and int(fresh["elo"])==650)
-	assert(original["history_v1"].size()==1 and int(original["history_v1"][0]["day"])==full and int(original["history_v1"][0]["age"])==23)
+	assert(original["history_v1"].size()==1 and int(original["history_v1"][0]["day"])==full and int(original["history_v1"][0]["age"])==18)
 	fresh.erase("_world_generation_active")
 	fresh["world_prehistory"]={"days":360,"end_day":full,"maps":[]}
 	fresh["combat_history_recovery_v1"]=Recovery.VERSION
@@ -138,6 +137,17 @@ func _run() -> void:
 	var restored: Dictionary=await save.load_career_cooperative()
 	assert(not restored.is_empty() and not restored.has(Birth.PENDING_FIELD))
 	assert(int(restored["development"]["birth_day"])==birth_day and int(restored["day"])==full)
+	assert(AgeUI.birth_text(restored,full)=="26.11.2009" and restored["development"]["age_exact"]==18.0)
+	assert(AgeUI.years(restored,full+365)==18 and AgeUI.years(restored,full+366)==19)
+	# Existing slots from the age picker keep their custom birthday on disk.
+	restored["development"]["birth_day"]=Dates.day_from_date(Vector3i(2004,2,29))
+	if restored.has("career_life"): restored["career_life"]["birth_day"]=restored["development"]["birth_day"]
+	restored["development"]["age_day"]=full-1
+	Attributes.sync_age(restored,full,false)
+	assert(save.save_career(restored))
+	save.leave_slot()
+	assert(await save.open_slot_for_load(2))
+	restored=await save.load_career_cooperative()
 	assert(AgeUI.birth_text(restored,full)=="29.02.2004" and AgeUI.caption(restored,full,"ru")=="23 года")
 	var leap := Dates.day_from_date(Vector3i(2028,2,29))
 	assert(AgeUI.years(restored,leap-1)==23 and AgeUI.years(restored,leap)==24)

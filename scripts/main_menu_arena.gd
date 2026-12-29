@@ -182,7 +182,7 @@ func _warm_menu_routes() -> void:
 	# Prepare the detached normalizer before the large scene graph so a
 	# verified modern slot can normalize during compilation on a cold boot.
 	for resource_path: String in [SaveManager.SCHEMA_PATH,"res://scripts/player_portraits.gd","res://scripts/title_arena/settings_view.gd",
-			"res://scripts/career_birth_picker.gd","res://scripts/role_choice.gd","res://scripts/career_loading_art.gd"]:
+			"res://scripts/role_choice.gd","res://scripts/career_loading_art.gd"]:
 		await get_tree().process_frame
 		if transitioning or _menu_closing: return
 		if ResourceLoader.load_threaded_request(resource_path,"Script")!=OK: continue
@@ -458,29 +458,16 @@ func _start_create(slot: int) -> void:
 	creation_role = "ENTRY"
 	# The shortest real history is the default in both desktop and headless menus.
 	creation_world_days = Dates.WORLD_HISTORY_DAYS[0]
-	creation_birth_date = CreationBirth.default_date(Dates.career_start_day(creation_world_days))
 	creation_portrait = 0
 	status = ""
 	_show_view("CREATE")
 
 
-func _build_birth_picker(parent: Control, accent: Color, ink: Color, muted: Color, error: Color) -> void:
-	creation_birth_picker = load("res://scripts/career_birth_picker.gd").new()
-	creation_birth_picker.name = "MenuBirthDate"
-	parent.add_child(creation_birth_picker)
-	creation_birth_picker.setup(creation_birth_date,Dates.career_start_day(creation_world_days),accent,ink,muted,error)
-
-func _update_creation_history(days: int) -> void:
-	creation_world_days=days
-	if is_instance_valid(creation_birth_picker):
-		creation_birth_picker.set_start_day(Dates.career_start_day(days))
-
 func _wire_create_validation(start: Button, nickname_hint: Label = null) -> void:
 	var refresh := func():
 		var valid_name := SaveManager.valid_name(name_input.text)
-		var birth_error: String = creation_birth_picker.validation_error()
-		start.disabled=not valid_name or not birth_error.is_empty()
-		var reason := "Никнейм должен содержать от 2 до 20 символов." if not valid_name else birth_error
+		start.disabled=not valid_name
+		var reason := "" if valid_name else "Никнейм должен содержать от 2 до 20 символов."
 		InterfaceUI.set_button_hint(start,reason)
 		start.accessibility_description=reason
 		if nickname_hint!=null:
@@ -488,9 +475,6 @@ func _wire_create_validation(start: Button, nickname_hint: Label = null) -> void
 	name_input.text_changed.connect(func(_value: String): refresh.call())
 	name_input.text_submitted.connect(func(_value: String):
 		if not start.disabled: _create_from_input())
-	creation_birth_picker.selection_changed.connect(func(value: Vector3i):
-		creation_birth_date=value
-		refresh.call())
 	refresh.call()
 
 
@@ -579,12 +563,9 @@ func _create_from_input() -> void:
 	var nickname := name_input.text.strip_edges()
 	var slot := selected_slot
 	var world_days := creation_world_days
-	if CreationBirth.resolved_day(creation_birth_date,Dates.career_start_day(world_days))==Dates.INVALID_DAY:
-		return
 	if not SaveManager.valid_name(nickname): return
 	var role_choice: Script=load("res://scripts/role_choice.gd")
 	var role: String=role_choice.selected(creation_role_picker,creation_role)
-	var birth_date:=creation_birth_date
 	var portrait:=creation_portrait
 	transitioning = true
 	_begin_startup_capture()
@@ -597,7 +578,7 @@ func _create_from_input() -> void:
 	if not dependency_errors.is_empty():
 		_load_failed("Не удалось скомпилировать модули карьеры. " + dependency_errors + _recent_script_error())
 		return
-	var fresh: Dictionary = SaveManager.prepare_new_slot(slot,nickname,role,birth_date,world_days)
+	var fresh: Dictionary = SaveManager.prepare_new_slot(slot,nickname,role,null,world_days)
 	if fresh.is_empty():
 		_stop_startup_capture()
 		transitioning=false

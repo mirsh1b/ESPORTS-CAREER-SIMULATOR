@@ -776,7 +776,11 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 	var parallel:=defer_settlement and (scrim_mode=="1" or (tree!=null and scrim_mode!="0")) and OS.get_thread_caller_id()==OS.get_main_thread_id()
 	var queued: Array=[]
 	var reserved_ids: Dictionary={}
-	for session in p["sessions"].duplicate():
+	var scheduled: Array=p["sessions"].duplicate()
+	var cursor:=0
+	while cursor<scheduled.size():
+		var session: Dictionary=scheduled[cursor]
+		cursor+=1
 		if bool(session.get("done",false)) or int(session.get("start",TIME))!=minute: continue
 		var candidate:=_parallel_scrim_ids(session) if parallel else []
 		# Never batch malformed owner references or repeated team identities.
@@ -806,7 +810,12 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 			candidate=[]
 			for original in teams:
 				for id in original.ids: p["reserved"].erase(id)
+			var count: int=p.sessions.size()
 			teams=AmateurPlan.resolve(c,p,session,day,minute,live,allow_human)
+			# An incomplete squad can still train while its opponent plays
+			# a substitute team. Process that booking at this same boundary.
+			for i in range(count,p.sessions.size()):
+				if p.sessions[i].start==minute: scheduled.append(p.sessions[i])
 			if teams.is_empty(): continue
 			session["teams"]=teams
 		var lineups: Array=[]

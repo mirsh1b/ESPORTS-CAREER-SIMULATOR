@@ -2,7 +2,55 @@ extends "res://tests/team_life_feature_test.gd"
 const Plan=preload("res://scripts/amateur_schedule.gd")
 const Rules=preload("res://scripts/match_controller_rules.gd")
 
+func _alternate_side() -> void:
+	var c:=fixture()
+	# Find two full squads on a common evening. A third team is missing
+	# a player at kickoff. Which side was listed first cannot decide the game.
+	var day:=80
+	var ready:Array=[]
+	while day<445:
+		c.day=day
+		ready=[]
+		for p in c.faceit_players:
+			if TL.available(c,p,day,false,1080) and Plan.conflict(c,p,p.id,day,1080,100).is_empty(): ready.append(p.id)
+		if ready.size()>=15: break
+		day+=1
+	assert(ready.size()>=15)
+	var first:=ready.slice(0,5)
+	var second:=ready.slice(5,10)
+	var absent:=ready.slice(10,15)
+	mix(c,"ready",first)
+	mix(c,"alternate",second)
+	mix(c,"absent",absent)
+	for index in [0,1]:
+		var state:=c.duplicate(true)
+		var scheduled:=[team("ready",first),team("absent",absent)]
+		if index==0: scheduled.reverse()
+		var session:={"teams":scheduled,"kind":"SCRIM","duration":100}
+		var plan:={"day":day,"sessions":[],"by_person":{}}
+		var lineup:=Plan.resolve(state,plan,session,day,1080,absent,false)
+		assert(lineup.size()==2 and session.kind=="SCRIM")
+		assert(lineup[index].key=="alternate" and lineup[1-index].key=="ready")
+		assert(TL.summary(state,"absent").missed==1)
+		state=c.duplicate(true)
+		var live_plan:={"day":day,"sessions":[],"by_person":{},"ends":{},"reserved":{},"settled":false}
+		TL.state(state).plan=live_plan
+		Plan._book(live_plan,"SCRIM",scheduled,1080,100)
+		A.owner(state,absent[0]).career_life.club="SIGNED"
+		await TL.advance(state,day,false,null,true,1080)
+		assert(live_plan.settled and live_plan.sessions.size()==2)
+		assert(TL.state(state).pending_sessions.size()==2)
+		await TL.finish_due(state,Activity.LifeTime.stamp(day,1350))
+		assert(TL.summary(state,"ready").scrims==1 and TL.summary(state,"alternate").scrims==1)
+		var short_log:=TL.summary(state,"absent")
+		assert(short_log.training==1 and short_log.missed==0)
+		assert(short_log.attendance[absent[0]].present==0 and short_log.attendance[absent[1]].present==1)
+		await TL.advance(state,day,false,null,true,1080)
+		assert(TL.state(state).pending_sessions.is_empty())
+	print("PASS a full squad finds a replacement on either side and the short squad trains once")
+
 func run() -> void:
+	await _alternate_side()
 	var c:=fixture()
 	var s:=Calendar.state(c)
 	s.energy=100

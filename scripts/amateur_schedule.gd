@@ -230,11 +230,19 @@ static func resolve(c: Dictionary,p: Dictionary,session: Dictionary,day: int,at:
 					team.state(c)["notice"]="Сбор перенесён на %02d:%02d из-за усталости"%[floori((at+delay)/60.0),(at+delay)%60]
 			return []
 	if session.kind=="SCRIM" and active.size()==2:
-		if active[0].ids.size()==5 and active[1].ids.size()<5:
+		# A full five can look for another opponent from either side. Keep
+		# the player's own partial practice when their lineup falls short.
+		var missing:=0 if active[0].ids.size()<5 else 1
+		var short_team:Dictionary=active[missing]
+		if short_team.ids.size()<5 and active[1-missing].ids.size()==5 and "you" not in short_team.expected:
 			var replacement:=_alternative(c,p,active,day,at,live)
 			if not replacement.is_empty():
-				team.remember(c,active[1],day,"MISSED",reason(c,active[1]))
-				active[1]=replacement
+				if short_team.ids.size()>=3:
+					_book(p,"TRAIN",[short_team],at,90)
+					p.sessions.back()["fallback_reason"]="Неполный состав на прак"
+				else:
+					team.remember(c,short_team,day,"MISSED",reason(c,short_team))
+				active[missing]=replacement
 		if active[0].ids.size()==5 and active[1].ids.size()==5: return active
 		session["kind"]="TRAIN"
 		session["focus"]="TRAIN"

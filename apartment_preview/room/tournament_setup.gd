@@ -39,7 +39,9 @@ static func desk(d) -> void:
 	if not d.top_case:
 		d.box(Vector3(.566,.05,.334),Vector3(.25,.029,.525),"case_powder",BLACK,.004)
 		d.collider("PCCradle",Vector3(.566,.05,.334),Vector3(.25,.029,.525))
-	_wall(d)
+	var host:Node=d.root
+	while host and not host.has_meta("tier_id"):host=host.get_parent()
+	if not host or host.get_meta("tier_id")!=&"middle":_wall(d)
 	var lights:=Node3D.new()
 	lights.name="DeskWash"
 	d.root.add_child(lights)
@@ -49,7 +51,7 @@ static func desk(d) -> void:
 			var lamp:=OmniLight3D.new()
 			lamp.position=d._place*Vector3(.42*side,1.018 if high else .361,.251 if high else .151)
 			lamp.light_color=Color("ff0647") if side<0. else Color("362cff")
-			lamp.light_energy=1.48 if high else .9
+			lamp.light_energy=.93 if high else .75
 			lamp.omni_range=1.04 if high else 1.36
 			lamp.light_specular=.44
 			lights.add_child(lamp)

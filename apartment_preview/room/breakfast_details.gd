@@ -11,16 +11,19 @@ func populate() -> void:
 		&"starter":
 			push(Vector3(4.01,0,.92),wall)
 			_spices()
-			_pendant(Vector3(.113,2.50,.325),Color("b65839"),.84)
+			_pendant(Vector3(.113,2.50,.325),Color("a8271d"),.77)
 		&"middle":
 			push(Vector3(3.08,0,.958),wall)
 			_prints()
-			_bowl(Vector3(.269,.747,.311))
+			box(Vector3(-.14,.005,1.308),Vector3(1.205,.008,.592),"linen",Color("74836a"),.003)
+			for i in 12:
+				box(Vector3(-.695+i*.101,.0095,1.308),Vector3(.016,.001,.583),"cotton",Color("d4bd96"))
+			_bowl(Vector3(.269,.747,.275))
 			_pendant(Vector3(-.193,2.64,.346),Color("587c72"),.66)
 		&"high":
 			push(Vector3(3.58,0,.917),wall)
 			_coffee_bar()
-			_bowl(Vector3(.17,.739,.431))
+			_bar_details()
 	pop()
 
 func _pendant(at:Vector3,tint:Color,length:float) -> void:
@@ -36,8 +39,8 @@ func _pendant(at:Vector3,tint:Color,length:float) -> void:
 func _warm_pool(p:Vector3) -> void:
 	var light:=OmniLight3D.new()
 	light.position=_place*p
-	light.light_energy=.45
-	light.light_color=Color("ffce93")
+	light.light_energy=.92 if tier==&"starter" else .62
+	light.light_color=Color("ffb973")
 	light.light_specular=.19
 	light.omni_range=1.43
 	light.omni_attenuation=.82
@@ -92,16 +95,16 @@ func _coffee_bar() -> void:
 	collider("CoffeeDivider",Vector3(0,1.42,.017),Vector3(1.09,1.37,.048))
 	box(Vector3(0,1.42,.005),Vector3(1.09,1.37,.024),"black_glass",DARK,.009)
 	for i in 26:
-		box(Vector3(-.50+.04*i,1.425,.028),Vector3(.026,1.35,.025),"walnut",Color("956244"),.004)
+		box(Vector3(-.50+.04*i,1.425,.028),Vector3(.026,1.35,.025),"walnut",Color("7d725b"),.004)
 	for y in [1.315,1.806]:
 		box(Vector3(0,y,.131),Vector3(1.08,.025,.225),"iron",DARK,.004)
 		box(Vector3(0,y-.014,.203),Vector3(.997,.006,.014),"lamp_lining",CREAM)
 		_warm_pool(Vector3(0,y-.07,.224))
 	for i in 4:
 		var p:=Vector3(-.386+.157*i,1.328,.12)
-		cylinder(p,p+UP*.171,.062,"enamel",Color("375453") if i%2 else DARK,24)
+		cylinder(p,p+UP*.171,.062,"enamel",Color("594c45") if i%2 else DARK,24)
 		cylinder(p+UP*.166,p+UP*.19,.064,"metal",GOLD,24)
-		cylinder(p+UP*.046,p+UP*.098,.063,"paper",CREAM,24)
+		ring(p+UP*.018,UP,.062,.0015,"metal",GOLD,24,5)
 	for i in 3:
 		var p:=Vector3(.22+.092*i,1.328,.146)
 		lathe(p,[Vector2(.03,0),Vector2(.04,.074),Vector2(.035,.075),Vector2(.028,.01)],
@@ -123,3 +126,31 @@ func _coffee_bar() -> void:
 		cylinder(knob,knob+FRONT*.017,.023,"rubber",DARK)
 	cylinder(base+Vector3(0,.172,.12),base+Vector3(0,.137,.12),.04,"metal",GOLD)
 	cylinder(base+Vector3(0,.148,.12),base+Vector3(.112,.148,.205),.012,"walnut",GOLD)
+
+func _bar_details() -> void:
+	var plant:=Vector3(-.33,1.82,.125)
+	cylinder(plant,plant+UP*.121,.063,"ceramic",Color("d7c6a9"),26,.08)
+	for i in 19:
+		var b:=plant+Vector3(.06*sin(i*2.39),.112,.034*cos(i*2.39))
+		var e:=b+Vector3(.043*sin(i*2.39),.068+.057*cos(i*4.7),.062*cos(i*2.39))
+		cylinder(b,e,.002,"leaf",Color("477339"),6)
+		ellipsoid(e,Vector3(.036,.054,.018),"leaf",Color("73953e"),12,7,Basis(FRONT,i*.81))
+	var pendant:=Vector3(-.338,1.713,.412)
+	cylinder(pendant,Vector3(pendant.x,2.64,pendant.z),.004,"rubber",DARK,8)
+	cylinder(pendant,pendant+UP*.252,.037,"metal",GOLD,28)
+	cylinder(pendant-UP*.002,pendant,.031,"bulb",CREAM,28)
+	_warm_pool(pendant-UP*.063)
+	var jar:=Vector3(.312,.74,.393)
+	cylinder(jar,jar+UP*.211,.038,"rubber",Color("29282a"),32)
+	cylinder(jar+UP*.211,jar+UP*.242,.029,"metal",DARK,24)
+	ring(jar+UP*.231,UP,.029,.002,"metal",GOLD,24,6)
+	for i in 3:
+		var p:=jar+Vector3((i-1)*.009,.12,.038)
+		cylinder(p,p+Vector3(.01,.021,0),.0017,"enamel",Color("ceff07"),6)
+	for x:float in [-.30,-.129]:
+		var p:=Vector3(x,.741,.533)
+		cylinder(p,p+UP*.009,.072,"ceramic",DARK,40)
+		lathe(p+UP*.009,[Vector2(.025,0),Vector2(.041,.065),Vector2(.038,.065),Vector2(.022,.012)],"ceramic",DARK,28)
+		ring(p+UP*.074,UP,.039,.001,"metal",GOLD,28,5)
+		ring(p+Vector3(.04,.044,0),FRONT,.016,.003,"ceramic",DARK,18,6)
+		cylinder(p+UP*.06,p+UP*.062,.035,"enamel",Color("b4783e"),28)

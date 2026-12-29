@@ -6,7 +6,7 @@ var surfaces:=MID_FINISH.new()
 
 func _tiles() -> void:
 	var mat:=surfaces.get_surface("porcelain").duplicate() as StandardMaterial3D
-	mat.albedo_color=Color("ced2c3")
+	mat.albedo_color=Color("f7e9d0")
 	mat.vertex_color_use_as_albedo=false
 	for i in 5:
 		c.materials["glazed_%d"%i]=mat.duplicate()
@@ -15,11 +15,11 @@ func _tiles() -> void:
 	c.swatch("middle_socket","c2c7bf",.78,.09)
 	c.swatch("middle_pull","656e69",.51,.59)
 	c.box(n,Vector3(.854,1.34,.009),Vector3(1.572,.996,.014),"middle_joint")
-	for row in 5:
-		var y:=.920+float(row)*.187
-		for i in 6:
-			var x:=.177+float(i)*.2573
-			c.box(n,Vector3(x,y,.019),Vector3(.2538,.1836,.009),"middle_galley_tile",.00118)
+	for row in 4:
+		var y:=.971+float(row)*.227
+		for i in 22:
+			var x:=.092+float(i)*.069
+			c.box(n,Vector3(x,y,.019),Vector3(.066,.223,.009),"middle_galley_tile",.00118)
 	c.box(n,Vector3(.818,.864,.024),Vector3(1.524,.0091,.018),"middle_pull",.0015)
 	# Flush double outlet, not the starter's external conduit and utility rail.
 	var p:=Vector3(1.430,1.214,.034)
@@ -34,8 +34,8 @@ func _cabinet() -> void:
 	timber.albedo_color=Color("bfaa8e")
 	timber.vertex_color_use_as_albedo=false
 	c.materials["middle_joinery"]=timber
-	c.swatch("middle_front","819993",.72,.071)
-	c.swatch("middle_cream","c5c6b7",.795,.04)
+	c.swatch("middle_front","85977a",.72,.071)
+	c.swatch("middle_cream","ebe3d0",.795,.04)
 	c.swatch("middle_kick","636d66",.746,.11)
 	c.swatch("middle_gap","4d5550",.86,.02)
 	c.swatch("butter","b0b4a9",.71,.075)
@@ -70,6 +70,15 @@ func _cabinet() -> void:
 func _upper() -> void:
 	for i in 3:
 		var x:=.392+.459*float(i)
+		if i==1:
+			c.box(n,Vector3(x,1.821,.045),Vector3(.448,.621,.041),"middle_joinery",.003)
+			c.box(n,Vector3(x,1.946,.306),Vector3(.442,.35,.027),"middle_cream",.0059)
+			c.box(n,Vector3(x,1.762,.173),Vector3(.448,.023,.292),"middle_joinery",.003)
+			for j in 3:
+				var mug:=Vector3(x-.132+j*.127,1.523,.222)
+				c.turned(n,mug,[Vector2(.037,0),Vector2(.045,.089),Vector2(.039,.091),Vector2(.029,.013)],"middle_cream",24)
+				c.loop(n,mug+Vector3(.044,.045,0),Vector2(.021,.026),Vector2(.004,.004),"middle_cream",18,6,ROT_X)
+			continue
 		c.box(n,Vector3(x,1.821,.153),Vector3(.448,.621,.279),"middle_gap",.0039)
 		c.box(n,Vector3(x,1.821,.306),Vector3(.442,.599,.027),"middle_cream",.0059)
 		c.box(n,Vector3(x,1.525,.323),Vector3(.371,.0127,.0135),"middle_pull",.0028)
@@ -77,6 +86,9 @@ func _upper() -> void:
 	c.box(n,Vector3(.879,1.507,.180),Vector3(1.427,.030,.313),"middle_joinery",.0041)
 	var edge:=c.swatch("middle_diffuser","e1dcc5",.65,.0)
 	edge.metallic_specular=.19
+	edge.emission_enabled=true
+	edge.emission=Color("ffce82")
+	edge.emission_energy_multiplier=1.38
 	c.box(n,Vector3(.879,1.491,.266),Vector3(1.302,.0085,.023),"middle_diffuser",.0027)
 
 func _rack() -> void:

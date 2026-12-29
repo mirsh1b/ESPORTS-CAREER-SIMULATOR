@@ -8,6 +8,8 @@ const HOB:=Vector3(1.218,.893,.311)
 
 func build(parent:Node3D,craft:Craft):
 	c=craft
+	c.swatch("basalt","413d3b",.35,.13)
+	c.swatch("brass_vein","ae8a65",.33,.27)
 	n=c.part(parent,"Scullery",Vector3(6.79,0,0),-PI*.5)
 	c.collider(n,Vector3(.852,.431,.310),Vector3(1.503,.862,.605),"BaseCabinets")
 	c.collider(n,Vector3(.875,1.851,.174),Vector3(1.426,.609,.302),"UpperCabinets")
@@ -45,9 +47,9 @@ func _countertop():
 		[Vector3(.498,TOP-.016,.045),Vector3(.505,.035,.091)],
 		[Vector3(.498,TOP-.016,.563),Vector3(.505,.035,.101)]
 	]:
-		c.box(n,slab[0],slab[1],"hi_quartz",.006,Basis.IDENTITY,2)
+		c.box(n,slab[0],slab[1],"basalt",.006,Basis.IDENTITY,2)
 	c.box(n,Vector3(.855,.858,.6118),Vector3(1.501,.018,.005),"hi_ceramic_edge",.0012)
-	c.box(n,Vector3(.854,.916,.015),Vector3(1.5,.059,.030),"hi_quartz",.0015)
+	c.box(n,Vector3(.854,.916,.015),Vector3(1.5,.059,.030),"basalt",.0015)
 
 func _sink():
 	var mid:=Vector3(.498,.874,.306)
@@ -95,7 +97,13 @@ func _induction():
 		c.box(n,HOB+Vector3(-.090+.045*i,.0069,.221),Vector3(.016,.0005,.0029),"hi_diffuser",.0002)
 
 func _wall():
-	c.box(n,Vector3(.86,1.269,.012),Vector3(1.49,.746,.028),"hi_stone",.002)
+	c.box(n,Vector3(.86,1.269,.012),Vector3(1.49,.746,.028),"basalt",.002)
+	for i in 4:
+		var path:Array=[]
+		for j in 27:
+			var t:=float(j)/26.
+			path.append(Vector3(.125+i*.324+t*.399+.014*sin(t*13.+i)+.004*sin(j*2.7),.926+t*.615,.027))
+		c.tube(n,path,.0013,"brass_vein",5)
 	for seams:float in [.604,1.106]:
 		c.box(n,Vector3(seams,1.269,.027),Vector3(.002,.742,.001),"hi_ceramic_edge")
 	c.box(n,Vector3(.866,1.173,.042),Vector3(.115,.063,.029),"hi_slate",.006)
@@ -109,7 +117,7 @@ func _storage():
 	for width:Array in [[.349,.365],[.705,.341],[1.053,.358],[1.419,.352]]:
 		var x:float=width[0]
 		var w:float=width[1]
-		c.box(n,Vector3(x,1.852,.318),Vector3(w-.008,.607,.029),"hi_walnut",.006,Basis.IDENTITY,2)
+		c.box(n,Vector3(x,1.852,.318),Vector3(w-.008,.607,.029),"hi_slate",.006,Basis.IDENTITY,2)
 		c.box(n,Vector3(x,1.568,.337),Vector3(w-.036,.014,.006),"hi_bronze",.0022)
 	c.box(n,Vector3(.858,1.546,.248),Vector3(1.404,.013,.043),"hi_frame",.002)
 	c.box(n,Vector3(.857,1.539,.252),Vector3(1.374,.0046,.018),"hi_diffuser",.0014)
@@ -142,8 +150,7 @@ func _bistro(parent:Node3D):
 	c.turned(bar,Vector3(.148,.759,-.225),[Vector2(.025,0),Vector2(.032,.003),Vector2(.035,.076),Vector2(.033,.081),
 		Vector2(.030,.08),Vector2(.024,.008)],"hi_hard_white",24)
 	c.loop(bar,Vector3(.182,.799,-.225),Vector2(.018,.021),Vector2(.0033,.0033),"hi_hard_white",18,6,Basis(Vector3.RIGHT,PI*.5))
-	var magazine:=Vector3(.370,.744,.19)
-	var angle:=Basis(Vector3.UP,-.13)
-	c.box(bar,magazine,Vector3(.166,.007,.211),"hi_canvas",.001,angle)
-	for page:int in 6:
-		c.box(bar,magazine+Vector3(.0,.0045,.014+page*.019),Vector3(.119-.003*page,.00054,.0015),"hi_slate",0.,angle)
+	# Stool slides under the counter, clear of the service aisle.
+	c.cyl(bar,Vector3(.588,.22,.077),.024,.44,"hi_frame",20)
+	c.cyl(bar,Vector3(.588,.022,.077),.165,.025,"hi_frame",32)
+	c.cyl(bar,Vector3(.588,.464,.077),.159,.062,"hi_leather",36)

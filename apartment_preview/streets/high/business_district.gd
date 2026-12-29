@@ -71,6 +71,9 @@ func _tower(x:float,z:float,width:float,height:float,count:int,twist:float,slope
 			var b:=prev[k]
 			var d:=row[i]
 			var e:=row[k]
+			# Keep one glass draw call. Each tower has its own tint, crown
+			# and floor rhythm, independent of the atlas offset.
+			facade.set_color(Color(clampf((x+120.)/246.,0.,1.),float(j)/sections,float(count)/24.))
 			facade.set_normal((d-a).cross(b-a).normalized())
 			var uv:=Vector2(i*bays+roundf(x)*11,j-1+roundf(z))
 			for t:Vector2 in [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.ZERO,Vector2.ONE,Vector2.DOWN]:
@@ -82,7 +85,19 @@ func _tower(x:float,z:float,width:float,height:float,count:int,twist:float,slope
 				craft.rod(self,a,d,.155,led if i%2==0 else "alloy",5)
 			if j==sections and i%maxi(1,count/4)==0:
 				craft.cyl(self,d+Vector3.UP*.44,.25,.86,"ruby",6)
+			if count>=8 and j<sections and i%3==0:
+				craft.rod(self,a,d,.115,"alloy",5)
 		prev=row
+	if count==24:
+		# Stepped mechanical crown with a luminous observation deck.
+		var top := Vector3(x,GROUND+height,z)
+		for k in 3:
+			var r := width*(.45-.095*k)
+			craft.cyl(self,top,r,2.4,"basalt",24)
+			craft.cyl(self,top+Vector3.UP*1.14,r+.1,.33,"pearl",24)
+			top += Vector3.UP*2.35
+		craft.rod(self,top,top+Vector3.UP*13.,.58,"alloy",8,.13)
+		craft.cyl(self,top+Vector3.UP*13.,.28,.6,"ruby",6)
 
 func _shop(x:float,z:float,title:String,cafe:bool) -> void:
 	var shop:=craft.part(self,title,Vector3(x,GROUND+.134,z))

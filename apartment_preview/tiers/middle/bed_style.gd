@@ -12,6 +12,18 @@ func populate() -> void:
 	mats=BedMaterials.new()
 	super.populate()
 
+func _sew(label:String,pillow:bool) -> void:
+	if not pillow and _batches.has("plaid"):
+		var cloth:Batch=_batches.plaid
+		for i in cloth.points.size():
+			var p:=cloth.points[i]
+			var edge:=absf(p.z-3.77+.025*sin(9.*p.x))
+			if edge<.242:
+				var rib:=.87+.13*cos(p.z*266.+sin(13.*p.x))
+				cloth.colors[i]*=Color("607641")*rib if edge<.223 else Color("94a069")
+				cloth.points[i].y+=.012+.006*sin(55.*p.z+sin(11.*p.x))
+	super._sew(label,pillow)
+
 func _frame() -> void:
 	# Foam over a silent low joinery platform. Rounded legs, screw-free
 	# outside, and a high padded headboard in low-key blue-green linen.

@@ -59,6 +59,8 @@ func _led(id: String, strength: float) -> void:
 func _lighting(enabled:bool) -> void:
 	_desk.mats.power_lights(enabled)
 	if _parts.has("CaseGlow"):_parts.CaseGlow.visible=enabled
+	if _parts.has("CaseLight"):_parts.CaseLight.visible=enabled
+	if _parts.has("EdgeLights"):_parts.EdgeLights.visible=enabled
 	if _parts.has("DeskWash"):_parts.DeskWash.visible=enabled
 	if _parts.has("Wallpaper"):_parts.Wallpaper.visible=false
 	_glass_reflection(false)

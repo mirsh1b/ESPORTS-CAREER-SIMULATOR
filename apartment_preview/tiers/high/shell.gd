@@ -221,10 +221,10 @@ func _architecture():
 		c.box(fittings,dims[2]-Vector3.UP*.009,inner,"hi_diffuser",.0009)
 	# The slender bronze/leather-acoustic wall on the west is kept flush
 	# enough that the new workstation and bed preserve their rig anchors.
-	c.box(fittings,Vector3(.015,1.808,1.07),Vector3(.026,1.43,2.17),"hi_felt",.008)
+	c.box(fittings,Vector3(.015,1.313,1.07),Vector3(.026,2.536,2.17),"hi_felt",.008)
 	for col in 24:
 		var z:=.060+.090*col
-		c.box(fittings,Vector3(.036,1.802,z),Vector3(.020,1.42,.046),"hi_walnut",.004)
+		c.box(fittings,Vector3(.036,1.309,z),Vector3(.020,2.524,.046),"hi_walnut",.004)
 	# Mirror lining ties the foyer to the room without a fake wide shot.
 	# Its separately placed bronze channels read correctly in all lighting.
 	c.box(fittings,Vector3(2.84,1.558,4.087),Vector3(.67,1.38,.022),"hi_frame",.012,Basis.IDENTITY,2)

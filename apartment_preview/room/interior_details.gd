@@ -2,12 +2,11 @@ extends "res://apartment_preview/room/kit.gd"
 ## All fixed decorations share a batch per finish. Coordinates are local to
 ## the room, independent of the desk/chair transforms used for hand contacts.
 var tier:StringName
-var mono:=false
+var custom_wall:=false
 
 func populate() -> void:
 	var desk:int=preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk",0)
-	if desk==1 and tier!=&"middle":return
-	mono=desk in [1,2]
+	custom_wall=desk in [1,2,4] or (desk==3 and tier!=&"middle")
 	match tier:
 		&"starter": _postcards()
 		&"middle": _arch()
@@ -24,11 +23,26 @@ func _wash(at:Vector3, tint:Color, energy:float, reach:float) -> void:
 	root.add_child(light)
 
 func _postcards() -> void:
-	push(Vector3(.026,0,1.98),Basis(UP,PI*.5))
+	push(Vector3(.008,1.467,3.407),Basis(UP,PI*.5))
+	_pinboard()
+	pop()
+	_sneakers()
+	var foot:=Vector3(1.596,.517,5.235)
+	cylinder(foot,foot+UP*.017,.072,"metal",Color("514236"),32)
+	var pivot:=foot+Vector3(.042,.267,-.048)
+	tube([foot+UP*.012,foot+UP*.213,pivot],.009,"metal",Color("96663e"),12)
+	push(pivot,Basis(FRONT,.53))
+	lathe(Vector3.ZERO,[Vector2(.092,-.088),Vector2(.093,-.078),Vector2(.05,.024),Vector2(.032,.041),Vector2(.002,.041)],"metal",Color("56402d"),32)
+	cylinder(-UP*.089,-UP*.087,.087,"bulb",WHITE,32)
+	pop()
+	_wash(Vector3(1.44,.698,5.10),Color("ffaf48"),.32,.93)
+	_wash(Vector3(.58,.93,5.04),Color("ffad54"),.61,1.55)
+	_wash(Vector3(.31,1.81,3.46),Color("ffb968"),.31,1.36)
+	push(Vector3(.026,0,2.282),Basis(UP,PI*.5))
 	var cord:=PackedVector3Array()
-	for i in (31 if mono else 61):
+	for i in (31 if custom_wall else 61):
 		var t:=i/60.
-		var at:=Vector3(-1.61+3.16*t,2.302-.28*absf(sin(t*TAU)),.031)
+		var at:=Vector3(-1.61+3.16*t,2.321-.244*absf(sin(t*TAU)),.031)
 		cord.append(at)
 		if i%3: continue
 		cylinder(at,at-UP*.033,.008,"rubber",Color("514838"))
@@ -40,7 +54,7 @@ func _postcards() -> void:
 			box(UP*.082+FRONT*.006,Vector3(.013,.042,.011),"walnut",Color("fae3c2"),.002)
 			pop()
 	tube(cord,.002,"rubber",Color("453831"),6)
-	for x in ([-.82] if mono else [-.82,.78]): _wash(Vector3(x,2.012,.156),Color("ffb564"),.32,1.06)
+	for x in ([-.82] if custom_wall else [-.82,.78]): _wash(Vector3(x,2.012,.156),Color("ff993d"),.49,1.06)
 	pop()
 	# A battered analog wall clock to the right of the window.
 	push(Vector3(3.296,1.81,.035))
@@ -57,7 +71,10 @@ func _postcards() -> void:
 	pop()
 
 func _arch() -> void:
-	if not mono:_arch_wall()
+	if not custom_wall:_arch_wall()
+	_wash(Vector3(.473,1.49,3.727),Color("ffca83"),.65,1.56)
+	_wash(Vector3(.87,2.065,1.981),Color("ffe2aa"),.61,1.75)
+	box(Vector3(.282,1.589,3.82),Vector3(.027,.009,.594),"lamp_lining",Color("ffcb8a"))
 	# Spun copper pendant over the open shelving.
 	push(Vector3(2.612,0,1.41))
 	cylinder(UP*2.59,UP*1.951,.005,"rubber",Color("222c32"))
@@ -68,7 +85,7 @@ func _arch() -> void:
 	pop()
 
 func _studio() -> void:
-	if not mono:_studio_wall()
+	if not custom_wall:_studio_wall()
 	push(Vector3(.056,0,1.11),Basis(UP,PI*.5))
 	# Triptych of shallow metallic sound-wave reliefs on the slatted wall.
 	for i in 3:
@@ -84,24 +101,23 @@ func _studio() -> void:
 	pop()
 
 func _arch_wall() -> void:
-	# Two-tone acoustic felt and a brass-edged relief over the oak desk.
-	push(Vector3(.887,0,.137))
-	box(UP*1.632,Vector3(1.472,1.86,.009),"paper",Color("315859"),.004)
-	for i in 17:
-		box(Vector3(-.682+.085*i,1.577,.012),Vector3(.046,1.72,.016),"walnut",Color("a98664"),.003)
-	push(Vector3(.108,1.83,.036))
-	cylinder(Vector3.ZERO,FRONT*.036,.447,"rubber",Color("183739"),80)
-	ring(FRONT*.039,FRONT,.445,.008,"metal",Color("ecc583"),80)
-	cylinder(Vector3(.115,.111,.037),Vector3(.115,.111,.044),.156,"lamp_lining",Color("ffbb71"),56)
-	for band in 4:
+	# Keep the entire relief on the solid pier, including its illuminated edge.
+	push(Vector3(.821,0,.108))
+	box(UP*1.591,Vector3(1.472,1.716,.029),"metal",Color("d1aa76"),.012)
+	box(UP*1.591+FRONT*.02,Vector3(1.451,1.692,.036),"mono_weave",Color("839576"),.017)
+	push(Vector3(.038,1.873,.042))
+	cylinder(Vector3(.084,.084,.004),Vector3(.084,.084,.022),.211,"lamp_lining",Color("ffad54"),76)
+	for band in 3:
 		var ridge:=PackedVector3Array()
-		for j in 57:
-			var x:=(j/56.-.5)*(.786-.052*band)
-			var y:=-.04-.059*band+.054*sin(13.*x+band*.79)+.035*cos(7.*x-1.6*band)
-			ridge.append(Vector3(x,y,.056+.005*band))
-		tube(ridge,.012,"enamel",Color("fed595").lerp(Color("65b7ae"),band/3.),9)
+		for j in 59:
+			var u:=j/58.
+			var x:=(u-.5)*(.966-.085*band)
+			var y:=-.104-.073*band+.071*sin(TAU*u+band*.62)
+			ridge.append(Vector3(x,y,.032+.006*band))
+		tube(ridge,.017,"lamp_lining",Color("ffda9d"),12)
 	pop()
-	_wash(Vector3(.19,1.971,.412),Color("ffe0ac"),.49,1.22)
+	for x:float in [-.57,.57]:
+		_wash(Vector3(x,2.28,.144),Color("ffbd69"),.59,1.25)
 	pop()
 
 func _studio_wall() -> void:
@@ -124,4 +140,58 @@ func _studio_wall() -> void:
 		box(Vector3(0,y-.012,.067),Vector3(1.574,.009,.006),"ice_strip")
 	_wash(Vector3(-.34,1.85,.268),Color("50ddff"),.82,1.38)
 	_wash(Vector3(.28,1.87,.238),Color("ffac60"),.65,1.17)
+	pop()
+
+func _pinboard() -> void:
+	box(Vector3.ZERO,Vector3(1.122,.778,.043),"walnut",Color("c19669"),.008)
+	box(FRONT*.021,Vector3(1.06,.718,.006),"linen",Color("ad7444"),.002)
+	for side in [-1,1]:
+		box(Vector3(.54*side,0,.026),Vector3(.021,.746,.018),"walnut",Color("f7c18a"),.003)
+		box(Vector3(0,.37*side,.026),Vector3(1.1,.022,.018),"walnut",Color("eba565"),.003)
+	# Tilted souvenir prints, pushpins, two play diagrams and a cloth LAN pass.
+	for i in 2:
+		push(Vector3(-.351,.176-i*.254,.033),Basis(FRONT,.128-.246*i))
+		box(Vector3.ZERO,Vector3(.226,.216,.003),"paper",Color("ffeedb"))
+		panel(Vector3(0,.012,.002),RIGHT*.204,-UP*.161,"starter_courtyard" if i==0 else "landscape")
+		ellipsoid(UP*.098+FRONT*.007,Vector3(.012,.012,.009),"enamel",Color("9d2216"))
+		pop()
+	for i in 2:
+		push(Vector3(-.023+.129*i,.071-.201*i,.037+.009*i),Basis(FRONT,.082-.26*i))
+		box(Vector3.ZERO,Vector3(.37,.424,.003),"paper",Color("ffe0b6"))
+		var ink:=Color("594641")
+		var points:=PackedVector3Array()
+		for q:Vector2 in [Vector2(-12,14),Vector2(-12,3),Vector2(-8,3),Vector2(-8,-7),Vector2(-12,-7),Vector2(-12,-15),Vector2(7,-15),Vector2(7,-9),Vector2(14,-9),Vector2(14,9),Vector2(7,9),Vector2(7,14),Vector2(-12,14)]:
+			points.append(Vector3(q.x*.01,q.y*.01,.002))
+		tube(points,.0022,"paper",ink,5)
+		for j in 9:
+			var a:=Vector3(.077*sin(j*3.7+i),-.102+.024*j,.003)
+			box(a,Vector3(.045,.004,.001),"paper",ink)
+			if j%2==0:ring(a+UP*.016,FRONT,.009,.002,"paper",Color("bf4732"),12,4)
+		ellipsoid(UP*.189+FRONT*.008,Vector3(.012,.012,.009),"enamel",Color("9d2216"))
+		pop()
+	for i in 3:
+		push(Vector3([-.35,.247,.245][i],[-.26,.224,.097][i],.047),Basis(FRONT,-.12+i*.17))
+		box(Vector3.ZERO,Vector3(.155,.095,.002),"paper",Color("e5b34a") if i else Color("ea9076"))
+		for j in 4:
+			box(Vector3(-.006,.025-.017*j,.0014),Vector3(.108-j*.011,.003,.001),"paper",Color("5a4537"))
+		pop()
+	for s in [-1,1]:
+		tube([Vector3(.424,.309,.044),Vector3(.424+s*.044,.237,.046),Vector3(.43,-.102,.058)],.009,"cotton",Color("b12a21"),8)
+	box(Vector3(.43,-.183,.052),Vector3(.107,.161,.006),"rubber",Color("272836"),.003)
+	for j in 3:
+		box(Vector3(.43,-.209+j*.014,.056),Vector3(.081-.012*j,.006,.001),"paper",Color("eb994a"))
+	# Canvas sneakers beneath the board, tucked against the wall near the bag.
+
+func _sneakers() -> void:
+	push(Vector3(.209,0,2.218),Basis(UP,1.27))
+	for side in [-1,1]:
+		push(RIGHT*.062*side,Basis(UP,side*.09))
+		box(UP*.019,Vector3(.105,.034,.263),"rubber",Color("e8dcc5"),.016)
+		ellipsoid(Vector3(0,.048,0),Vector3(.054,.045,.129),"cotton",Color("252837"))
+		ellipsoid(Vector3(0,.072,-.061),Vector3(.052,.053,.068),"cotton",Color("303140"))
+		ellipsoid(Vector3(0,.114,-.065),Vector3(.038,.013,.046),"rubber",Color("13121b"))
+		for j in 5:
+			var p:=Vector3(0,.105-j*.006,-.007+j*.019)
+			cylinder(p-RIGHT*.029,p+RIGHT*.029,.0027,"cotton",Color("ebe3d5"),7)
+		pop()
 	pop()

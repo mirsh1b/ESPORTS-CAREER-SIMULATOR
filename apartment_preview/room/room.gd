@@ -61,6 +61,7 @@ func _starter_desk() -> void:
 	set_seated_weight(_seated)
 
 func _furnish_room() -> void:
+	_bed.training_top=true
 	_bed.assemble(self,_mats,"Bedding",2716)
 	_window.assemble(self,_mats,"CurtainsAndCarpet",6173)
 	Storage.new().assemble(self,_mats,"WallUnit",1481)
@@ -139,7 +140,7 @@ func get_apt_stations() -> Array:
 	var units := [
 		{
 			"id":"desk", "radius":1.75,
-			"approach":to_global(Vector3(1.34,0,1.80)),
+			"approach":to_global(_chair_art.approach()),
 			"eye":to_global(Vector3(.963,1.176,1.075)),
 			"focus":get_monitor_anchor().center,
 			"target":to_global(Vector3(.74,.79,1.08)),

@@ -14,6 +14,7 @@ const CatalogVoice = preload("res://scripts/faceit_match_chat_catalog_voice.gd")
 const Format = preload("res://scripts/match_score_rules.gd")
 const Personality = preload("res://scripts/npc_chat_personality.gd")
 const Conversation = preload("res://scripts/match_conversation.gd")
+const MatchVoice = preload("res://scripts/match_voice.gd")
 const KEY := "_faceit_chat_v1"
 const VERSION := 1
 const MAX_MESSAGES := 10
@@ -59,7 +60,7 @@ static func begin(result: Dictionary,lobby: Dictionary,seed_value: int) -> Dicti
 	var roster: Array=[]
 	var seen := {}
 	var human := -1
-	var revision := clampi(int(lobby.get("_faceit_chat_revision",1)),1,18)
+	var revision := clampi(int(lobby.get("_faceit_chat_revision",1)),1,19)
 	for i in range(10):
 		var p: Dictionary=board[i]
 		var id := str(p.get("id",""))
@@ -141,6 +142,7 @@ static func _speaker(state: Dictionary,target: int,channel: String,topic: String
 			if _same_party(state,i,target) and topic!="FAN": weight*=1.35
 		if int(state.get("revision",1))>=4: weight*=Persona.weight(traits,topic,channel,_same_party(state,i,target))
 		if int(state.get("revision",1))>=9: weight*=SocialVoice.weight(traits,topic,roster[i]["side"]==roster[target]["side"],_same_party(state,i,target))
+		if int(state.revision)>=19: weight*=MatchVoice.interest(traits,topic,roster[i].side==roster[target].side)
 		candidates.append(i)
 		weights.append(weight)
 		total+=weight
@@ -232,7 +234,7 @@ static func _say(state: Dictionary,target: int,channel: String,topic: String,rou
 			score.reverse()
 			facts.score=":".join(score)
 		for attempt in 3:
-			var line := Conversation.moment(_traits(state,actor),topic,name,facts,teammate,_same_party(state,actor,target),speaker.role,rng)
+			var line := Conversation.moment(_traits(state,actor),topic,name,facts,teammate,_same_party(state,actor,target),speaker.role,rng,int(state.revision)>=19,channel=="TEAM")
 			if _append(state,actor,target,channel,topic,round_no,line,reply_to): return true
 		return false
 	# V6 chooses the actual core sentence from the frozen individual lexicon.
@@ -456,7 +458,7 @@ static func _reply_v2(state: Dictionary,number: int,rng: RandomNumberGenerator,q
 		if rng.randf()>=chance: continue
 		var words: Dictionary
 		if modern:
-			words=Conversation.reply(traits,topic,kind,roster[target].name,roster[actor].side==roster[target].side,_same_party(state,actor,target),rng,roster[actor].role,channel=="TEAM")
+			words=Conversation.reply(traits,topic,kind,roster[target].name,roster[actor].side==roster[target].side,_same_party(state,actor,target),rng,roster[actor].role,channel=="TEAM",int(state.revision)>=19)
 		elif int(state.get("revision",1))>=10:
 			words=CatalogVoice.reply(traits,topic,channel,str(roster[target]["name"]),rng,_same_party(state,actor,target),roster[actor]["side"]==roster[target]["side"])
 		elif int(state.get("revision",1))>=9:

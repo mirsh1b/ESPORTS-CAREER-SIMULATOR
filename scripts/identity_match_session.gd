@@ -12,6 +12,7 @@ const PressureVoice = preload("res://scripts/faceit_match_chat_pressure_voice.gd
 const SocialVoice = preload("res://scripts/faceit_match_chat_social_voice.gd")
 const CatalogVoice = preload("res://scripts/faceit_match_chat_catalog_voice.gd")
 const Conversation = preload("res://scripts/match_conversation.gd")
+const MatchVoice = preload("res://scripts/match_voice.gd")
 const StreamerCatalog = preload("res://scripts/russian_streamers.gd")
 const ReferenceNames = preload("res://scripts/npc_nicknames.gd")
 
@@ -90,6 +91,7 @@ static func _chat_profile(c: Dictionary,profile: Dictionary,row: Dictionary) -> 
 	var pro := category in ["PRO","VETERAN"] or active_club or ChatPersona.is_peer(original)
 	var publicly_known := false
 	var named_public := false
+	var guest_voice := false
 	var public_club:=""
 	if operator=="you":
 		var deal := _dict(_dict(c.get("pro_career")).get("contract"))
@@ -102,7 +104,9 @@ static func _chat_profile(c: Dictionary,profile: Dictionary,row: Dictionary) -> 
 		var handle := str(profile.get("public_handle",""))
 		var uid := str(row.get("account_uid",""))
 		var consent: bool=not uid.is_empty() and profile.get("link_faceit_public_uid","")==uid
-		named_public=category in ["PRO","VETERAN","STREAMER","COMPETITIVE"] and not original.is_empty() and handle.to_lower()==original and handle.to_lower()==str(row.get("nick","")).to_lower()
+		var verified:=not original.is_empty() and handle.to_lower()==original and handle.to_lower()==str(row.get("nick","")).to_lower()
+		named_public=category in ["PRO","VETERAN","STREAMER","COMPETITIVE"] and verified
+		guest_voice=category=="ATHLETE" and verified
 		publicly_known=(pro or category=="STREAMER") and (named_public or (consent and active_club))
 		if publicly_known and active_club: public_club=club
 	# Only the voice parameters cross into the chat engine; no owner ID or
@@ -127,6 +131,7 @@ static func _chat_profile(c: Dictionary,profile: Dictionary,row: Dictionary) -> 
 	var snapshot := {"pro":pro,"public_pro":publicly_known,"public_club":public_club,"elo":int(profile.get("elo",0)),"voice":{"style":persona["style"],"sociability":voice["sociability"],"patience":voice["patience"],"ambition":voice["ambition"],"delivery":delivery,"persona":persona,"speech":speech,"advanced_voice":advanced,"pressure_voice":pressure_voice,"social_voice":social_voice,"catalog_voice":catalog_voice}}
 	var lines := Conversation.freeze(handle)
 	if not lines.is_empty(): snapshot.voice.match_lines=lines.duplicate()
+	if named_public or guest_voice: snapshot.voice.match_personal=MatchVoice.freeze(original)
 	return snapshot
 
 static func freeze(c: Dictionary, lobby: Dictionary, ours: Array, theirs: Array) -> void:
@@ -154,7 +159,7 @@ static func freeze(c: Dictionary, lobby: Dictionary, ours: Array, theirs: Array)
 	for id in chat_profiles.keys():
 		if not records.has(id): chat_profiles.erase(id)
 	lobby["_faceit_chat_v1"]=chat_profiles
-	lobby["_faceit_chat_revision"]=18
+	lobby["_faceit_chat_revision"]=19
 
 # Legacy lobbies have no stamp: preserve the old slot check in Accounts.
 # New stamped lobbies fail closed for the human if the account UID changed.

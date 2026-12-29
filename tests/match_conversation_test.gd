@@ -5,6 +5,7 @@ const UI=preload("res://scripts/faceit_match_chat_ui.gd")
 const Words=preload("res://scripts/match_conversation.gd")
 const Identity=preload("res://scripts/identity_match_session.gd")
 const Sim=preload("res://scripts/match_simulator.gd")
+const Voices=preload("res://scripts/match_voice.gd")
 
 class Room extends Control:
 	var page_scroll: ScrollContainer
@@ -40,28 +41,127 @@ func _initialize(): _run.call_deferred()
 
 func _round_parity() -> void:
 	var teams: Array=[[],[]]
-	var frozen: Dictionary={}
 	for i in 10:
 		var id:="npc_%04d"%(i+17)
-		teams[int(i>=5)].append({"id":id,"name":"QA%d"%i,"elo":2000,"skill":65.0,"preferred_role":["RIFLER","IGL","SUPPORT","AWP","ENTRY"][i%5],"matches":40})
-		frozen[id]={"pro":false,"public_pro":false,"voice":{"style":"WARM","sociability":80,"ambition":70,"patience":60}}
+		var handle:=Identity.ChatPersonality.original_name(id)
+		teams[int(i>=5)].append({"id":id,"name":handle,"public_handle":handle,"elo":2000,"skill":65.0,"preferred_role":["RIFLER","IGL","SUPPORT","AWP","ENTRY"][i%5],"matches":40})
 	var lobby:={"map":"NUKE","ours":teams[0],"theirs":teams[1],"our_avg":2000.0,"enemy_avg":2000.0,
-		"auto_role_seed":417,"ranked_grief_v1":true,"grief_day":12,"round_balance_model":7,Chat.KEY:frozen}
+		"auto_role_seed":417,"ranked_grief_v1":true,"grief_day":12,"round_balance_model":7}
 	var career:={"player_name":"QA","day":12,"elo":2000,"skill":62.0,"preferred_role":"AWP"}
 	var before:=Sim.new()
 	var after:=Sim.new()
+	var latest:=Sim.new()
+	Identity.freeze({},lobby,teams[0],teams[1])
+	latest.start_match(career.duplicate(true),"NUKE",7325,lobby.duplicate(true))
+	check(latest.match_chat_state.get("revision")==19 and latest.match_chat_state.roster[0].voice.has("match_personal"),"current version frozen with public roster")
 	lobby["_faceit_chat_revision"]=17
 	before.start_match(career.duplicate(true),"NUKE",7325,lobby.duplicate(true))
 	lobby["_faceit_chat_revision"]=18
 	after.start_match(career.duplicate(true),"NUKE",7325,lobby.duplicate(true))
 	check(before.match_chat_state.get("revision")==17 and after.match_chat_state.get("revision")==18,"both chat revisions active")
 	for i in 10:
-		check(var_to_bytes(before.play_round())==var_to_bytes(after.play_round()),"round events and economy")
+		var historical:=before.play_round()
+		check(var_to_bytes(historical)==var_to_bytes(after.play_round()),"round events and economy")
 		check(before.rng.state==after.rng.state and before.result.scoreboard==after.result.scoreboard,"combat RNG and scoreboard")
+		check(var_to_bytes(historical)==var_to_bytes(latest.play_round()),"v19 round events and economy")
+		check(after.rng.state==latest.rng.state and after.result.scoreboard==latest.result.scoreboard,"new voices do not change RNG or scoreboard")
 	check(not after.result.get("match_chat",[]).is_empty(),"live messages")
 	print("CHAT PROGRESS: ten simulator rounds compared")
 
+func _addressed() -> void:
+	for id in ["npc_0030","npc_0017","npc_900370"]:
+		var nick:=Identity.ChatPersonality.original_name(id)
+		var profile:={"id":id,"name":nick,"public_handle":nick}
+		var speaker:=Identity._chat_profile({},profile,Identity.capture({},profile))
+		var plan: String=Voices.Lines.TACTICS[nick][0]
+		var seen:=false
+		for seed_value in range(1,17):
+			var room:=setup(19,seed_value)
+			room.state.rows.clear()
+			room.state.roster[1].merge({"id":id,"name":nick,"voice":speaker.voice},true)
+			room.result.scoreboard[1].merge({"id":id,"name":nick},true)
+			var sim:=Sim.new()
+			sim.finished=false
+			sim.result=room.result
+			sim.match_chat_state=room.state
+			check(sim.send_match_chat("@"+nick+" какой план?","TEAM"),"send to "+nick)
+			var opening:={"number":1,"winner":"YOU","our_score":1,"enemy_score":0,"events":[],"player_rounds":[]}
+			sim.result.rounds.append(opening)
+			Chat.advance(room.state,sim.result,opening,false)
+			var row: Dictionary=room.state.rows.back()
+			if row.ru!=plan: continue
+			check(row.channel=="TEAM" and row.reply_to==1 and row.speaker_id==id and Chat.visible(room.result,true).is_empty(),"addressed reply stays private")
+			print("CHAT PROGRESS: ",nick," — ",row.ru)
+			seen=true
+			break
+		check(seen,"missing personal plan for "+nick)
+
+func _catalog() -> void:
+	var topics: Array=["PLAN","CLUTCH","LOSS","PRAISE","FLASH_CALL","RIVAL_CLUTCH","HELLO","FLASH","CLOSE","APOLOGY","TRADE","DRY"]
+	var covered: Dictionary={}
+	var unique: Dictionary={}
+	var counts: Dictionary={}
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=12356
+	var lines:=0
+	var available_count:=0
+	var latin:=RegEx.new()
+	latin.compile("[a-zA-Z]")
+	for slot in Identity.StreamerCatalog.TOTAL:
+		var id:=Identity.StreamerCatalog.seed_identity(slot)
+		var ref: Dictionary=Identity.ReferenceNames.REAL_PROFILES.get(id,Identity.StreamerCatalog.lookup_profile(id))
+		if ref.is_empty(): continue
+		var handle:=Identity.ChatPersonality.original_name(id)
+		var category: String=ref.get("category","STREAMER")
+		var profile:={"id":id,"name":handle,"public_handle":handle,"npc_category":category,"role":ref.get("role","RIFLER")}
+		var account:=Identity.capture({},profile)
+		var voice: Dictionary=Identity._chat_profile({},profile,account).voice
+		if ref.get("cs2_media_guest_v1",false):
+			var guest:=profile.duplicate()
+			guest.faceit_no_account=true
+			check(Identity.capture({},guest).is_empty(),"no invented guest account")
+		elif ref.get("account_buyer",false):
+			var buyer:=profile.duplicate()
+			buyer.account_buyer=true
+			check(not Identity._chat_profile({},buyer,account).voice.has("match_personal"),"no signature on purchased account")
+		else: available_count+=1
+		var bank: Dictionary={}
+		for topic in topics:
+			var variants:=Voices.choices(voice,topic)
+			if variants.is_empty(): continue
+			bank[topic]=variants
+			lines+=variants.size()
+			for line in variants:
+				var rendered: String=Words._format(line,"Тестовый игрок",{}).ru
+				check(rendered.length()<=120 and not rendered.contains("{") and not rendered.contains("://"),"format "+handle)
+				check(latin.search(rendered.replace("CS","").replace("AWP",""))==null,"untranslated "+rendered)
+			var rival: bool=topic=="RIVAL_CLUTCH"
+			var team: bool=topic not in ["RIVAL_CLUTCH","HELLO","CLUTCH","CLOSE"]
+			var heard:=false
+			for attempt in 12:
+				var text:=Voices.select(voice,"CLUTCH" if rival else topic,not rival,team,rng)
+				if text in variants:
+					heard=true
+					break
+			check(heard,"unreachable "+handle+" "+topic)
+		check(bank.size()>=3,"missing repertoire "+id+" "+handle)
+		check(Voices.select(voice,"PLAN",true,false,rng)=="" and Voices.select(voice,"FLASH_CALL",false,true,rng)=="","no tactical leak "+id)
+		unique[JSON.stringify(bank)]=true
+		covered[handle]=true
+		counts[category]=counts.get(category,0)+1
+		account.nick="Новый ник"
+		check(not Identity._chat_profile({},profile,account).voice.has("match_personal"),"anonymous "+id)
+		account.nick=handle
+		account.owner_id="you"
+		check(not Identity._chat_profile({},profile,account).voice.has("match_personal"),"borrowed "+id)
+	for entries in [Voices.Lines.TACTICS,Voices.Lines.GUESTS,Voices.Lines.CROSSOVER,Voices.Lines.HIGHLIGHTS]:
+		for handle in entries: check(covered.has(handle),"unknown catalog handle "+handle)
+	check(unique.size()==covered.size() and covered.size()>=665,"distinct repertoires across the catalog")
+	print("CHAT PROGRESS: ",counts," profiles, ",covered.size()," handles, ",unique.size()," repertoires, ",lines," lines, ",available_count," without account exclusions")
+
 func _run() -> void:
+	_catalog()
+	_addressed()
 	_round_parity()
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=1234

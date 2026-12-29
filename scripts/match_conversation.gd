@@ -1,5 +1,7 @@
 extends RefCounted
 
+const MatchVoice = preload("res://scripts/match_voice.gd")
+
 # Revision 18. Fictional, original lines. Only verified public handles may
 # supply a personal set. The saved voice contains no name or owner identifier.
 # Each set is a greeting, a teammate highlight, a reset and a reply to praise.
@@ -180,7 +182,10 @@ static func _format(line: String, nick: String, facts: Dictionary) -> Dictionary
 	var text := line.replace("{k}",str(facts.get("kills",""))).replace("{score}",str(facts.get("score",""))).replace("{prev}",str(facts.get("previous","")))
 	return {"ru":text.replace("{n}",nick)}
 
-static func moment(voice: Dictionary, topic: String, nick: String, facts: Dictionary, same_side: bool, party: bool, role: String, rng: RandomNumberGenerator) -> Dictionary:
+static func moment(voice: Dictionary, topic: String, nick: String, facts: Dictionary, same_side: bool, party: bool, role: String, rng: RandomNumberGenerator,personal: bool=false,team_channel: bool=false) -> Dictionary:
+	if personal:
+		var custom:=MatchVoice.select(voice,topic,same_side,team_channel,rng)
+		if not custom.is_empty(): return _format(custom,nick,facts)
 	var bank: Array=MOMENTS[topic] if same_side else OPPONENT.get(topic,MOMENTS[topic])
 	var line := ""
 	if topic=="HELLO": line=_personal(voice,0,rng)
@@ -191,7 +196,7 @@ static func moment(voice: Dictionary, topic: String, nick: String, facts: Dictio
 		line=_personal(voice,2,rng)
 		if line.is_empty() and role=="IGL": line="давайте по моему коллу, без спешки"
 	elif topic=="TRADE" and role=="ENTRY" and rng.randf()<0.4: line="{n}, такие размены нам и нужны"
-	if line.is_empty() and same_side and topic in ["LOSS","TRADE"] and rng.randf()<0.5:
+	if not personal and line.is_empty() and same_side and topic in ["LOSS","TRADE"] and rng.randf()<0.5:
 		line=_catalog(voice,0 if topic=="LOSS" else 1)
 	if line.is_empty(): line=bank[rng.randi_range(0,bank.size()-1)]
 	return _format(line,nick,facts)
@@ -202,7 +207,15 @@ static func _catalog(voice: Dictionary, index: int) -> String:
 	var line := str(pack[index][0]).replace("{name}","{n}")
 	return line if line.length()<=90 and not line.replace("{n}","").contains("{") else ""
 
-static func reply(voice: Dictionary, topic: String, prior: String, nick: String, same_side: bool, party: bool, rng: RandomNumberGenerator, role: String="", team_channel: bool=false) -> Dictionary:
+static func reply(voice: Dictionary, topic: String, prior: String, nick: String, same_side: bool, party: bool, rng: RandomNumberGenerator, role: String="", team_channel: bool=false,personal: bool=false) -> Dictionary:
+	if personal:
+		# A teammate can thank the planter or defuser without praising their aim.
+		if topic=="PRAISE" and prior in ["PLANT","DEFUSE"]:
+			if voice.get("style")=="RESERVED": return {"ru":"спс"}
+			var objective:=["спс, главное бомба встала","спасибо, успел поставить"] if prior=="PLANT" else ["спс, успел всё-таки","сам выдохнул как разминировал)"]
+			return {"ru":objective[rng.randi_range(0,objective.size()-1)]}
+		var custom:=MatchVoice.select(voice,topic,same_side,team_channel,rng)
+		if not custom.is_empty(): return _format(custom,nick,{})
 	var line := ""
 	if team_channel and same_side:
 		var responses: Dictionary=TEAM_REPLIES.get(voice.get("style",""),{})
@@ -215,7 +228,7 @@ static func reply(voice: Dictionary, topic: String, prior: String, nick: String,
 		else: line=_personal(voice,3,rng)
 	elif topic=="APOLOGY" and same_side and team_channel:
 		if party: line="забей, мы же вместе, всё ок"
-		elif rng.randf()<0.45: line=_catalog(voice,2)
+		elif not personal and rng.randf()<0.45: line=_catalog(voice,2)
 	if line.is_empty() and prior=="FLASH": line="под твой выход и кидал)"
 	if line.is_empty() and prior=="TRADE": line="старался не отставать"
 	if line.is_empty():

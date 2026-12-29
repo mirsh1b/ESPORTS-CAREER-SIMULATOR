@@ -5,6 +5,9 @@ extends "res://apartment_preview/player/movement.gd"
 
 signal career_requested
 
+var rise_on_start:=false
+var furniture_speed:=1.0
+
 ## Called by the isolated tier host before this viewport's player is added.
 ## F5 in the Starter still respects stand_by_desk_on_start.
 func set_tier_spawn(feet:Vector3,focus:Vector3)->void:
@@ -60,7 +63,19 @@ func _ready() -> void:
 	_station = station("desk")
 	if not _station.is_empty():
 		_monitor.bind(_station._owner)
-	if _spawn_entrance!=Vector3.INF:
+	if rise_on_start and _stations.has("bed"):
+		# The body stays on the walkable side of this apartment's bed.
+		# The regular rising track places the camera and limbs on the pillow.
+		_station=station("bed")
+		global_position=_station.approach
+		_eye=_station.eye
+		_angles=Poses.seated_view(_station)
+		_fov=Poses.BED_FOV
+		_chair(0.)
+		_set_mode("bed")
+		perform("stand")
+		_animate(0.)
+	elif _spawn_entrance!=Vector3.INF:
 		global_position=_spawn_entrance
 		_eye=global_position+Vector3.UP*Poses.STANDING_EYE
 		_angles=Poses.direction(_eye,_spawn_focus)
@@ -606,6 +621,9 @@ func _animate(delta:float) -> void:
 	# Let the last footfall settle while turning toward the chair or bed.
 	if not _carry_active:
 		_speed_weight *= exp(-delta*11.)
+	# Pose, camera and foley all sample the same authored timeline.
+	if phase in ["lie","sit","stand"]:
+		delta*=furniture_speed
 	if _align_elapsed < _align_duration:
 		_align_elapsed = minf(_align_elapsed+delta,_align_duration)
 		var aim := Poses.calm(_align_elapsed/_align_duration)

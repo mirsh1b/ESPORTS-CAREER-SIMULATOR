@@ -39,15 +39,57 @@ func _key(code:Key,echo:=false) -> void:
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
-func _run() -> void:
-	create_timer(60.).timeout.connect(func():quit(1))
-	var game:=Career.new()
+func _start(game:Career,resuming:bool) -> CareerRoom:
 	root.add_child(game)
 	var layer:=CanvasLayer.new()
 	layer.process_mode=Node.PROCESS_MODE_PAUSABLE
 	game.add_child(layer)
 	var host:=CareerRoom.new()
+	host.resuming_slot=resuming
 	layer.add_child(host)
+	return host
+
+func _check_resume(home:String) -> void:
+	var game:=Career.new()
+	game.career.housing={"home":home,"owned":["middle","high"]}
+	game.stamp=3274
+	var saved:=game.career.duplicate(true)
+	var host:=_start(game,true)
+	var player:=host.actor
+	var bed:Dictionary=player.call("station","bed")
+	var camera:Camera3D=player.get("camera")
+	assert(host.current_tier==StringName(home) and host.state=="room")
+	assert(not game.can_process() and not host.back.visible and host.clock.visible)
+	assert(player.get("mode")=="busy" and player.get("phase")=="stand")
+	assert(camera.global_position.is_equal_approx(bed.eye))
+	assert(player.global_position.is_equal_approx(bed.approach))
+	_key(KEY_F6)
+	assert(host.state=="room")
+	var frames:=0
+	while player.get("mode")=="busy" and frames<240:
+		await physics_frame
+		frames+=1
+	var seconds:=float(frames)/Engine.physics_ticks_per_second
+	assert(seconds>2.5 and seconds<2.8)
+	assert(player.get("mode")=="walk" and player.get("phase")=="")
+	assert(player.global_position.is_equal_approx(bed.approach))
+	assert(camera.global_position.y>bed.eye.y+.5)
+	assert(game.career==saved and game.stamp==3274 and game.pauses==1)
+	_key(KEY_F6)
+	assert(host.state=="computer" and game.can_process())
+	_key(KEY_F6)
+	assert(host.state=="room" and host.actor==player and player.get("mode")=="walk")
+	print("PASS: saved apartment ",home," rise seconds=",seconds," unchanged time and no replay on F6")
+	game.queue_free()
+	await process_frame
+	await process_frame
+
+func _run() -> void:
+	create_timer(90.).timeout.connect(func():quit(1))
+	for home in ["starter","middle","high","starter"]:
+		await _check_resume(home)
+	var game:=Career.new()
+	var host:=_start(game,false)
 	await process_frame
 	assert(host.state=="computer" and game.can_process() and host.back.visible)
 	assert(not host.room_panel and not host.apartment and game.pauses==0)

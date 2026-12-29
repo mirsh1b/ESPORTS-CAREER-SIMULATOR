@@ -698,10 +698,10 @@ func _open_slot(slot: int) -> void:
 		return
 	transitioning = false
 	status = ""
-	_enter_game(prepared)
+	_enter_game(prepared, true)
 
 
-func _enter_game(prepared: PackedScene = null) -> void:
+func _enter_game(prepared: PackedScene = null, resuming_slot: bool = false) -> void:
 	if transitioning:
 		return
 	transitioning = true
@@ -710,10 +710,10 @@ func _enter_game(prepared: PackedScene = null) -> void:
 		_show_loading("", false)
 	_update_loading({"stage": "enter"})
 	# Keep the menu visible until the new scene proves that it initialized.
-	_finish_enter_game.call_deferred(prepared)
+	_finish_enter_game.call_deferred(prepared, resuming_slot)
 
 
-func _finish_enter_game(prepared: PackedScene = null) -> void:
+func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = false) -> void:
 	if _menu_closing: return
 	# A prepared slot has already painted the overlay during verification.
 	var tree:=get_tree()
@@ -822,7 +822,9 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 			layer.layer=120
 			layer.process_mode=Node.PROCESS_MODE_PAUSABLE
 			candidate.add_child(layer)
-			layer.add_child(room_script.new())
+			var room: Control = room_script.new()
+			room.set("resuming_slot", resuming_slot)
+			layer.add_child(room)
 	hide()
 	queue_free()
 

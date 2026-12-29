@@ -15,6 +15,7 @@ var render_budget:RenderBudget
 var apartment:Node3D
 var actor:CharacterBody3D
 var state:="boot"
+var resuming_slot:=false
 var _actor_unhandled:=false
 var _actor_input:=false
 var current_tier:=ApartmentSpec.STARTER
@@ -58,7 +59,16 @@ func _ready() -> void:
 	add_child(back)
 	back.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	back.position.y-=12
-	state="computer"
+	if resuming_slot:
+		# Loading a save is a visual wake-up only. Never run calendar sleep.
+		game._pause_clock(false)
+		game.process_mode=Node.PROCESS_MODE_DISABLED
+		back.hide()
+		_room_setup()
+		_tier_controls()
+		_take_room()
+	else:
+		state="computer"
 
 func _desktop() -> Node:
 	return actor.call("station","desk").get("_owner")
@@ -219,9 +229,9 @@ func _room_setup() -> void:
 		current_tier=ApartmentSpec.STARTER
 		initial=ApartmentAssembly.create(current_tier)
 	assert(is_instance_valid(initial),"The original first apartment is required")
-	_attach_apartment(initial,current_tier,false)
+	_attach_apartment(initial,current_tier,false,resuming_slot)
 
-func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> void:
+func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool,rise_from_bed:=false) -> void:
 	apartment=next_room
 	installed=Store.installed(game.career)
 	apartment.set_meta("pc_setup",installed)
@@ -230,7 +240,10 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> vo
 	apartment.get_node("TierDoor").connect("choose_from_door",_tier_selector_requested)
 	var spawn:=apartment.get_node("Player")
 	spawn.set("stand_by_desk_on_start",true)
-	if id==ApartmentSpec.HIGH and not arrive_at_door:
+	spawn.set("furniture_speed",1.3)
+	if rise_from_bed:
+		spawn.set("rise_on_start",true)
+	elif id==ApartmentSpec.HIGH and not arrive_at_door:
 		# From the desk aisle, open on the view while leaving the player free to walk.
 		spawn.call("set_tier_spawn",Vector3(1.75,0.,3.46) if installed.get("chair")==4 else Vector3(1.38,0.,3.825),Vector3(1.712,1.19,.25))
 	elif arrive_at_door and spawn.has_method("set_tier_spawn"):

@@ -89,8 +89,19 @@ func _operate(session: Dictionary) -> void:
 	var sim=session.simulator
 	while sim.result.rounds.size()<5: await process_frame
 	assert(not sim.finished and action.text=="К результату")
+	var score: Label=popup.find_child("ProLiveScore",true,false)
+	assert(score.text=="%d  :  %d"%[sim.result.our_score,sim.result.enemy_score])
+	assert(popup.find_children("ProLivePlayer_*","Button",true,false).size()==10)
+	assert(popup.find_child("ProLiveTimeline",true,false)!=null)
+	assert(popup.find_child("ProLiveKillfeed",true,false)!=null)
 	if frames:
 		await RenderingServer.frame_post_draw
+		var scroll: ScrollContainer=popup.find_children("*","ScrollContainer",true,false)[0]
+		assert(not scroll.get_h_scroll_bar().visible)
+		var home: Control=popup.find_child("ProLiveTeamHome",true,false)
+		var away: Control=popup.find_child("ProLiveTeamAway",true,false)
+		assert(home.size.x>900 and absf(home.size.x-away.size.x)<2)
+		assert(home.get_global_rect().end.x<away.get_global_rect().position.x)
 		print("LIVE frame ",root.size," logical ",root.get_visible_rect().size)
 		root.get_texture().get_image().save_png("res://test-output/cup-live-%d.png"%root.size.x)
 	if session.best_of==3: action.pressed.emit()

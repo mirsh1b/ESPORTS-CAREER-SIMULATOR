@@ -1,6 +1,7 @@
 extends SceneTree
 # Detached save data only. Compare the full result with the serial migration,
 # including relationship iteration order and independence of both endpoints.
+const Links=preload("res://scripts/save_manager/world_links.gd")
 const Schema=preload("res://scripts/save_schema.gd")
 const Preview=preload("res://scripts/career_chemistry_restore.gd")
 const Chemistry=preload("res://scripts/team_chemistry.gd")
@@ -74,11 +75,26 @@ func _check_projection() -> void:
 		assert(var_to_bytes(actual)==var_to_bytes(reference),mode)
 	print("PASS chemistry projection and fallback")
 
+func _check_compaction() -> void:
+	var serial:=Schema.normalize(_fixture(),true,true)
+	var contact:={"trust":30,"tension":0,"games":1,"wins":0,"last_day":30,"cooldown":0,"status":"CONTACT"}
+	serial[Links.CONTACTS]={"a":{"b":contact},"b":{"a":contact.duplicate()}}
+	var parallel:=serial.duplicate(true)
+	Links.compact_owned(serial)
+	Links.compact_owned(parallel,true)
+	assert(var_to_bytes(serial)==var_to_bytes(parallel))
+	var forward: Dictionary=parallel.faceit_players[0].career_life.social_bonds.npc_1
+	assert(forward.is_read_only() and is_same(forward,parallel.faceit_players[1].career_life.social_bonds.npc_0))
+	assert(is_same(parallel[Links.CONTACTS].a.b,parallel[Links.CONTACTS].b.a))
+	assert(is_same(parallel.team_chemistry.a.b,parallel.team_chemistry.b.a))
+	print("PASS detached contact, bond and chemistry compaction matches serial restore")
+
 func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
 	_check_projection()
+	_check_compaction()
 	var row: Dictionary={"wins":12.5,"tension":INF,"games":3.8,"extra":[7],"trust":"broken","status":"?"}
 	Schema._normalize_bond(row)
 	assert(var_to_bytes(row)==var_to_bytes({"wins":3,"tension":0,"games":3,"extra":[7],"trust":40,"status":"CONTACT","conflicts":0,"last_day":0,"cooldown":0,"since":0}))

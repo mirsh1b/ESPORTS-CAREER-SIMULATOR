@@ -47,7 +47,7 @@ func _normalize_owned_for_restore(schema: Script,parsed: Dictionary,linked: bool
 	if not linked: HistorySnapshot.Restore.new().finish(parsed)
 	var restored: Variant=schema.call("normalize",parsed,true,linked,true,chemistry)
 	if not restored is Dictionary or not _readable(restored): return {}
-	HistorySnapshot.WorldLinks.compact_owned(restored)
+	HistorySnapshot.WorldLinks.compact_owned(restored,true)
 	return restored
 
 func load_career_cooperative() -> Dictionary:
@@ -110,7 +110,7 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	var source_digest := ""
 	if not selected.is_empty() and selected.get("slot_path","")==path and selected.get("signature","")==_slot_signature(path):
 		var expected := str(selected.get("digest",""))
-		var actual := FileAccess.get_sha256(str(selected.get("path","")))
+		var actual := Codec.file_digest(str(selected.get("path","")))
 		if expected.length()==64 and expected==actual:
 			source_digest=actual
 			# The worker validated the exact primary and the handover checked
@@ -725,7 +725,7 @@ func slot_preview_is_expensive(slot: int) -> bool:
 # Normal primary loads do a single full JSON decode on the existing disk
 # worker. The original source is validated before/after reading. Recovery
 # paths retain their existing priority, verification and repair behavior.
-func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=false,budget: Codec.LoadBudget=null) -> Dictionary:
+func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=false,budget: Codec.LoadBudget=null,for_scene: bool=false) -> Dictionary:
 	var started := Time.get_ticks_msec()
 	if budget==null: budget=Codec.LoadBudget.new()
 	var signature:=_slot_signature(path)
@@ -761,27 +761,39 @@ func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=f
 		var parsed: Dictionary=opened.get("data",{})
 		if digest.length()!=64 or not _readable(parsed): continue
 		_report_load("verify")
-		if signature!=_slot_signature(path) or FileAccess.get_sha256(absolute)!=digest:
-			# Do not retain or publish a moving checkpoint.
-			return {}
+		if signature!=_slot_signature(path): return {}
+		var receipt:={"slot_path":path,"path":candidate,"signature":signature,"digest":digest,"data":parsed,"knowledge_linked":true,"chemistry":histories.chemistry}
 		_load_timing("worker read / decompress / JSON",started)
-		return {"slot_path":path,"path":candidate,"signature":signature,"digest":digest,"data":parsed,"knowledge_linked":true,"chemistry":histories.chemistry}
+		# Only a detached, current primary can overlap normalization with
+		# the independent physical recheck. Never publish before the join.
+		if for_scene and candidate==path:
+			var schema:=ResourceLoader.get_cached_ref(SCHEMA_PATH) as Script
+			if schema!=null and schema.can_instantiate() and _can_normalize_early(parsed):
+				var verifier:=Thread.new()
+				if not OS.has_feature("web") and FileAccess.get_size(absolute)>=8*1024*1024 and verifier.start(Codec.file_digest.bind(absolute),Thread.PRIORITY_LOW)==OK:
+					receipt=_normalize_scene_slot(receipt,schema)
+					if verifier.wait_to_finish()!=digest or signature!=_slot_signature(path): return {}
+					return receipt
+				if Codec.file_digest(absolute)!=digest: return {}
+				return _normalize_scene_slot(receipt,schema)
+		if Codec.file_digest(absolute)!=digest: return {}
+		return receipt
 	return {}
 
-# Use otherwise idle time between the checked read and scene handover.
-# Only detached schema work can run early. No migrations, writes, scene
-# objects or ResourceLoader requests are allowed on this path.
+static func _can_normalize_early(data: Dictionary) -> bool:
+	return int(data.get("earned_world_upgrade_v1",0))>=1 and not RestoreChecks.needs_combat_history(data)
+
 func _prepare_scene_slot(path: String,loading_scene: String) -> Dictionary:
-	var receipt:=_prepare_primary_load(path,true,true)
-	if loading_scene.is_empty() or receipt.get("path")!=path: return receipt
-	if ResourceLoader.load_threaded_get_status(loading_scene)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS: return receipt
-	var schema:=ResourceLoader.get_cached_ref(SCHEMA_PATH) as Script
-	if schema==null or not schema.can_instantiate(): return receipt
-	return _normalize_scene_slot(receipt,schema)
+	var receipt:=_prepare_primary_load(path,true,true,null,not loading_scene.is_empty())
+	# The launcher profile uses the same slot worker as the verified read.
+	# Never label a damaged primary with a fallback's details.
+	if receipt.get("path")==path and receipt.get("signature")==_slot_signature(path):
+		_write_launcher_profile(ProjectSettings.globalize_path(path),receipt["data"],true)
+	return receipt
 
 func _normalize_scene_slot(receipt: Dictionary,schema: Script) -> Dictionary:
 	var data: Dictionary=receipt["data"]
-	if RestoreChecks.needs_combat_history(data) or int(data.get("earned_world_upgrade_v1",0))<1: return receipt
+	if not _can_normalize_early(data): return receipt
 	var start:=Time.get_ticks_msec()
 	_report_load("normalize")
 	var ready:=_normalize_owned_for_restore(schema,data,true,receipt.get("chemistry"))
@@ -789,7 +801,7 @@ func _normalize_scene_slot(receipt: Dictionary,schema: Script) -> Dictionary:
 	receipt["data"]=ready
 	receipt["normalized"]=true
 	receipt.erase("chemistry")
-	_load_timing("normalize while loading scene",start)
+	_load_timing("normalize before scene handover",start)
 	return receipt
 
 func open_slot_for_load(slot: int,loading_scene: String="") -> bool:
@@ -816,10 +828,6 @@ func open_slot_for_load(slot: int,loading_scene: String="") -> bool:
 	active_slot=slot
 	save_path=path
 	_prepared_load=prepared
-	# A fallback stays untouched; the verified writer will promote it
-	# safely on the next actual checkpoint. Never label the damaged primary
-	# with the metadata from a different physical source.
-	if prepared["path"]==path: _write_launcher_profile(ProjectSettings.globalize_path(path),prepared["data"],true)
 	return true
 
 func slot_info(slot: int) -> Dictionary:

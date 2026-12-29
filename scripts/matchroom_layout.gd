@@ -1,4 +1,6 @@
 extends RefCounted
+const Design = preload("res://scripts/faceit_matchmaking_design.gd")
+const FormStrip = preload("res://scripts/faceit_form_strip.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 const MatchParties = preload("res://scripts/match_party_snapshot.gd")
 const RoleDisplay = preload("res://scripts/role_choice.gd")
@@ -115,6 +117,15 @@ static func header(ui,parent: Control,teams: Array,a: int,b: int,status: String,
 	box.name="MatchroomHeader"
 	var frame := box.get_parent() as PanelContainer
 	frame.add_theme_stylebox_override("panel",Broadcast.skin(Color("#18212d"),Broadcast.HOME,6,true))
+	if compact:
+		var photo:=TextureRect.new()
+		photo.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		photo.texture=Art.map_art(str(ui.room_result.get("lobby",{}).get("map","MIRAGE")))
+		photo.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		photo.self_modulate=Color(0.65,0.65,0.65,0.66)
+		frame.add_child(photo)
+		frame.move_child(photo,0)
+		Design.artwork(photo,Design.Treatment.LOBBY,7)
 	var row := horizontal(box,10)
 	var first_team: Array=teams[0] if teams.size()>0 and teams[0] is Array else []
 	var second_team: Array=teams[1] if teams.size()>1 and teams[1] is Array else []
@@ -209,7 +220,7 @@ static func set_score(combined: Label,a: int,b: int,finished: bool,our_ct: bool=
 		ResultBadge.update(combined.get_meta("outcome_left") as PanelContainer,a,b,finished)
 		ResultBadge.update(combined.get_meta("outcome_right") as PanelContainer,b,a,finished)
 
-static func stat(parent: Control,value: String,caption: String,edge:Color=EDGE) -> void:
+static func stat(parent: Control,value: String,caption: String,edge:Color=EDGE,metric: String="") -> void:
 	if parent.get_child_count()>0:
 		var divider := VSeparator.new()
 		var rule := StyleBoxLine.new()
@@ -221,12 +232,15 @@ static func stat(parent: Control,value: String,caption: String,edge:Color=EDGE) 
 		parent.add_child(divider)
 	var cell := column(parent)
 	cell.add_theme_constant_override("separation",1)
-	var amount := label(cell,value,14,WHITE if value!="—" else MUTED)
+	var ink:=FormStrip.ink(metric,value,WHITE) if not metric.is_empty() else WHITE
+	var amount := label(cell,value,14,ink if value!="—" else MUTED)
+	amount.mouse_filter=Control.MOUSE_FILTER_PASS
+	if metric=="K/D": amount.name="MatchroomKD"
 	amount.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var heading := label(cell,caption,10,MUTED)
 	heading.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.tooltip_text=caption
-	amount.tooltip_text=value
+	amount.tooltip_text=caption+"  ·  "+value
 
 static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: bool,open: Callable,extra: Callable=Callable(),side: int=0,compact_archive: bool=false,live_roster: bool=false) -> void:
 	var box := panel(parent,Color("#142337"))
@@ -241,13 +255,20 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 		# The tinted border still follows team/half; change only the local card fill.
 		var skin:=frame.get_theme_stylebox("panel") as StyleBoxFlat
 		skin.bg_color=ROSTER_SELF if is_self else ROSTER_FILL
+		skin.set_corner_radius_all(7)
+		skin.content_margin_left=12
+		skin.content_margin_right=12
+		skin.content_margin_top=7
+		skin.content_margin_bottom=7
+		skin.border_color=Color("#cf6b37") if is_self else Color("#343941").lerp(Broadcast.team_tint(side),0.12)
+		skin.border_width_left=3 if is_self else 1
 		# Keep the original full roster labels while avoiding excess padding.
 		frame.name="MatchroomCompactPlayer"
 		frame.set_meta("broadcast_team",side)
 		box.add_theme_constant_override("separation",1)
 	var row := horizontal(box,6)
 	var id := str(p.get("id",""))
-	var avatar_size := 32 if live_roster else (36 if compact_archive else 40)
+	var avatar_size := 42 if live_roster else (36 if compact_archive else 40)
 	row.add_child(avatar(ui,p,Vector2(avatar_size,avatar_size)))
 	var names := column(row)
 	names.add_theme_constant_override("separation",0)
@@ -255,13 +276,14 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 	nick.name="MatchroomProfile"
 	nick.set_meta("profile_id",id)
 	nick.custom_minimum_size.y=19 if compact_archive else 20 if live_roster else 22
+	if live_roster: nick.add_theme_font_size_override("font_size",18)
 	if compact_archive:
 		nick.add_theme_font_size_override("font_size",14)
 		nick.add_theme_stylebox_override("hover",StyleBoxEmpty.new())
 		nick.add_theme_color_override("font_hover_color",Broadcast.team_tint(side))
 	nick.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	nick.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	nick.add_theme_color_override("font_color",p.get("name_tint",WHITE))
+	nick.add_theme_color_override("font_color",p.get("name_tint",Color("#ff9156") if live_roster and is_self else WHITE))
 	nick.tooltip_text=str(p.get("name",id))
 	ClubBadge.attach_recorded(ui,nick,p)
 	if p.has("match_party_info"):
@@ -271,7 +293,7 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 	var assigned := RoleDisplay.recorded(p)
 	var displayed := assigned if assigned!="—" else RoleDisplay.preferred(p)
 	var inline_role: bool = live_roster and ui.get_viewport_rect().size.x>=1560
-	var role := label(row if inline_role else names,displayed,11,RoleDisplay.ink(displayed))
+	var role := label(row if inline_role else names,ui._t(displayed).capitalize() if live_roster else displayed,11,MUTED if live_roster else RoleDisplay.ink(displayed))
 	role.tooltip_text=RoleDisplay.hint(displayed,ui.ui_language=="ru",assigned!="—")
 	if not inline_role: role.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	role.mouse_filter=Control.MOUSE_FILTER_PASS
@@ -285,6 +307,15 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 	var elo := int(p.get("elo",-1))
 	label(row,(str(elo)+("*" if bool(p.get("elo_current",false)) else "")) if elo>=100 else "—",12,MUTED)
 	if elo>=100: row.add_child(Badge.make(elo,ui.ui_language=="ru",Badge.MIN_DISPLAY_SIZE,int(p.get("rank",0))))
+	if live_roster and bool(p.get("show_tally",false)):
+		var tally:=label(row,"—",15,WHITE)
+		tally.name="MatchroomKDA"
+		tally.set_meta("account",id)
+		tally.tooltip_text="Этот матч · Убийства / смерти / ассисты"
+		tally.mouse_filter=Control.MOUSE_FILTER_PASS
+		tally.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		tally.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		tally.custom_minimum_size.x=96
 	# Archived rooms always expose account-local current form in a compact grid.
 	if compact_archive:
 		_archive_form(ui,box,p,stats)
@@ -299,22 +330,32 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 	divider.add_theme_stylebox_override("separator",rule)
 	form_parent.add_child(divider)
 	var headings := horizontal(form_parent,5)
+	headings.visible=not bool(p.get("show_tally",false))
 	var overall := label(headings,loc(ui,"Всего","Overall"),11,MUTED)
 	overall.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var recent := label(headings,loc(ui,"Последние 20 (сейчас)" if current else "Последние 20", "Last 20 (current)" if current else "Last 20"),11,MUTED)
 	recent.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	recent.size_flags_stretch_ratio=3.0
+	recent.size_flags_stretch_ratio=4.0
 	recent.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var metrics := horizontal(form_parent,5)
+	if live_roster: box.add_theme_constant_override("separation",3)
 	var metric_edge:=ROSTER_RULE if live_roster else EDGE
 	var known := int(stats.get("count",0))>0
 	var matches: Variant=p.get("matches","—")
-	stat(metrics,str(int(matches)) if live_roster and (matches is int or matches is float) else str(matches),loc(ui,"Матчи","Matches"),metric_edge)
-	stat(metrics,"%.0f%%"%float(stats["winrate"]) if known and stats.has("winrate") else "—",loc(ui,"Победы","Win rate"),metric_edge)
-	stat(metrics,"%.0f/%.0f%%"%[float(stats["avg_kills"]),float(stats["hs"])] if known and stats.has("avg_kills") and stats.has("hs") else "—","K / HS",metric_edge)
+	stat(metrics,str(int(matches)) if live_roster and (matches is int or matches is float) else str(matches),"Всего игр" if live_roster else loc(ui,"Матчи","Matches"),metric_edge)
+	stat(metrics,"%.0f%%"%float(stats["winrate"]) if known and stats.has("winrate") else "—",loc(ui,"Победы","Win rate"),metric_edge,"WR")
 	var kd := "%.2f"%float(stats["kd"]) if known and bool(stats.get("kd_available",false)) else "—"
 	var kr := "%.2f"%float(stats["kr"]) if known and bool(stats.get("kr_available",false)) else "—"
-	stat(metrics,kd+"/"+kr,"K/D / K/R",metric_edge)
+	if live_roster:
+		stat(metrics,"%.1f"%float(stats["avg_kills"]) if known and stats.has("avg_kills") else "—","K",metric_edge)
+		stat(metrics,"%.0f%%"%float(stats["hs"]) if known and stats.has("hs") else "—","HS",metric_edge)
+		stat(metrics,kd,"K/D",metric_edge,"K/D")
+		stat(metrics,kr,"K/R",metric_edge)
+	else:
+		stat(metrics,"%.0f/%.0f%%"%[float(stats["avg_kills"]),float(stats["hs"])] if known and stats.has("avg_kills") and stats.has("hs") else "—","K / HS",metric_edge)
+		stat(metrics,kd+"/"+kr,"K/D / K/R",metric_edge)
+	if live_roster:
+		FormStrip.new().setup(box,p.get("recent_rows",[]),10)
 	if extra.is_valid(): extra.call(box,p)
 
 # Keep current form visibly separate from the archived match. Missing
@@ -351,7 +392,7 @@ static func _archive_form(ui,parent: Control,p: Dictionary,stats: Dictionary) ->
 		cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var heading := label(cell,str(item[0]),10,Color("#91acc9"))
 		# Short metric captions retain their natural width.
-		var amount := label(cell,str(item[1]),11,WHITE)
+		var amount := label(cell,str(item[1]),11,FormStrip.ink(str(item[0]),str(item[1]),WHITE))
 		amount.add_theme_font_override("font",bold())
 		amount.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		amount.custom_minimum_size.x=23
@@ -372,17 +413,13 @@ static func room_columns(parent: Control) -> Array:
 	frame.name="MatchroomColumns"
 	frame.add_theme_constant_override("separation",10)
 	parent.add_child(frame)
-	var teams := BoxContainer.new()
-	teams.add_theme_constant_override("separation",10)
-	teams.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	teams.size_flags_stretch_ratio=2.2
-	frame.add_child(teams)
-	var ours := column(teams)
-	var theirs := column(teams)
+	var ours := column(frame)
 	var sidebar := column(frame)
+	var theirs := column(frame)
+	sidebar.size_flags_stretch_ratio=0.82
 	var arrange := func():
-		frame.vertical=parent.size.x<1420
-		teams.vertical=parent.size.x<940
+		frame.vertical=parent.size.x<1390
+		frame.move_child(sidebar,2 if frame.vertical else 1)
 	parent.resized.connect(arrange)
 	arrange.call()
 	return [ours,sidebar,theirs]
@@ -424,20 +461,25 @@ static func map_panel(ui,parent: Control,map_name: String,votes: Dictionary={}) 
 	var map := panel(parent,Color("#17283d"))
 	map.name="MatchroomMapHero"
 	var map_frame := map.get_parent() as PanelContainer
-	map_frame.add_theme_stylebox_override("panel",SurfacePolish.card(UI.surface(Color("#17283d"),EDGE,7),ORANGE,true))
-	var row := horizontal(map,12)
-	row.add_theme_constant_override("separation",12)
-	var picture_frame := PanelContainer.new()
-	picture_frame.custom_minimum_size=Vector2(142,82)
-	picture_frame.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	picture_frame.add_theme_stylebox_override("panel",UI.surface(Color("#0c1522"),Color("#3b526e"),5))
-	row.add_child(picture_frame)
-	var picture := Art.view(Art.map_art(map_name),Vector2(136,76))
-	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	picture_frame.add_child(picture)
-	var info := column(row)
+	var style:=Design.skin(Color("#191d24"),Color("#3a404a"),8,1)
+	map_frame.add_theme_stylebox_override("panel",style)
+	var picture:=TextureRect.new()
+	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	picture.texture=Art.map_art(map_name)
+	map_frame.add_child(picture)
+	map_frame.move_child(picture,0)
+	Design.artwork(picture,Design.Treatment.MAP,8)
+	var row:=horizontal(map,12)
+	row.custom_minimum_size.y=172
+	var margin:=MarginContainer.new()
+	margin.add_theme_constant_override("margin_left",16)
+	margin.add_theme_constant_override("margin_bottom",12)
+	margin.size_flags_vertical=Control.SIZE_SHRINK_END
+	margin.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	row.add_child(margin)
+	var info := column(margin)
 	info.add_theme_constant_override("separation",4)
-	label(info,loc(ui,"АКТИВНАЯ КАРТА","ACTIVE MAP"),10,ORANGE)
 	var map_title := label(info,map_name.capitalize(),22,Broadcast.INK)
 	map_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var details := horizontal(info,6)

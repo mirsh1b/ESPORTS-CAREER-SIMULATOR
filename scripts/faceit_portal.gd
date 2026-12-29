@@ -1,5 +1,6 @@
 extends "res://scripts/faceit_portal/kit.gd"
 
+const FormStrip = preload("res://scripts/faceit_form_strip.gd")
 const AccountsModule = preload("res://scripts/faceit_portal/accounts.gd")
 const Lobby = preload("res://scripts/faceit_portal/lobby.gd")
 
@@ -196,7 +197,7 @@ static func dashboard(ui) -> void:
 	intro.alignment = BoxContainer.ALIGNMENT_CENTER
 	intro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(intro)
-	var title := line(ui,intro,"Матчмейкинг",48 if spacious else 29,WHITE,true)
+	var title := line(ui,intro,"Соревновательный матчмейкинг" if spacious else "Матчмейкинг",36 if spacious else 29,WHITE,true)
 	title.add_theme_font_override("font",SiteArt.BOLD)
 	title.name = "FaceitPlayTitle"
 	var mode := line(ui,intro,"CS2   ·   5 × 5   ·   Рейтинг   ·   EU Central   ·   "+MatchmakingDesign.FORMAT.label(),18 if spacious else 13,Color("#d0d0d5"),true)
@@ -214,11 +215,11 @@ static func dashboard(ui) -> void:
 	line(ui,rank_info,"Уровень %d   ·   EU %s"%[LevelBadge.level(elo),"#%d"%rank if rank>0 else "—"],17 if spacious else 13,Color("#c7ced9"))
 	var setup: BoxContainer=HBoxContainer.new() if wide else VBoxContainer.new()
 	setup.name="FaceitMatchSetup"
-	setup.add_theme_constant_override("separation",22 if spacious else 8)
+	setup.add_theme_constant_override("separation",17 if spacious else 8)
 	main.add_child(setup)
 	var maps_col:=Lobby._column(setup,600.0 if wide else 0.0,1.87)
 	var queue_col:=Lobby._column(setup,400.0 if wide else 0.0,1.0)
-	for col in [maps_col,queue_col]: col.add_theme_constant_override("separation",22 if spacious else 7)
+	for col in [maps_col,queue_col]: col.add_theme_constant_override("separation",17 if spacious else 7)
 	var party:=panel(ui,maps_col)
 	party.name="FaceitPartyCard"
 	MatchmakingDesign.lobby_surface(party,spacious)
@@ -287,6 +288,21 @@ static func dashboard(ui) -> void:
 	MatchmakingDesign.lobby_surface(recap,spacious)
 	recap.get_parent().get_parent().size_flags_vertical=Control.SIZE_EXPAND_FILL
 	recap.alignment=BoxContainer.ALIGNMENT_CENTER
+	var results:=FormStrip.window(profile)
+	var summary:=HBoxContainer.new()
+	recap.add_child(summary)
+	var recent_title:=line(ui,summary,"Последние 20 матчей",21 if spacious else 16,WHITE,true)
+	recent_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var wins:=0
+	var losses:=0
+	for entry in results:
+		if not entry is Dictionary or not entry.has("won"): continue
+		if entry.won: wins+=1
+		else: losses+=1
+	if wins+losses>0:
+		line(ui,summary,"%d В"%wins,15,FormStrip.HIGH,true)
+		line(ui,summary,"  %d П"%losses,15,FormStrip.LOW,true)
+	FormStrip.new().setup(recap,results,13)
 	var recap_row:=HBoxContainer.new()
 	recap_row.add_theme_constant_override("separation",16 if spacious else 7)
 	recap.add_child(recap_row)
@@ -300,7 +316,7 @@ static func dashboard(ui) -> void:
 	recap_row.add_child(rate)
 	line(ui,rate,"Рейтинг · 20 игр" if spacious else "Рейтинг · 20",17 if spacious else 13,MUTED)
 	var rtg:=float(stats.get("rating",-1.0))
-	line(ui,rate,("%.2f"%rtg).replace(".",",") if rtg>=0.0 else "—",30 if spacious else 22,WHITE,true)
+	line(ui,rate,("%.2f"%rtg).replace(".",",") if rtg>=0.0 else "—",30 if spacious else 22,FormStrip.ink("RTG","%.2f"%rtg if rtg>=0 else "—",WHITE),true)
 	var season:=Rules.sync_season(c)
 	var season_info:=VBoxContainer.new()
 	season_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL

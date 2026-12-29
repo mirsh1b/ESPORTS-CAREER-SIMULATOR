@@ -1,4 +1,5 @@
 extends Control
+const FormStrip = preload("res://scripts/faceit_form_strip.gd")
 
 # Paint the profile identity once per resize. No shader, timer or game-state writes.
 const WHITE := Color("#f1f1f1")
@@ -159,7 +160,11 @@ static func summary(ui,parent: Control,stats: Dictionary) -> void:
 		flow.add_child(tile)
 		var cell:=dossier.v(tile,2) as VBoxContainer
 		dossier.line(cell,rows[i][0],12,MUTED,true)
-		var value:=dossier.line(cell,rows[i][1],43,Color("#ffbc91") if i==0 else WHITE,true) as Label
+		var metric:=str(rows[i][0])
+		if metric=="RATING": metric="RTG"
+		if metric=="WIN RATE": metric="WR"
+		var ink:=FormStrip.ink(metric,rows[i][1],WHITE) if metric in ["RTG","K/D","WR"] else WHITE
+		var value:=dossier.line(cell,rows[i][1],43,ink,true) as Label
 		value.name="ProfileHudMetricValue"
 		value.tooltip_text=str(rows[i][2])+" · "+str(stats["count"])+" матчей в выборке"
 		dossier.line(cell,rows[i][2],13,MUTED)

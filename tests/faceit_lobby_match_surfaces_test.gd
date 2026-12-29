@@ -69,12 +69,15 @@ func _run()->void:
 	c.matches=4
 	c.faceit_history=[]
 	for i in 4:c.faceit_history.append({"day":i+3,"map":"MIRAGE","won":i==0,"kills":18,"deaths":15,"headshots":9,"rounds":24,"damage":1680,"rating":1.10})
+	game.call("_show_page","FACEIT");await frames()
 	var initial_count:=int(c.matches)
 	var slots:=game.find_child("FaceitPartySlots",true,false) as Control
 	if not need(slots!=null and slots.get_child_count()==5 and party.is_empty(),"Пустая пятёрка"):return
 	for i in [0,4]:
 		if not need(slots.find_child("FaceitLockedSlot%d"%i,true,false)!=null and slots.find_child("FaceitEmptySlot%d"%i,true,false)==null,"Крайнее место закрыто"):return
 	if not need(Layout._party_seats(["a","b"],3)==[null,"a","you","b",null] and Layout._party_seats([],5)==["","","you","",""] and Layout._party_seats(["a","b","c","d"],5)==["c","a","you","b","d"],"Лимиты и порядок мест"):return
+	var map_info:=game.find_child("FaceitMap_MIRAGE",true,false).find_child("MapPreference",true,false) as Label
+	if not need(map_info.is_visible_in_tree() and map_info.text=="4 игры · 25% побед","Выборка из последних матчей на карте"):return
 	game.page_scroll.ensure_control_visible(slots);await frames()
 	await shoot("FACEIT-party-1-of-3")
 	for i in [1,3]:
@@ -109,13 +112,22 @@ func _run()->void:
 	var cards:=overview.find_children("MatchroomCompactPlayer*","PanelContainer",true,false)
 	if not need(cards.size()==10,"Десять карточек матча"):return
 	var own_count:=0
+	var totals: Dictionary={}
+	for row in game.room_result.scoreboard:
+		totals[str(row.id)]="%d / %d / %d"%[int(row.kills),int(row.deaths),int(row.assists)]
 	for card:PanelContainer in cards:
 		var nick:=card.find_child("MatchroomProfile",true,false) as Button
 		if not need(nick!=null and not nick.disabled,"Профиль участника"):return
 		var own:bool=nick.get_meta("profile_id")=="you"
+		var tally:=card.find_child("MatchroomKDA",true,false) as Label
+		if not need(tally!=null and tally.text==totals[str(nick.get_meta("profile_id"))],"Счётчик игрока не совпадает с таблицей"):return
 		own_count+=int(own)
 		if own and not need(card.find_child("TiltBadge",true,false)!=null,"Предупреждение о текущей серии поражений не отображено"):return
 		if own:
+			var kd:=card.find_child("MatchroomKD",true,false) as Label
+			if not need(kd.text=="1.20" and kd.get_theme_color("font_color")==preload("res://scripts/faceit_form_strip.gd").HIGH,"K/D до матча"):return
+			var form:=card.find_child("FaceitFormStrip",true,false)
+			if not need(form.entries.size()==4 and form.entries[0].won and not form.entries[3].won,"Форма до матча"):return
 			var has_winrate:=false
 			for label:Label in card.find_children("*","Label",true,false):
 				if label.text=="25%":has_winrate=true

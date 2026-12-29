@@ -1,9 +1,14 @@
 extends SceneTree
+const Strip=preload("res://scripts/faceit_form_strip.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	assert(Strip.ink("K/D","1.15",Color.WHITE)==Strip.HIGH)
+	assert(Strip.ink("K/D","0.95",Color.WHITE)==Color.WHITE)
+	assert(Strip.ink("K/D","0.94",Color.WHITE)==Strip.LOW)
+	assert(Strip.ink("K/D","—",Color.WHITE)==Strip.MUTED)
 	var saves := root.get_node("SaveManager")
 	var path := "user://lobby_probe_%d.json" % Time.get_ticks_usec()
 	saves.set("save_path",path)
@@ -55,14 +60,20 @@ func _run() -> void:
 	await check_layout(game,"solo")
 	assert(game.find_child("FaceitPartySlots",true,false).get_child_count()==5)
 	var seats := game.find_child("FaceitPartySlots",true,false)
-	assert(seats.get_children().filter(func(tile): return tile.visible).size()==3)
-	assert(seats.get_child(0).name=="FaceitPartySlot2")
-	assert(seats.get_node("FaceitPartySlot2").global_position.x < seats.get_node("FaceitPartySlot1").global_position.x)
-	assert(seats.get_node("FaceitPartySlot1").global_position.x < seats.get_node("FaceitPartySlot3").global_position.x)
-	for index in [0,4]:
-		assert(not seats.get_node("FaceitPartySlot%d"%index).visible)
-	for index in [1,2,3]:
-		assert(seats.get_node("FaceitPartySlot%d"%index).visible)
+	var last_right:=0.0
+	for index in range(5):
+		var tile:=seats.get_child(index) as Control
+		assert(tile.name=="FaceitPartySlot%d"%index and tile.is_visible_in_tree())
+		assert(tile.global_position.x>=last_right)
+		last_right=tile.get_global_rect().end.x
+		if index in [0,4]:
+			assert(tile.find_child("FaceitLockedSlot%d"%index,true,false).is_visible_in_tree())
+			assert(tile.find_children("*","BaseButton",true,false).is_empty())
+	var kd:=seats.find_child("FaceitPartyKD",true,false) as Label
+	assert(kd.text=="1.20" and kd.get_theme_color("font_color")==Strip.HIGH)
+	var recent:=seats.find_child("FaceitFormStrip",true,false)
+	assert(recent.entries.size()==20 and recent.entries[0].kills==18)
+	print("PASS five visible seats, two locks and last 20")
 	var quick := game.find_child("FaceitQuickInvites",true,false) as Button
 	if quick:
 		var list := game.find_child("FaceitQuickList",true,false) as Control

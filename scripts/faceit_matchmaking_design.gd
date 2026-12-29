@@ -20,6 +20,7 @@ static func artwork(rect: TextureRect, treatment: Treatment, radius: float=9.0) 
 	sync.call()
 
 const GLYPHS := {
+	"lock":"M6 10h12q2 0 2 2v8H4v-8q0-2 2-2M7 10V7a5 5 0 0 1 10 0v3M12 14v2",
 	"stack":"M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
 	"invite":"M3 20v-1a6 5 0 0 1 12 0v1M9 4a3.5 3.5 0 1 0 .1 0M19 6v8M15 10h8",
 	"history":"M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2",
@@ -104,15 +105,15 @@ static func lobby_surface(body: VBoxContainer, spacious: bool) -> void:
 	var style := skin(Color("#191c22"),Color("#343944"),9,0)
 	style.set_corner_radius_all(12)
 	style.set_meta("lobby_surface",true)
-	style.bg_color = Color("#1a1b1f")
-	style.border_color = Color("#2e3036")
+	style.bg_color = Color("#1b1e24")
+	style.border_color = Color("#343942")
 	style.shadow_color=Color("#00000024")
 	style.shadow_size=5
 	style.shadow_offset=Vector2(0,3)
 	frame.add_theme_stylebox_override("panel",style)
-	for side in ["top","bottom"]: margin.add_theme_constant_override("margin_"+side,24 if spacious else 10)
-	for side in ["left","right"]: margin.add_theme_constant_override("margin_"+side,28 if spacious else 12)
-	body.add_theme_constant_override("separation",20 if spacious else 8)
+	for side in ["top","bottom"]: margin.add_theme_constant_override("margin_"+side,18 if spacious else 10)
+	for side in ["left","right"]: margin.add_theme_constant_override("margin_"+side,21 if spacious else 12)
+	body.add_theme_constant_override("separation",14 if spacious else 8)
 
 static func lobby_banner(body: VBoxContainer, photo: Texture2D) -> void:
 	var frame := body.get_parent().get_parent() as PanelContainer
@@ -537,19 +538,11 @@ static func animate_lobby_entry(host: Control, map_name: String, ru: bool) -> vo
 	motion.tween_callback(layer.queue_free)
 
 # Full-width portrait; art and border never intercept the profile click.
-static func player_field(tile: Control, portrait_image: Texture2D) -> void:
-	var field := TextureRect.new()
-	field.texture=portrait_image
-	field.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	field.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	tile.add_child(field)
-	artwork(field,Treatment.PLAYER,8)
-
 static func portrait(parent: Control,texture: Texture2D,min_height: float,action: Callable,own: bool,caption: String) -> Button:
 	var button:=Button.new()
 	button.name="FaceitPartyPortrait"
-	button.custom_minimum_size=Vector2(min_height,min_height)
-	button.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	button.custom_minimum_size.y=min_height
+	button.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	button.clip_contents=true
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	button.tooltip_text=caption
@@ -557,23 +550,16 @@ static func portrait(parent: Control,texture: Texture2D,min_height: float,action
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
 	parent.add_child(button)
-	# Keep the face visible on wide cards without stretching the image.
-	var crop:=AspectRatioContainer.new()
-	crop.ratio=float(texture.get_width())/maxf(1.0,texture.get_height()) if texture!=null else 1.0
-	crop.stretch_mode=AspectRatioContainer.STRETCH_COVER
-	crop.alignment_vertical=AspectRatioContainer.ALIGNMENT_BEGIN
-	crop.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	button.add_child(crop)
-	crop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_image(crop,texture)
+	var image:=_image(button,texture)
+	artwork(image,Treatment.PLAYER,7)
 	var frame:=Panel.new()
 	frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	button.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var paint:=func(active: bool):
-		var outline:=skin(Color.TRANSPARENT,ORANGE if active else Color("#365155") if own else Color("#595959"),5,0)
+		var outline:=skin(Color.TRANSPARENT,ORANGE if active else Color("#dc713b") if own else Color("#434956"),7,0)
 		outline.draw_center=false
-		outline.set_border_width_all(2 if active or own else 1)
+		outline.set_border_width_all(2 if active else 1)
 		frame.add_theme_stylebox_override("panel",outline)
 	button.mouse_entered.connect(func(): paint.call(true))
 	button.mouse_exited.connect(func(): paint.call(button.has_focus()))
@@ -631,6 +617,7 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 	name_label.add_theme_font_size_override("font_size",21 if compact else 19)
 	name_label.add_theme_color_override("font_color",INK)
 	button.add_child(name_label)
+	button.set_meta("map_caption",name_label)
 	name_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	name_label.offset_left=17 if compact else 12
 	name_label.offset_top=-51 if compact else -62
@@ -685,5 +672,9 @@ static func paint_map(button: Button,selected: bool,allow_hover: bool=true) -> v
 	var tag:=button.get_meta("tag") as Label
 	var ru:=bool(button.get_meta("ru",true))
 	button.get_node("SelectedMapCheck").visible=selected
+	if button.has_meta("map_record"):
+		tag.text=str(button.get_meta("map_record"))
+		tag.add_theme_color_override("font_color",Color("#e0e5ec"))
+		return
 	tag.text=("Выбрана" if ru else "✓ SELECTED") if selected else ("ВЫБРАТЬ" if ru else "SELECT")
 	tag.add_theme_color_override("font_color",Color("#ffb187") if selected else MUTED)

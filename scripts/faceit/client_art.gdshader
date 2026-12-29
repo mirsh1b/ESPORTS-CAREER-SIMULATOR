@@ -28,11 +28,13 @@ void fragment() {
 		float light = smoothstep(0.02, 0.98, UV.x) * (1.0 - smoothstep(0.32, 1.0, UV.y));
 		result = mix(ink, photo, light * 0.8);
 	} else if (treatment == 3) {
-		// A muted, enlarged crop follows the actual player portrait.
-		vec2 crop = (uv - vec2(0.70, 0.52)) * 0.88 + 0.5;
-		vec3 crest = texture(TEXTURE, clamp(crop, 0.02, 0.98)).rgb;
-		float glow = 1.0 - smoothstep(0.02, 0.66, distance(UV, vec2(0.48, 0.20)));
-		result = mix(vec3(0.073, 0.081, 0.097), crest, 0.16 * (1.0 - UV.y)) + vec3(0.034, 0.058, 0.078) * glow;
+		// Top-align the portrait and shade the lower third for the name and ELO.
+		vec2 crop = vec2(uv.x, UV.y * scale.y);
+		vec4 source = texture(TEXTURE, crop);
+		vec3 base = vec3(0.082, 0.094, 0.114);
+		vec3 face = mix(base, source.rgb, source.a);
+		float shade = 0.94 * smoothstep(0.38, 0.96, UV.y);
+		result = mix(face, base, shade);
 	} else {
 		float vignette = smoothstep(0.08, 0.68, length(UV - vec2(0.5, 0.25)));
 		result = mix(vec3(0.052, 0.055, 0.066), photo, (0.19 - 0.15 * vignette) * (1.0 - UV.y * 0.86));

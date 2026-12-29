@@ -173,6 +173,10 @@ static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = n
 		cols[index].add_theme_constant_override("separation",4)
 	cols[0].name="FaceitTeam0"
 	cols[2].name="FaceitTeam1"
+	# Settlement rolls the account history forward. Keep only the pre-match
+	# sample for this room, never persist the entries in the career or lobby.
+	var forms: Dictionary={} if live else ui.get_meta("faceit_room_forms",{})
+	if live: ui.set_meta("faceit_room_forms",forms)
 	var party_board:=Matchroom.MatchParties.roster_board(lobby)
 	var parties:=Matchroom.MatchParties.index(lobby,party_board,ui.ui_language=="ru")
 	for side in range(2):
@@ -182,6 +186,7 @@ static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = n
 			var result_row:=Matchroom.horizontal(cols[side*2],6)
 			var team_label:=Matchroom.label(result_row,"ВАША КОМАНДА" if side==0 else "СОПЕРНИКИ",12,Matchroom.MUTED)
 			team_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			Matchroom.label(result_row,"Последние 20 матчей",12,Matchroom.MUTED)
 			if not live:
 				Matchroom.ResultBadge.make(result_row,a if side==0 else b,b if side==0 else a,ui.ui_language=="ru")
 		var roster: Array=lobby.get("ours" if side==0 else "theirs",[])
@@ -191,6 +196,15 @@ static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = n
 			if not p is Dictionary: continue
 			var player: Dictionary=p.duplicate(false)
 			var player_key := str(p.get("id",p.get("name","")))
+			var profile:=World.profile(ui.career,player_key)
+			var form_key:="%s/%s/%s"%[player_key,p.get("account_id",""),p.get("matches",-1)]
+			if live: forms[form_key]=Matchroom.FormStrip.window(profile,p)
+			var rows: Array=forms.get(form_key,[])
+			if not live:
+				if not Matchroom.FormStrip.matches_snapshot(rows,profile,p):
+					rows=Matchroom.FormStrip.window(profile,p)
+			player["recent_rows"]=rows
+			player["show_tally"]=with_sidebar
 			player["captain"]=not captain_key.is_empty() and player_key==captain_key
 			player["match_party_info"]=parties.get(str(p["id"]),{})
 			player["club_at_match"]=ClubBadge.recorded(p,lobby)

@@ -309,6 +309,13 @@ static func refresh_room_side_colors(ui: Control, our_ct: bool) -> void:
 static func refresh_live_details(ui: Control) -> void:
 	var board: Array = ui.room_result.get("scoreboard", [])
 	var parties := Matchroom.MatchParties.index(ui.room_result,board,ui.ui_language=="ru")
+	# Bind overview totals by player id, independent of scoreboard sorting.
+	if not ui.room_score_label.has_meta("overview_totals"):
+		var totals: Dictionary={}
+		for tally in ui.page_container.find_children("MatchroomKDA","Label",true,false):
+			totals[tally.get_meta("account")]=tally
+		ui.room_score_label.set_meta("overview_totals",totals)
+	var overview_totals: Dictionary=ui.room_score_label.get_meta("overview_totals")
 	var rounds: Array = ui.room_result.get("rounds", [])
 	var purchases: Array = []
 	if ui.room_round > 0 and ui.room_round <= rounds.size():
@@ -324,6 +331,9 @@ static func refresh_live_details(ui: Control) -> void:
 			nickname += " ★"
 		# Use the recorded counters; no kills or an absent counter means no percentage.
 		var kills := int(p.get("kills",0))
+		var tally:=overview_totals.get(str(p["id"])) as Label
+		if is_instance_valid(tally):
+			tally.text="%d / %d / %d"%[kills,int(p.get("deaths",0)),int(p.get("assists",0))]
 		var raw_hs: Variant = p.get("headshots")
 		var hs_percent := "—"
 		if kills > 0 and (raw_hs is int or raw_hs is float) and raw_hs >= 0 and raw_hs <= kills and raw_hs == int(raw_hs):

@@ -122,10 +122,24 @@ static func build_map_cards(ui: Control, parent: Control = null) -> void:
 	row.add_theme_constant_override("h_separation",12 if spacious else 5)
 	row.add_theme_constant_override("v_separation",5)
 	card.add_child(row)
+	var samples: Dictionary={}
+	for sample in preload("res://scripts/faceit_profile_insights.gd").maps({"history":ui.career.get("faceit_history",[])}):
+		samples[sample.map]=sample.stats
 	for i in range(VisualAssets.MAPS.size()):
 		var map_name: String=VisualAssets.MAPS[i]
 		var button:=MatchmakingDesign.map_card(row,map_name,VisualAssets.map_art(map_name),Callable(ui,"_on_map_selected").bind(i),ui.ui_language=="ru",true)
-		if spacious: button.custom_minimum_size.y=102 if ui.match_busy else 215
+		if spacious: button.custom_minimum_size.y=112 if ui.match_busy else 196
+		if samples.has(map_name):
+			var sample: Dictionary=samples[map_name]
+			var tag:=button.get_meta("tag") as Label
+			tag.visible=true
+			tag.offset_left=17
+			tag.offset_right=-4
+			var map_heading:=button.get_meta("map_caption") as Label
+			map_heading.offset_top=-59
+			map_heading.offset_bottom=-28
+			button.set_meta("map_record","%s · %.0f%% побед"%[Lobby._games(int(sample.count)),sample.winrate])
+			button.tooltip_text+="\nЗа последние 20 матчей · "+str(button.get_meta("map_record"))
 		ui.map_cards.append(button)
 	refresh_map_cards(ui)
 

@@ -1,5 +1,6 @@
 extends "res://scripts/faceit_ui/lobby_kit.gd"
 
+const FormStrip = preload("res://scripts/faceit_form_strip.gd")
 # The online strip consumes a committed runtime projection. There is no
 # wall-clock TTL: calendar settlements reconcile time-dependent eligibility;
 # queue/lobby transitions update their changed owners at the same game minute.
@@ -307,18 +308,63 @@ static func _closed_party_seat(ui,content: VBoxContainer,index: int,spacious: bo
 	closed.add_theme_constant_override("separation",8)
 	content.add_child(closed)
 	var mark:=TextureRect.new()
-	mark.texture=SocialDesign.Icons.icon("FILTERS")
+	mark.texture=MatchmakingDesign.glyph("lock")
 	mark.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	mark.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	mark.custom_minimum_size.y=40 if spacious else 26
-	mark.modulate=Color("#b28a78")
+	mark.custom_minimum_size.y=29 if spacious else 22
+	mark.modulate=Color("#cba888")
 	closed.add_child(mark)
-	var caption: Label=ui._label(Portal.words(ui,"Locked","Нельзя"),18 if spacious else 14,Color("#d8c6bd"),true)
+	var caption: Label=ui._label("Пока нельзя",15 if spacious else 13,Color("#d5d7dd"),true)
 	caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	closed.add_child(caption)
 	var hint: Label=ui._label(Portal.words(ui,"Party limit: %d","До %d игроков")%capacity,12,MUTED,false)
 	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	closed.add_child(hint)
+	closed.tooltip_text="В группе до %d игроков. Остальных подберёт матчмейкинг."%capacity
+	var number: Label=ui._label("СЛОТ %d"%[4,2,1,3,5][index],12,MUTED,true)
+	number.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	number.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	closed.add_child(number)
+	closed.move_child(number,0)
+	for child in closed.get_children(): child.mouse_filter=Control.MOUSE_FILTER_IGNORE
+
+static func _games(count: int) -> String:
+	var unit:="игр"
+	if count%100 not in [11,12,13,14]:
+		if count%10==1: unit="игра"
+		elif count%10 in [2,3,4]: unit="игры"
+	return "%d %s"%[count,unit]
+
+static func _party_form(ui, content: VBoxContainer, profile: Dictionary) -> void:
+	var stats:=World.stats(profile)
+	var count:=int(stats.count)
+	var row:=HBoxContainer.new()
+	row.name="FaceitPartyForm"
+	row.add_theme_constant_override("separation",2)
+	content.add_child(row)
+	var metrics:=[
+		["WR","%.0f%%"%stats.winrate if count>0 else "—","Доля побед"],
+		["K/D","%.2f"%stats.kd if stats.kd_available else "—","Убийства / смерти"],
+		["ADR","%.1f"%stats.adr if stats.adr>=0 else "—","Урон за раунд"]
+	]
+	for metric in metrics:
+		var col:=VBoxContainer.new()
+		col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation",0)
+		row.add_child(col)
+		var heading: Label=ui._label(metric[0],12,MUTED,false)
+		var number: Label=ui._label(metric[1],16,FormStrip.ink(metric[0],metric[1],WHITE),true)
+		number.name="FaceitParty"+str(metric[0]).replace("/","")
+		for item in [heading,number]:
+			item.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			item.tooltip_text="%s · %s\nМатчей в выборке: %d из 20"%[metric[2],metric[1],count]
+			item.mouse_filter=Control.MOUSE_FILTER_PASS
+			col.add_child(item)
+	var strip:=FormStrip.new()
+	strip.setup(content,FormStrip.window(profile),8)
+	var sample: Label=ui._label("Последние 20 игр" if count==20 else "%d из 20 игр"%count if count>0 else "Нет статистики",12,MUTED,false)
+	sample.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(sample)
 
 static func party(ui, card: Control) -> void:
 	var spacious := MatchmakingDesign.roomy(ui)
@@ -332,7 +378,7 @@ static func party(ui, card: Control) -> void:
 	var amount: int=ui.party_ids.size()+1
 	var mode: String=Portal.words(ui,"SOLO","СОЛО") if amount==1 else Portal.words(ui,"TRIO","ТРИО") if amount==Rules.MAX_PARTY_SIZE else Portal.words(ui,"PARTY","ГРУППА")
 	var total:=clampi(int(ui.npc_party_host.get("target",Rules.MAX_PARTY_SIZE)),1,Rules.MAX_PARTY_SIZE)
-	var title: Label=ui._label("Группа",24 if spacious else 18,WHITE,true)
+	var title: Label=ui._label("Твоя группа",24 if spacious else 18,WHITE,true)
 	MatchmakingDesign.heading(title,"users")
 	intro.alignment=BoxContainer.ALIGNMENT_CENTER
 	title.tooltip_text=mode
@@ -421,78 +467,102 @@ static func party(ui, card: Control) -> void:
 	roster.add_theme_constant_override("h_separation",12 if spacious else 5)
 	roster.add_theme_constant_override("v_separation",5)
 	card.add_child(roster)
-	var portrait_size := 92.0 if spacious else 64.0
+	var portrait_size := 188.0 if spacious else 116.0
 	var visible_capacity:=maxi(total,mini(amount,Rules.MAX_PARTY_SIZE))
 	var ids:=_party_seats(ui.party_ids,visible_capacity)
-	for i in [2,1,3,0,4]:
+	for i in range(5):
 		var id:=str(ids[i]) if ids[i]!=null else ""
 		var profile:=World.profile(ui.career,id) if not id.is_empty() and id!="you" else {}
 		var occupied:=id=="you" or not profile.is_empty()
 		var tile:=PanelContainer.new()
 		tile.name="FaceitPartySlot%d"%i
 		roster.add_child(tile)
+		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		tile.custom_minimum_size=Vector2(150,264 if spacious else 212)
+		var surface:=MatchmakingDesign.skin(Color("#15181e"),Color("#343944"),8,4)
+		surface.set_meta("lobby_surface",true)
+		surface.bg_color=Color("#15181e")
+		surface.content_margin_bottom=9
+		surface.border_color=Color("#414854") if occupied else Color("#343944")
+		tile.add_theme_stylebox_override("panel",surface)
 		if ids[i]==null:
-			# The team still has five seats. Only party seats consume lobby space.
+			tile.custom_minimum_size.x=118
+			tile.size_flags_stretch_ratio=0.63
+			surface.bg_color=Color("#14171c")
 			var reserved:=VBoxContainer.new()
 			tile.add_child(reserved)
 			_closed_party_seat(ui,reserved,i,spacious,total)
-			tile.hide()
 			continue
-		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		tile.custom_minimum_size=Vector2(104,235 if spacious else 166)
-		var surface := MatchmakingDesign.skin(Color("#141519"),Color("#303137"),9,1)
-		surface.set_meta("lobby_surface",true)
 		if id=="you":
-			surface.bg_color=Color("#15171c")
-			surface.border_color=Color("#3d424c")
-			MatchmakingDesign.player_field(tile,Art.account_avatar(ui.career,id))
-		tile.add_theme_stylebox_override("panel",surface)
+			surface.border_color=Color("#dc713b")
+			surface.bg_color=Color("#201d1c")
 		var content:=VBoxContainer.new()
-		content.add_theme_constant_override("separation",5 if spacious else 2)
+		content.add_theme_constant_override("separation",5)
 		content.alignment=BoxContainer.ALIGNMENT_CENTER
 		tile.add_child(content)
-		var slot_header:=HBoxContainer.new()
-		slot_header.add_theme_constant_override("separation",3)
-		content.add_child(slot_header)
-		var tag: Label=ui._label("КАПИТАН" if npc_led and id==str(ui.npc_party_host.get("leader","")) else "ИГРОК",13,MUTED,true)
-		tag.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		slot_header.add_child(tag)
-		slot_header.visible=occupied and id!="you"
-		if occupied and id!="you" and not npc_led:
-			var remove: Button=Portal.orange_button(ui,"×",Callable(ui,"_toggle_party").bind(false,id),false)
-			remove.name="FaceitRemoveParty_"+id
-			remove.tooltip_text=Portal.words(ui,"Remove from party","Убрать из группы")
-			remove.disabled=ui.match_busy or ui.activity_busy
-			remove.custom_minimum_size=Vector2(32,26)
-			slot_header.add_child(remove)
 		if occupied:
-			var nick:=Accounts.nickname(ui.career) if id=="you" else str(profile.get("name",id))
-			var picture:=MatchmakingDesign.portrait(content,Art.account_avatar(ui.career,id),portrait_size,Callable(ui,"_open_context_profile").bind(id),id=="you",nick+" · "+Portal.words(ui,"Open profile","Открыть профиль"))
+			var own:=id=="you"
+			var account:=World.player_profile(ui.career) if own else profile
+			var nick:=Accounts.nickname(ui.career) if own else str(profile.get("name",id))
+			var picture:=MatchmakingDesign.portrait(content,Art.account_avatar(ui.career,id),portrait_size,Callable(ui,"_open_context_profile").bind(id),own,nick+" · Открыть профиль")
 			picture.set_meta("profile_id",id)
-			var name_link: Button=ui._nickname_button(id,nick,21 if spacious else 15,WHITE,true)
-			name_link.add_theme_font_override("font",MatchmakingDesign.SiteArt.BOLD)
-			name_link.alignment=HORIZONTAL_ALIGNMENT_CENTER
-			name_link.custom_minimum_size.y=23
-			content.add_child(name_link)
-			var preferred := RoleDisplay.preferred(ui.career if id=="you" else profile)
-			var role_label: Label=ui._label(ui._t(preferred).capitalize(),15 if spacious else 12,Color("#b2c3c4"),false)
-			role_label.name="FaceitPartyRole"
-			role_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			role_label.tooltip_text=RoleDisplay.hint(preferred,ui.ui_language=="ru",false)
-			content.add_child(role_label)
-			var rating:=int(ui.career["elo"]) if id=="you" else int(profile.get("elo",0))
+			var slot_header:=HBoxContainer.new()
+			slot_header.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			picture.add_child(slot_header)
+			slot_header.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+			slot_header.offset_left=7
+			slot_header.offset_right=-7
+			slot_header.offset_top=7
+			slot_header.offset_bottom=35
+			var captain:=id==str(ui.npc_party_host.get("leader","")) if npc_led else own
+			if own or captain:
+				var tag: Label=ui._label(" ТЫ " if own else " КАПИТАН ",12,Color("#181513") if own else WHITE,true)
+				tag.add_theme_stylebox_override("normal",MatchmakingDesign.skin(Portal.ORANGE if own else Color("#171a20e0"),Color.TRANSPARENT,4,2))
+				tag.mouse_filter=Control.MOUSE_FILTER_IGNORE
+				slot_header.add_child(tag)
+			if not own and not npc_led:
+				slot_header.alignment=BoxContainer.ALIGNMENT_END
+				var remove: Button=Portal.orange_button(ui,"×",Callable(ui,"_toggle_party").bind(false,id),false)
+				remove.name="FaceitRemoveParty_"+id
+				remove.tooltip_text="Убрать из группы"
+				remove.disabled=ui.match_busy or ui.activity_busy
+				remove.custom_minimum_size=Vector2(32,28)
+				remove.add_theme_stylebox_override("normal",MatchmakingDesign.skin(Color("#15181edf"),Color("#ffffff25"),5,2))
+				slot_header.add_child(remove)
+			var identity:=VBoxContainer.new()
+			identity.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			identity.add_theme_constant_override("separation",1)
+			picture.add_child(identity)
+			identity.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+			identity.grow_vertical=Control.GROW_DIRECTION_BEGIN
+			identity.offset_left=8
+			identity.offset_right=-8
+			identity.offset_top=-56
+			identity.offset_bottom=-6
 			var level_row:=HBoxContainer.new()
-			level_row.alignment=BoxContainer.ALIGNMENT_CENTER
-			level_row.add_theme_constant_override("separation",5)
-			content.add_child(level_row)
+			level_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			level_row.add_theme_constant_override("separation",3)
+			identity.add_child(level_row)
+			var name_link: Button=ui._nickname_button(id,nick,19 if spacious else 15,WHITE,true)
+			name_link.add_theme_font_override("font",MatchmakingDesign.SiteArt.BOLD)
+			name_link.tooltip_text=nick+" · Открыть профиль"
+			level_row.add_child(name_link)
+			var rating:=int(account.get("elo",0))
 			if rating>=100:
-				var badge:=Portal.LevelBadge.make(rating,ui.ui_language=="ru",28.0)
-				badge.modulate=Color(1.25,1.25,1.25,1.0)
-				level_row.add_child(badge)
-			var elo: Label=ui._label("%d ELO"%rating if rating>=100 else "—",15,WHITE,true)
+				level_row.add_child(Portal.LevelBadge.make(rating,true,25.0))
+			var elo: Label=ui._label(str(rating) if rating>=100 else "—",14,WHITE,true)
 			elo.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			elo.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			level_row.add_child(elo)
+			var preferred:=RoleDisplay.preferred(ui.career if own else profile)
+			var role_label: Label=ui._label(ui._t(preferred).capitalize()+"  ·  "+_games(int(account.get("matches",0))),13,Color("#c4ccd7"),false)
+			role_label.name="FaceitPartyRole"
+			role_label.clip_text=true
+			role_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+			role_label.mouse_filter=Control.MOUSE_FILTER_PASS
+			role_label.tooltip_text=role_label.text+"\n"+RoleDisplay.hint(preferred,true,false)
+			identity.add_child(role_label)
+			_party_form(ui,content,account)
 			if id!="you":
 				var status:=Rules.public_presence(ui.career,id,Rules.presence(ui.career,id,ui.party_ids))
 				var pause := Sessions.break_caption(ui.career,id,ui.ui_language=="ru")
@@ -504,7 +574,16 @@ static func party(ui, card: Control) -> void:
 					status_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 					status_label.clip_text=true
 				status_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-				content.add_child(status_label)
+				if pause.is_empty() and not captain:
+					status_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+					status_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+					status_label.add_theme_stylebox_override("normal",MatchmakingDesign.skin(Color("#101319cc"),Color.TRANSPARENT,5,3))
+					status_label.add_theme_color_override("font_color",FormStrip.HIGH if status=="PARTY" else presence_color(status))
+					status_label.mouse_filter=Control.MOUSE_FILTER_PASS
+					slot_header.add_child(status_label)
+					slot_header.move_child(status_label,0)
+				else:
+					content.add_child(status_label)
 				var series_text:=Sessions.Series.summary(state.get("party_sessions",{}),id,ui.ui_language)
 				if not series_text.is_empty():
 					var series_label: Label=ui._label(series_text,10,Portal.ORANGE,true)
@@ -527,13 +606,17 @@ static func party(ui, card: Control) -> void:
 			icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 			icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			icon.custom_minimum_size.y=52 if spacious else 38
+			icon.custom_minimum_size.y=44 if spacious else 34
 			icon.modulate=Color("#b9c3d2")
 			center.add_child(icon)
 			var free: Label=ui._label("Пригласить",18 if spacious else 13,Color("#c3c4ce"),false)
 			free.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			free.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			center.add_child(free)
+			var source: Label=ui._label("Из друзей",12,MUTED,false)
+			source.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			source.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			center.add_child(source)
 			invite.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 			invite.add_theme_stylebox_override("hover",MatchmakingDesign.skin(Color("#283442"),Portal.ORANGE,7,4,true))
 			invite.disabled=ui.match_busy or ui.activity_busy or npc_led

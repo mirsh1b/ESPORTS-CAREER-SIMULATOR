@@ -108,6 +108,13 @@ func _check_shared_rows(path: String) -> void:
 		recent.append({"room":"зал №%d"%i,"players":["А","Б"]})
 	state["monthly_faceit_ladder"]={"archive":months}
 	state["live_faceit"]={"recent":recent}
+	var maps: Dictionary={}
+	for i in range(259,0,-1):
+		var id:="матч_%d"%i
+		maps[id]={"id":id,"rating":i/32.0,"map":"Dust2","score":[13,i%12]}
+	maps["матч_11"]["note"]="Разбор карты ".repeat(128)
+	var expected_maps:=JSON.stringify(maps,"",true,true)
+	state["profile_match_archive"]={"maps":maps,"cold_match_archive_v1":{}}
 	var expected:=JSON.stringify(graph,"",true,true)
 	paused=true
 	assert(await manager.queue_settled_save(state))
@@ -116,6 +123,8 @@ func _check_shared_rows(path: String) -> void:
 	var restored:=Codec.read_dictionary(path)
 	assert(restored.monthly_faceit_ladder.archive==months)
 	assert(restored.live_faceit.recent==recent)
+	assert(restored.profile_match_archive.maps==JSON.parse_string(expected_maps))
+	assert(JSON.stringify(maps,"",true,true)==expected_maps)
 	assert(restored.team_chemistry==JSON.parse_string(expected))
 	assert(JSON.stringify(graph,"",true,true)==expected)
 	manager.free()

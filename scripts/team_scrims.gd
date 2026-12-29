@@ -120,9 +120,9 @@ static func time_options(c: Dictionary,day: int) -> Dictionary:
 		elif not deal.is_empty() and day>=int(deal.end): why="Контракт заканчивается до этой даты."
 		elif int(c.pro_career.get("bench_since",0))>0: why="Сейчас ты в запасе."
 		elif Team.Injuries.blocked(c,day): why="Сначала восстановись после травмы."
-		elif Slots.on_day(c,day).size()>=2: why="Две карты уже согласованы."
+		elif Slots.daily_count(c,tag,day)>=Slots.STARTS.size(): why="Четыре карты уже согласованы."
 		elif official and at+Slots.LENGTH>Team.LifeTime.PREP_START: why="Время зарезервировано под официальный матч."
-		elif Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],at,Slots.LENGTH): why="Пересечение с другим праком."
+		elif Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],at,Slots.LENGTH,true): why="Пересечение с другим праком."
 		else:
 			for session in sessions:
 				if session.get("done",false): continue
@@ -143,7 +143,10 @@ static func _conflict(c: Dictionary,team: Dictionary,day: int,start: int) -> Str
 	for id in team.ids:
 		var person: Dictionary=c if id=="you" else Team.A.owner(c,id)
 		if person.is_empty(): return "Состав изменился."
-		for block in activity.Fixtures._pending_blocks(c,person,day):
+		# Queue buffers must not block a previous map in the same practice block.
+		for span in Team.session_spans(c,id,day,true):
+			if span.x<end and span.y>start: return "У игрока уже назначен сбор."
+		for block in activity.Fixtures._pending_blocks(c,person,day,true):
 			if block.span.x>=end or block.span.y<=start: continue
 			if block.kind in ["TEAM MATCH DAY","IN TOURNAMENT"]: return "Время зарезервировано под официальный матч."
 			return "В расписании игрока уже есть занятие."
@@ -184,8 +187,8 @@ static func _request(c: Dictionary,rival: String,day: int,start: int,map_name: S
 	var pro:=not deal.is_empty()
 	if pro and day>=int(deal.end): return _reject("Контракт заканчивается до этого прака.")
 	if Team.Injuries.blocked(c,day): return _reject("Сначала восстановись после травмы.")
-	if Slots.on_day(c,day).size()>=2: return _reject("Уже согласованы две карты на этот день.")
-	if Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],start,Slots.LENGTH):
+	if Slots.daily_count(c,tag,day)>=Slots.STARTS.size(): return _reject("Уже согласованы четыре карты на этот день.")
+	if Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],start,Slots.LENGTH,true):
 		return _reject("Оставь время на отдых между праками.")
 	if pro and context.is_empty(): context=load("res://scripts/club_market.gd").lineup_context(c,true)
 	var pool: Dictionary=context.clubs if pro else c.get("living_world",{}).get("mixes",{})

@@ -6,13 +6,35 @@ const BUFFER:=100
 const LENGTH:=100
 const LEAD:=90
 const DAYS:=7
+const STARTS:=[855,990,1125,1260]
+const BREAK_MINUTES:=30
+const Phase=preload("res://scripts/npc_life_phase.gd")
+const Dates=preload("res://scripts/career_dates.gd")
 const EMPTY: Dictionary={}
 const NONE: Array=[]
+
+# A club keeps its rhythm across saves. Only the extra map varies by date.
+static func target(tag: String,day: int,bootcamp: bool=false) -> int:
+	var club:={"id":tag}
+	var style:=Phase.roll(club,"club-intensity",100)
+	if not bootcamp and style<85 and Dates.weekday(day)==Phase.roll(club,"club-rest",7): return 0
+	var extra:=Phase.roll(club,"club-day/%d"%day,100)
+	var count:=1
+	if style>=85: count=4 if extra<style-35 else 3
+	elif style>=50: count=3 if extra<style-45 else 2
+	elif extra<style: count=2
+	return maxi(2,count) if bootcamp else count
 
 static func on_day(c: Dictionary,day: int) -> Array:
 	var index: Dictionary=c.get("team_life",EMPTY).get("scrim_slots",EMPTY)
 	if index.is_empty(): return NONE
 	return index.get(str(day),NONE)
+
+static func daily_count(c: Dictionary,club: String,day: int) -> int:
+	var count:=on_day(c,day).size()
+	for event in c.get("team_life",EMPTY).get("scrim_log",NONE):
+		if event.club==club and event.day==day and event.state=="PLAYED": count+=1
+	return count
 
 static func has(slot: Dictionary,id: String) -> bool:
 	return slot.teams[0].roles.has(id) or slot.teams[1].roles.has(id)
@@ -43,9 +65,13 @@ static func boundary(c: Dictionary,day: int,minute: int,limit: int) -> int:
 		if minute<start: return mini(limit,start)
 	return limit
 
-static func conflicts(c: Dictionary,day: int,teams: Array,start: int,length: int) -> bool:
+# Keep the longer queue reservation, but leave the same recovery gap
+# between two scrims regardless of which one was booked first.
+static func conflicts(c: Dictionary,day: int,teams: Array,start: int,length: int,scrim: bool=false) -> bool:
+	var before:=BREAK_MINUTES if scrim else BUFFER
+	var after:=BREAK_MINUTES if scrim else 0
 	for slot in on_day(c,day):
-		if start+length<=slot.start-BUFFER or start>=slot.start+LENGTH: continue
+		if start+length<=slot.start-before or start>=slot.start+LENGTH+after: continue
 		for team in teams:
 			if team.key==slot.club or team.key==slot.rival: return true
 			for id in team.ids:

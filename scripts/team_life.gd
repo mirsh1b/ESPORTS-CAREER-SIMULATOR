@@ -78,11 +78,12 @@ static func focus_label(session: Dictionary,ru: bool=false) -> String:
 	if focus=="BOOTCAMP" and session.get("kind","")=="SCRIM": label+=" · "+("прак" if ru else "scrim")
 	return label
 
-static func session_spans(c: Dictionary,id: String,day: int) -> Array:
+static func session_spans(c: Dictionary,id: String,day: int,for_scrim: bool=false) -> Array:
 	var p: Dictionary=c.get("team_life",{}).get("plan",{})
 	var spans: Array=[]
 	for slot in Slots.on_day(c,day):
-		if Slots.has(slot,id): spans.append(Slots.span(slot))
+		if Slots.has(slot,id):
+			spans.append(Vector2i(slot.start-Slots.BREAK_MINUTES,slot.start+Slots.LENGTH+Slots.BREAK_MINUTES) if for_scrim else Slots.span(slot))
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return spans
 	var sessions: Array=p.get("sessions",[])
 	var indices: Array=[]
@@ -108,7 +109,8 @@ static func session_spans(c: Dictionary,id: String,day: int) -> Array:
 		if bool(session.get("done",false)): continue
 		var start:=int(session.get("start",TIME))
 		var duration:=int(session.get("duration",100 if session["kind"]=="SCRIM" else 90))
-		spans.append(Vector2i(maxi(0,start-60),mini(1440,start+duration)))
+		if for_scrim: spans.append(Vector2i(start-Slots.BREAK_MINUTES,start+duration+Slots.BREAK_MINUTES))
+		else: spans.append(Vector2i(maxi(0,start-60),mini(1440,start+duration)))
 	return spans
 
 static func reserved(c: Dictionary,id: String,day: int,minute: int,background: bool=false) -> bool:
@@ -300,10 +302,8 @@ static func pro_schedule(c: Dictionary,tag: String,day: int) -> Dictionary:
 	var activity=load("res://scripts/npc_activity.gd")
 	var fixture: bool=not activity.pending_club_fixture(c,{"career_life":{"club":tag}},day).is_empty()
 	var bootcamp: bool=posmod(activity.week(day)+posmod(tag.hash(),6),6)==0 and activity.weekday(day) in [0,1,2]
-	var style:=float(activity.LifePhase.roll({"id":tag},"club-intensity",101))/100.0
-	var today:=float(activity.LifePhase.roll({"id":tag},"club-day/%d"%day,101))/100.0
-	return {"fixture":fixture,"bootcamp":bootcamp,"style":style,"today":today,
-		"rest_day":not fixture and not bootcamp and today<lerpf(0.16,0.04,style)}
+	var target:=0 if fixture or activity.LifePhase.offseason(day) else Slots.target(tag,day,bootcamp)
+	return {"fixture":fixture,"bootcamp":bootcamp,"target":target,"rest_day":not fixture and target==0}
 
 # Professional calendar: discrete slots, not a weekly hard cap. Each scrim
 # is a real separate map; the later slot is revalidated against overtime.
@@ -333,13 +333,11 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		var schedule:=pro_schedule(c,tag,day)
 		e["fixture"]=schedule.fixture
 		e["bootcamp"]=schedule.bootcamp
-		var team_interest:=0.0
-		for id in e["ids"]:
-			var person: Dictionary=c if id=="you" else _planning_owner(c,str(id),owner_scope)
-			team_interest+=1.0 if id=="you" else float(activity.LifePhase.factor(person,day,"TEAM"))
-		var appetite:=team_interest/5.0
 		e["rest_day"]=schedule.rest_day
-		e["second_scrim"]=bool(e["bootcamp"]) or appetite*0.60+schedule.style*0.25+schedule.today*0.15>=0.76
+		e["played"]=0
+		e["remaining"]=schedule.target
+		for slot in Slots.on_day(c,day):
+			if tag==slot.club or tag==slot.rival: e.remaining-=1
 		e["training_start"]=675+15*activity.LifePhase.roll({"id":str(tag)},"club-training-start/%d"%day,5)
 		e["training_length"]=30+15*activity.LifePhase.roll({"id":str(tag)},"club-training-length/%d"%day,5)
 		e["prefer_demo"]=activity.LifePhase.roll({"id":str(tag)},"club-focus/%d"%day,100)<45
@@ -355,28 +353,42 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 				if focus=="BOOTCAMP": duration=90
 				if not _held(c,p,[team],"TRAIN",team.training_start,duration):
 					_book(p,"TRAIN",[team],int(team["training_start"]),duration,focus)
-		# Midweek and weekend league matches take precedence. Pro teams have
-		# two practice maps on free Tuesday/Thursday/Friday, spaced 3.5h apart.
-		if not weekday in [1,3,4] and not teams.any(func(t):return bool(t["bootcamp"])): continue
-		var free: Array=teams.filter(func(t):return not bool(t["fixture"]) and not bool(t["rest_day"]) and (weekday in [1,3,4] or bool(t["bootcamp"])))
-		if free.size()<2: continue
-		for at in [870,1080]:
-			var rotated: Array=free.filter(func(t):return bool(t["second_scrim"])) if at==1080 else free.duplicate()
-			if rotated.size()<2: continue
-			var offset:=posmod(day+(0 if at==870 else 1),rotated.size())
-			rotated=rotated.slice(offset)+rotated.slice(0,offset)
-			for i in range(0,rotated.size()-1,2):
-				var pair:=rotated.slice(i,i+2)
-				var pair_id:=str(pair[0]["key"])+"/"+str(pair[1]["key"])
-				var jitter: int=15*(int(activity.LifePhase.roll({"id":pair_id},"scrim-time/%d/%d"%[day,at],3))-1)
-				for side in pair.size(): pair[side]=Tryouts.visiting(c,pair[side],day)
-				if _held(c,p,pair,"SCRIM",at+jitter,100): continue
-				_book(p,"SCRIM",pair,at+jitter,100,"BOOTCAMP" if bool(pair[0]["bootcamp"]) and bool(pair[1]["bootcamp"]) else "SCRIM")
+		_plan_scrims(c,p,teams)
+
+static func _plan_scrims(c: Dictionary,p: Dictionary,teams: Array) -> void:
+	for index in Slots.STARTS.size():
+		var at: int=Slots.STARTS[index]
+		var left:=Slots.STARTS.size()-index
+		var free: Array=[]
+		for t in teams:
+			if t.remaining<=0 or Slots.conflicts(c,p.day,[t],at,Slots.LENGTH,true): continue
+			t.order=Slots.Phase.roll({"id":t.key},"pair/%d/%d"%[p.day,at],1000000)
+			free.append(t)
+		# Give a team left unmatched in an odd pool priority next round.
+		free.sort_custom(func(a,b):
+			if a.played!=b.played: return a.played<b.played
+			if (a.remaining>=left)!=(b.remaining>=left): return a.remaining>=left
+			return a.order<b.order)
+		if free.size()%2==1 and (free[0].played==0 or at==Slots.STARTS.back()):
+			# Rotate the extra opponent instead of always choosing the first club.
+			for i in teams.size():
+				var t: Dictionary=teams[posmod(p.day+index+i,teams.size())]
+				if t.played>0 and t.remaining==0 and not Slots.conflicts(c,p.day,[t],at,Slots.LENGTH,true):
+					free.append(t)
+					break
+		for i in range(0,free.size()-1,2):
+			var pair:=free.slice(i,i+2)
+			for side in pair.size():
+				pair[side].remaining-=1
+				pair[side].played+=1
+				pair[side]=Tryouts.visiting(c,pair[side],p.day)
+			if _held(c,p,pair,"SCRIM",at,Slots.LENGTH): continue
+			_book(p,"SCRIM",pair,at,Slots.LENGTH,"BOOTCAMP" if pair[0].bootcamp and pair[1].bootcamp else "SCRIM")
 
 # A proposed human pairing is an invitation only. A confirmed booking
 # takes precedence over routine practice generated at midnight.
 static func _held(c: Dictionary,p: Dictionary,teams: Array,kind: String,start: int,length: int) -> bool:
-	if Slots.conflicts(c,p.day,teams,start,length): return true
+	if Slots.conflicts(c,p.day,teams,start,length,kind=="SCRIM"): return true
 	if kind!="SCRIM" or not teams.any(func(t):return "you" in t.ids): return false
 	var ours: int=0 if "you" in teams[0].ids else 1
 	var opponent: Dictionary=teams[1-ours]

@@ -50,6 +50,8 @@ func _captain(original: Dictionary) -> void:
 	var c:=original.duplicate(true)
 	var leader:=Captain.identity(c)
 	assert(leader not in ["","you"])
+	# Exercise advance booking after all of today's invitation windows.
+	c.calendar.minute=1280
 	await Room.Calendar.advance(c,1)
 	assert(Room.upcoming(c).size()==1)
 	var slot: Dictionary=Room.upcoming(c)[0]
@@ -77,6 +79,63 @@ func _captain(original: Dictionary) -> void:
 	assert(action.settle_live())
 	assert(Team.summary(c,slot.club).history[0].report.opponent==slot.rival)
 	print("PASS autonomous IGL, mail, LINK, reload, member restrictions and booked map")
+
+func _daily(original: Dictionary) -> void:
+	const Slots=Room.Slots
+	var histogram:=[0,0,0,0,0]
+	for tag in original.club_market.clubs:
+		var rest:=0
+		for day in range(7,14):
+			var count:=Slots.target(tag,day)
+			histogram[count]+=1
+			if count==0: rest+=1
+		assert(rest<=1)
+	assert(not histogram.has(0))
+	print("PASS weekly targets by map count 0..4 ",histogram)
+	var c:=original.duplicate(true)
+	var club:=Room.key(c)
+	var checked:=false
+	var peak:=0
+	for day in range(int(c.day),mini(int(c.pro_career.contract.end),70)):
+		if Team.pro_schedule(c,club,day).target<2: continue
+		c.day=day
+		Team.plan(c,day,true)
+		var counts: Dictionary={}
+		for session in c.team_life.plan.sessions:
+			if session.kind!="SCRIM" or session.teams[0].tier=="AMATEUR": continue
+			for team in session.teams:
+				counts[team.key]=counts.get(team.key,0)+1
+				assert(counts[team.key]<=4)
+				peak=maxi(peak,counts[team.key])
+		if c.team_life.plan.get("invites",[]).size()<2: continue
+		Captain.tick(c)
+		var booked:=Slots.on_day(c,day)
+		assert(booked.size()>=2)
+		for i in range(1,booked.size()):
+			assert(booked[i].start-booked[i-1].start>=Slots.LENGTH+Slots.BREAK_MINUTES)
+		print("PASS captain accepted ",booked.size()," on day ",day)
+		checked=true
+		break
+	assert(checked)
+	assert(peak==4)
+	print("PASS NPC calendar peak ",peak)
+
+func _four(original: Dictionary) -> void:
+	var c:=original.duplicate(true)
+	const Slots=Room.Slots
+	var times:=Slots.STARTS.duplicate()
+	times.reverse()
+	for at in times:
+		for opp in Room.opponents(c,c.day):
+			var result:=Room.request(c,opp.tag,c.day,at,"NUKE")
+			if result.ok: break
+	assert(Room.upcoming(c).size()==4)
+	assert(Room.time_options(c,c.day)[600].contains("Четыре"))
+	var first: Dictionary=Room.upcoming(c)[0]
+	Slots.close(c,first,"PLAYED","")
+	assert(Slots.daily_count(c,Room.key(c),c.day)==4)
+	assert(not Room.request(c,first.rival,c.day,600,"NUKE").ok)
+	print("PASS four reverse-order bookings and daily cap including completed maps")
 
 func _future(original: Dictionary) -> void:
 	var c:=original.duplicate(true)
@@ -146,9 +205,11 @@ func _run() -> void:
 	calendar.minute=480
 	calendar.energy=100
 	await _captain(c)
+	_daily(c)
 	Market.state(c).clubs[tag]["captain"]="you"
 	Captain.tick(c)
 	assert(Room.upcoming(c).is_empty())
+	_four(c)
 	_future(c)
 	var before: Array=[c.elo,c.matches]
 	var slot: Dictionary={}

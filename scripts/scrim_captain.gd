@@ -59,28 +59,32 @@ static func tick(c: Dictionary) -> void:
 	if leader in ["","you"]: return
 	Room.reconcile(c)
 	var booked:=Room.upcoming(c)
-	var today:=booked.any(func(s):return s.day==c.day)
+	var today:=Room.Slots.daily_count(c,club,c.day)
+	var target: int=Room.Team.pro_schedule(c,club,c.day).target if pro else Room.Slots.STARTS.size()
 	for offer in Room.invitations(c):
-		if today or (pro and (not _free(c,club,c.day) or not _free(c,offer.rival,c.day))):
+		if today>=target or (pro and not _free(c,offer.rival,c.day)):
 			offer["answered"]=true
 			continue
 		var result:=Room._request(c,offer.rival,offer.day,offer.start,offer.map,true,leader,context)
 		offer["answered"]=true
 		if result.ok:
 			_announce(c,result.slot)
-			today=true
-	if today or not booked.is_empty(): return
-	var times: Array=[870,1080,960,1140] if pro else [1080,1140,1200,1110]
-	var weekdays: Array=[1,3,4] if pro else [3,4]
-	for day in range(int(c.day)+1,int(c.day)+Room.Slots.DAYS):
-		if not Activity.weekday(day) in weekdays: continue
+			today+=1
+	if today>0: return
+	# Try today first if the daily draw left this club without an opponent.
+	var first:=int(c.day) if pro and target>0 else int(c.day)+1
+	var times: Array=Room.Slots.STARTS if pro else [1080,1140,1200,1110]
+	for day in range(first,int(c.day)+Room.Slots.DAYS):
+		if day>c.day and not booked.is_empty(): break
 		if pro and day>=int(c.pro_career.contract.end): break
 		if pro and not _free(c,club,day): continue
+		if not pro and Room.Team.AmateurPlan.week(c.pro_career.amateur)[Activity.weekday(day)]!="SCRIM": continue
 		var rivals:=Room.opponents(c,day)
 		if rivals.is_empty(): break
 		var seed:=("%s/%d"%[leader,day]).hash()
-		for i in 4:
+		for i in 12:
 			var at: int=times[posmod(seed+i,times.size())]
+			if day==c.day and at<int(c.calendar.minute)+Room.Slots.LEAD: continue
 			var rival: Dictionary=rivals[i%rivals.size()]
 			if pro and not _free(c,rival.tag,day): continue
 			var map_name: String=Room.Team.Attr.MAPS[posmod(seed+i,Room.Team.Attr.MAPS.size())]

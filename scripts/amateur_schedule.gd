@@ -7,7 +7,7 @@ const Slots=preload("res://scripts/scrim_slots.gd")
 const Owners=preload("res://scripts/faceit_accounts.gd")
 const Health=preload("res://scripts/player_injuries.gd")
 const Moderation=preload("res://scripts/faceit_moderation.gd")
-const DEFAULT_WEEK:=["SOLO","TRAIN","SCRIM","TRAIN","SCRIM","SCRIM","OFF"]
+const DEFAULT_WEEK:=["SCRIM","SCRIM","SCRIM","SCRIM","SCRIM","SCRIM","OFF"]
 const START:=960
 const END:=1380
 const LABELS:={"OFF":"Выходной","SOLO":"Индивидуально","TRAIN":"Тренировка","SCRIM":"Прак"}
@@ -125,8 +125,8 @@ static func plan_day(c: Dictionary,plan: Dictionary,day: int,weekday: int,tree: 
 		taken[slot.rival]=true
 	if not a.is_empty() and not a.get("archived",false) and career.get("contract",{}).is_empty() and own_kind in ["TRAIN","SCRIM"] and not taken.has(key) and circuit.player_reserve(c,day)==0:
 		pool.append(raw_team(c,key,["you"]+a.get("roster",[])))
-	var default_kind:=str(DEFAULT_WEEK[weekday])
-	if default_kind not in ["TRAIN","SCRIM"] and pool.is_empty(): return
+	var targets: Dictionary={}
+	if not pool.is_empty(): targets[key]=1 if a.has("week_v1") else maxi(1,Slots.target(key,day))
 	var mixes: Dictionary=c.get("living_world",{}).get("mixes",{})
 	var keys:=mixes.keys()
 	keys.sort()
@@ -136,15 +136,17 @@ static func plan_day(c: Dictionary,plan: Dictionary,day: int,weekday: int,tree: 
 	for tag in keys:
 		var ids: Array=mixes[tag].get("roster",[])
 		if taken.has(tag) or ids.size()<3 or ids.size()>5: continue
-		pool.append(raw_team(c,str(tag),ids))
+		targets[tag]=Slots.target(tag,day)
+		if targets[tag]>0: pool.append(raw_team(c,str(tag),ids))
 	var mark:=Time.get_ticks_usec()
 	var candidates: Dictionary={}
+	var pairs: Array=[]
 	for base in pool:
 		if tree!=null and Time.get_ticks_usec()-mark>4000:
 			await tree.process_frame
 			mark=Time.get_ticks_usec()
 		var human: bool="you" in base.ids
-		var kind:=own_kind if human else default_kind
+		var kind:=own_kind if human else "SCRIM"
 		if taken.has(base.key) or kind not in ["TRAIN","SCRIM"]: continue
 		var best: Dictionary={}
 		var best_at:=-1
@@ -167,6 +169,7 @@ static func plan_day(c: Dictionary,plan: Dictionary,day: int,weekday: int,tree: 
 				var rival: Dictionary=candidates[rival_key]
 				if rival.ids.size()!=5 or _has_slot(c,plan,rival,at,100) or rival.ids.any(func(id):return id in t.ids): continue
 				_book(plan,"SCRIM",[t,rival],at,100)
+				if targets[base.key]>1 and targets[other.key]>1: pairs.append([base,other])
 				taken[other.key]=true
 				taken[base.key]=true
 				paired=true
@@ -176,6 +179,19 @@ static func plan_day(c: Dictionary,plan: Dictionary,day: int,weekday: int,tree: 
 		taken[base.key]=true
 		_book(plan,"TRAIN",[best],best_at,90)
 		if kind=="SCRIM": plan.sessions.back()["fallback_reason"]="Не нашлось свободной пятёрки"
+
+	# Evening-only squads can add a rematch when both full fives have time.
+	for pair in pairs:
+		var remaining:=mini(targets[pair[0].key],targets[pair[1].key])-1
+		for at in windows(1080,Slots.LENGTH):
+			if remaining<=0: break
+			if _has_slot(c,plan,pair[0],at,Slots.LENGTH) or _has_slot(c,plan,pair[1],at,Slots.LENGTH): continue
+			var home:=select(c,pair[0],day,at,Slots.LENGTH)
+			var away:=select(c,pair[1],day,at,Slots.LENGTH)
+			if home.ids.size()!=5 or away.ids.size()!=5 or home.ids.any(func(id):return id in away.ids): continue
+			if "you" in pair[0].ids and "you" not in home.ids: continue
+			_book(plan,"SCRIM",[home,away],at,Slots.LENGTH)
+			remaining-=1
 
 static func reason(c: Dictionary,t: Dictionary) -> String:
 	var details: Array=[]

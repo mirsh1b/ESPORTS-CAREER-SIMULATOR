@@ -213,7 +213,7 @@ func _refresh(message:="") -> void:
 		if id=="pc" and Store.has_pc(gear) and current==0:detail="Своя сборка"
 		_text(title,detail,16,COLORS[current])
 		for t in range(1,Store.MAX_TIER+1):_offer(line,gear,id,t,wallet)
-	var tip:="Нажми F6, чтобы увидеть изменения в квартире." if game.has_node("ApartmentLayer") else "Оборудование появится в режиме «С квартирами»."
+	var tip:="Нажми F6, чтобы увидеть изменения в квартире."
 	status.text=(message+"  " if not message.is_empty() else "")+tip
 
 func _offer(line:Control,gear:Dictionary,id:String,t:int,wallet:int) -> void:

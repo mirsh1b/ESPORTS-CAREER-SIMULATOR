@@ -45,20 +45,6 @@ func build() -> void:
 	scene.check_button.tooltip_text = "Проверить обновления игры"
 	scene.discard_patch = ui.DiscardPatch
 	scene.discard_patch.pressed.connect(scene.discard_pending)
-	scene.apartment_button = ui.ApartmentMode
-	scene.apartment_menu = PopupMenu.new()
-	scene.apartment_menu.name = "ApartmentChoices"
-	scene.apartment_menu.add_theme_stylebox_override("panel",scene.style("111e30","36516d",10))
-	scene.apartment_menu.add_theme_stylebox_override("hover",scene.style("183b46","276059",6))
-	scene.apartment_menu.add_theme_font_size_override("font_size",17)
-	scene.apartment_menu.add_theme_constant_override("v_separation",18)
-	scene.apartment_menu.add_radio_check_item("Без квартир",0)
-	scene.apartment_menu.add_radio_check_item("С квартирами  ·  Экспериментальный",1)
-	scene.apartment_menu.set_item_tooltip(1,"Вход в карьеру через компьютер, сон до утра и три квартиры.")
-	scene.apartment_button.add_child(scene.apartment_menu)
-	scene.apartment_menu.id_pressed.connect(scene._choose_apartments)
-	scene.apartment_button.pressed.connect(scene._open_apartment_menu)
-	scene._sync_apartments()
 	scene.recovery_button = ui.LaunchRecovery
 	scene.recovery_button.pressed.connect(scene.launch_recovery)
 	ui.DownloadLogs.pressed.connect(scene.show_download_log)

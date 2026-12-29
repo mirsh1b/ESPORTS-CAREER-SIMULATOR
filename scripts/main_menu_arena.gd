@@ -720,6 +720,12 @@ func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = fals
 	if packed == null or not packed.can_instantiate():
 		_load_failed("Не удалось загрузить сцену карьеры. " + _career_compile_diagnostic() + _recent_script_error())
 		return
+	# All careers use the apartment. Resolve it during loading so an incomplete
+	# installation cannot silently open a career without its controls.
+	var room_script := load("res://apartment_preview/career_room.gd") as Script
+	if room_script == null or not room_script.can_instantiate():
+		_load_failed("Не удалось загрузить квартиру. Проверьте файлы игры." + _recent_script_error())
+		return
 	var node := packed.instantiate()
 	var candidate := node as Control
 	if candidate == null:
@@ -795,17 +801,14 @@ func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = fals
 	if _menu_closing or not is_instance_valid(candidate): return
 	candidate.process_mode=mode
 	tree.current_scene = candidate
-	if OS.get_environment("ECS_APARTMENTS")=="1" or "--apartments" in OS.get_cmdline_user_args():
-		var room_script := load("res://apartment_preview/career_room.gd") as Script
-		if room_script and room_script.can_instantiate():
-			var layer := CanvasLayer.new()
-			layer.name="ApartmentLayer"
-			layer.layer=120
-			layer.process_mode=Node.PROCESS_MODE_PAUSABLE
-			candidate.add_child(layer)
-			var room: Control = room_script.new()
-			room.set("resuming_slot", resuming_slot)
-			layer.add_child(room)
+	var layer := CanvasLayer.new()
+	layer.name="ApartmentLayer"
+	layer.layer=120
+	layer.process_mode=Node.PROCESS_MODE_PAUSABLE
+	candidate.add_child(layer)
+	var room: Control = room_script.new()
+	room.set("resuming_slot", resuming_slot)
+	layer.add_child(room)
 	hide()
 	queue_free()
 

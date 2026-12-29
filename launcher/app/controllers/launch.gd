@@ -5,7 +5,6 @@ const State = preload("res://controllers/state.gd")
 var scene: State
 var _preparing: Thread
 var _manifest: Dictionary
-var _apartments: bool
 var _compatibility: bool
 
 
@@ -18,9 +17,7 @@ func prepare_installed() -> void:
 	if OS.get_name()!="Windows" or DisplayServer.get_name()=="headless" or OS.has_environment("NR_LAUNCHER_TEST"): return
 	if State.U.active_account.is_empty() or not scene.local_display_ok or scene._game_running() or scene.busy or _preparing!=null: return
 	_manifest=scene.local.duplicate(true)
-	_apartments=scene.settings.get("apartments",false)==true
 	_compatibility=scene._use_opengl()
-	OS.set_environment("ECS_APARTMENTS","1" if _apartments else "0")
 	_preparing=Thread.new()
 	if _preparing.start(scene._launch_task(_manifest,false))!=OK:
 		_preparing=null
@@ -42,7 +39,7 @@ func discard_preparation() -> void:
 
 func _claim_preparation(manifest: Dictionary, direct: bool) -> Dictionary:
 	if _preparing==null: return {}
-	if direct or _manifest!=manifest or _compatibility!=scene._use_opengl() or _apartments!=(scene.settings.get("apartments",false)==true):
+	if direct or _manifest!=manifest or _compatibility!=scene._use_opengl():
 		await retire_preparation()
 		return {}
 	scene.launch_worker=_preparing
@@ -175,7 +172,6 @@ func _direct_start_verified(path: String) -> bool:
 
 func launch_installed(force_direct: bool=false,resume: bool=false) -> void:
 	if State.U.active_account.is_empty() or (scene.busy and not scene.checking_remote) or scene._game_running(): return
-	OS.set_environment("ECS_APARTMENTS","1" if scene.settings.get("apartments",false)==true else "0")
 	scene.launch_serial+=1
 	scene.launch_cancelled=false
 	scene.direct_launch_offered=false

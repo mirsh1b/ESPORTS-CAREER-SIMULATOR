@@ -272,11 +272,10 @@ func _transfer() -> void:
 	bar.show_percentage = false
 	bar.add_theme_stylebox_override("background",_skin(Color("2b405b"),CLEAR,4))
 	bar.add_theme_stylebox_override("fill",_skin(ACCENT,CLEAR,4))
-	_at(home,bar,Rect2(610,554,242,8),"Progress")
-	_label(home,"",Rect2(865,538,73,38),18,WHITE,BOLD,"Percent",HORIZONTAL_ALIGNMENT_CENTER)
-	_label(home,"",Rect2(580,565,325,27),15,MUTED,REG,"TransferEta",HORIZONTAL_ALIGNMENT_CENTER)
-	_fill(home,Rect2(972,536,1,42),EDGE)
-	_btn(home,"ApartmentMode","Без квартир  ▾","home",Rect2(990,533,251,49),17,"default",21)
+	_at(home,bar,Rect2(610,554,500,8),"Progress")
+	_label(home,"",Rect2(1123,538,73,38),18,WHITE,BOLD,"Percent",HORIZONTAL_ALIGNMENT_CENTER)
+	_label(home,"",Rect2(610,565,500,27),15,MUTED,REG,"TransferEta",HORIZONTAL_ALIGNMENT_CENTER)
+	_fill(home,Rect2(1228,536,1,42),EDGE)
 	_btn(home,"LaunchRecovery","Папка игры","folder",Rect2(1248,533,200,49),17,"text",22)
 	_fill(home,Rect2(1463,541,1,34),EDGE)
 	_btn(home,"DownloadLogs","Логи","logs",Rect2(1474,533,136,49),17,"text",21).tooltip_text="Причины ошибок загрузки и копирование диагностики."

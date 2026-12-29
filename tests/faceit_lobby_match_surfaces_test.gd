@@ -53,6 +53,7 @@ func _run()->void:
 	while current_scene==menu and Time.get_ticks_msec()<until:await process_frame
 	game=current_scene as Control
 	if not need(game!=null and game!=menu and bool(game.get("startup_complete")),"Загрузка карьеры"):return
+	await preload("res://tests/career_computer.gd").enter(self)
 	game.call("_set_ui_preferences","ru",1.0,false,false)
 	root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1920,1080);await frames()
 	var role:Window=game.get("role_choice_window")

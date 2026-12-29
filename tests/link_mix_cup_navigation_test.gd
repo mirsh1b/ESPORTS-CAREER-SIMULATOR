@@ -114,6 +114,7 @@ func _run()->void:
 	while current_scene==menu and Time.get_ticks_msec()<deadline:await process_frame
 	game=current_scene as Control
 	if not check(game!=menu and game!=null and bool(game.get("startup_complete")),"Слот не загрузился"):return
+	await preload("res://tests/career_computer.gd").enter(self)
 	game.call("_set_ui_preferences","ru",1.0,false,false);game.set("clock_running",false)
 	root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1920,1080);await frames(6)
 	var r:Window=game.get("role_choice_window")

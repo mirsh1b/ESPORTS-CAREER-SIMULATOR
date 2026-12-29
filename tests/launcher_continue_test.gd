@@ -24,6 +24,7 @@ func _run() -> void:
 	while current_scene==menu and Time.get_ticks_msec()<deadline: await process_frame
 	assert(current_scene!=menu and current_scene!=null)
 	assert(current_scene.get("startup_complete")==true and saves.get("active_slot")==2)
+	await preload("res://tests/career_computer.gd").enter(self)
 	assert(current_scene.get("career")["player_name"]=="ResumeProbe")
 	# The menu must retain input until every staged section is visible.
 	var home:=current_scene.find_child("BrowserStartPage",true,false) as Control

@@ -16,6 +16,7 @@ var apartment:Node3D
 var actor:CharacterBody3D
 var state:="boot"
 var resuming_slot:=false
+var _pending_role:Window
 var _actor_unhandled:=false
 var _actor_input:=false
 var current_tier:=ApartmentSpec.STARTER
@@ -61,6 +62,10 @@ func _ready() -> void:
 	back.position.y-=12
 	if resuming_slot:
 		# Loading a save is a visual wake-up only. Never run calendar sleep.
+		# A legacy slot can already have an exclusive role picker. Keep it
+		# with the computer so it cannot block movement or capture F6.
+		_pending_role=game.get_node_or_null("PlayerRoleChoice") as Window
+		if _pending_role:_pending_role.hide()
 		game._pause_clock(false)
 		game.process_mode=Node.PROCESS_MODE_DISABLED
 		back.hide()
@@ -130,6 +135,9 @@ func _show_career() -> void:
 	game.process_mode=prior_mode
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	back.show()
+	if is_instance_valid(_pending_role):
+		_pending_role.popup_centered(_pending_role.size)
+		_pending_role=null
 
 func _return_to_room() -> void:
 	if state!="computer":return

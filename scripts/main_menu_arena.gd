@@ -494,6 +494,27 @@ func _wire_create_validation(start: Button, nickname_hint: Label = null) -> void
 	refresh.call()
 
 
+const LOAD_DETAILS := {"verify":"Проверка контрольной суммы","recovery":"Восстановление сохранения","decode":"Распаковка данных","sections":"Распаковка и чтение разделов","json":"Разбор JSON","handover":"Передача проверенного сохранения","migrate":"Миграция истории матчей","normalize":"Восстановление данных и NPC","repair":"Восстановление статистики и индексов","history":"Проверка архива истории","checkpoint":"Запись проверенного сохранения","legacy":"Импорт старого сохранения"}
+
+func _update_loading_clock(now: int) -> void:
+	var seconds:=maxi(0,floori(float(now-loading_started)*0.001))
+	var phase_seconds:=-1
+	if loading_bar.indeterminate or (loading_route_active and loading_phase_key!="ready"):
+		phase_seconds=maxi(0,floori(float(now-loading_phase_started)*0.001))
+	# Both clocks tick once per second, at different offsets. Keep progress
+	# sampling independent of label formatting and text layout.
+	if seconds!=loading_clock_seconds or phase_seconds!=loading_clock_phase:
+		loading_clock_seconds=seconds
+		loading_clock_phase=phase_seconds
+		var elapsed:="Прошло: %02d:%02d"%[floori(float(seconds)/60.0),seconds%60]
+		var phase_time:=""
+		if phase_seconds>=0:
+			phase_time="Текущий этап: %02d:%02d"%[floori(float(phase_seconds)/60.0),phase_seconds%60]
+		if is_instance_valid(loading_phase_elapsed):
+			if loading_phase_elapsed.text!=phase_time: loading_phase_elapsed.text=phase_time
+		elif phase_seconds>=0: elapsed+="  ·  "+phase_time
+		if loading_elapsed.text!=elapsed: loading_elapsed.text=elapsed
+
 func _process(delta: float) -> void:
 	if not is_instance_valid(loading_overlay): return
 	if not loading_bar.indeterminate and not loading_route_active:
@@ -504,26 +525,16 @@ func _process(delta: float) -> void:
 			loading_bar.value = move_toward(loading_bar.value,loading_target,rate*minf(delta,0.1))
 		var caption := "%d%%"%floori(loading_bar.value)
 		if loading_percent.text!=caption: loading_percent.text=caption
-	var seconds := maxi(0, floori(float(Time.get_ticks_msec() - loading_started) / 1000.0))
-	var elapsed := "Прошло: %02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
-	if loading_bar.indeterminate or (loading_route_active and loading_phase_key!="ready"):
-		var phase_seconds:=maxi(0,floori(float(Time.get_ticks_msec()-loading_phase_started)/1000.0))
-		var phase_time:="Текущий этап: %02d:%02d"%[floori(float(phase_seconds)/60.0),phase_seconds%60]
-		if is_instance_valid(loading_phase_elapsed):
-			if loading_phase_elapsed.text!=phase_time: loading_phase_elapsed.text=phase_time
-		else: elapsed+="  ·  "+phase_time
-	elif is_instance_valid(loading_phase_elapsed):
-		if not loading_phase_elapsed.text.is_empty(): loading_phase_elapsed.text=""
-	if loading_elapsed.text!=elapsed: loading_elapsed.text=elapsed
-	if loading_route_active and loading_phase_key in ["slot_verify","slot_import","startup_0"] and Time.get_ticks_msec()>=loading_route_sample_at:
-		loading_route_sample_at=Time.get_ticks_msec()+100
+	var now:=Time.get_ticks_msec()
+	_update_loading_clock(now)
+	if loading_route_active and loading_phase_key in ["slot_verify","slot_import","startup_0"] and now>=loading_route_sample_at:
+		loading_route_sample_at=now+100
 		var progress:=SaveManager.load_progress()
 		var phase:=str(progress.get("stage",""))
 		var done:=int(progress.get("done",0))
 		var total:=int(progress.get("total",0))
-		var phases: Dictionary={"verify":"Проверка контрольной суммы","recovery":"Восстановление сохранения","decode":"Распаковка данных","sections":"Распаковка и чтение разделов","json":"Разбор JSON","handover":"Передача проверенного сохранения","migrate":"Миграция истории матчей","normalize":"Восстановление данных и NPC","repair":"Восстановление статистики и индексов","history":"Проверка архива истории","checkpoint":"Запись проверенного сохранения","legacy":"Импорт старого сохранения"}
 		restore_bytes_progress.emit(done,total)
-		var detail:=str(phases.get(phase,loading_route_detail))
+		var detail:=str(LOAD_DETAILS.get(phase,loading_route_detail))
 		if total>0:
 			detail+=" · %d%% (%.1f / %.1f МиБ без сжатия)"%[mini(100,floori(float(done)*100.0/float(total))),float(done)/1048576.0,float(total)/1048576.0]
 		if loading_counts.text!=detail: loading_counts.text=detail

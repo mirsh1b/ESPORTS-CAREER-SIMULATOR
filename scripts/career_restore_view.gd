@@ -11,6 +11,7 @@ const MINT := Color("#8dc0ff")
 const GOLD := Color("#74a8ff")
 var route: Array = []
 var completed := -1
+var _rows: Array[Node2D]=[]
 var transfer: ProgressBar
 var _target := 0.0
 var _total := 0
@@ -75,6 +76,13 @@ func mount(menu, rows: Array, fonts: Typefaces=null) -> void:
 	_mount_bar(transfer,Vector2(148,818),Vector2(1023,12),HOT)
 	set_process(false)
 	menu.restore_bytes_progress.connect(_set_bytes)
+	# Retain the drawing commands per row. Changing the current stage
+	# normally invalidates only the old and new highlights.
+	for i in route.size():
+		var layer:=Node2D.new()
+		layer.draw.connect(_draw_row.bind(layer,i))
+		_rows.append(layer)
+		add_child(layer)
 
 func _fit() -> void:
 	var area: Vector2=get_parent_control().size
@@ -133,11 +141,16 @@ func _process(delta: float) -> void:
 	if transfer.value>=_target: set_process(false)
 
 func set_stage(index: int) -> void:
-	if completed==index: return
+	var previous:=completed
 	completed=clampi(index,0,route.size())
+	if previous==completed: return
 	stage_label.text="ГОТОВО" if completed==route.size() else "ЭТАП  %02d"%[completed+1]
 	if completed==route.size(): transfer.hide()
-	queue_redraw()
+	# The static panel only changes colour when entering/leaving "ready".
+	if previous<0 or completed==route.size() or previous==route.size(): queue_redraw()
+	var first:=maxi(0,mini(previous,completed))
+	var end:=route.size() if previous<0 else mini(route.size(),maxi(previous,completed)+1)
+	for i in range(first,end): _rows[i].queue_redraw()
 
 func _line(a: Vector2,b: Vector2,c: Color,width: float=1.0) -> void:
 	draw_line(a,b,c,width,true)
@@ -197,17 +210,21 @@ func _draw() -> void:
 	draw_rect(Rect2(1268,95,749,1013),Color("#2c4059"),false,1.5)
 	draw_rect(Rect2(1268,95,115,4),HOT)
 	_label_at("ЗАВЕРШЕНО ЭТАПОВ",Vector2(1347,187),27,INK,strong)
-	for i in range(route.size()):
-		var y:=301.0+i*56.1
-		var active:=i==completed
-		var col:=MINT if i<completed else (HOT if active else SOFT)
-		if active:
-			_quad(Vector2(1310,y-26),Vector2(1976,y-26),Vector2(1976,y+26),Vector2(1310,y+26),Color("#12463f"),Color("#102638"))
-			draw_rect(Rect2(1310,y-26,5,52),HOT)
-			draw_colored_polygon(PackedVector2Array([Vector2(1930,y-7),Vector2(1940,y),Vector2(1930,y+7)]),HOT)
-		if i<completed:
-			_line(Vector2(1348,y),Vector2(1356,y+7),MINT,3)
-			_line(Vector2(1356,y+7),Vector2(1370,y-9),MINT,3)
-		else:
-			_label_at("%02d"%[i+1],Vector2(1347,y+8),20,col,strong)
-		_label_at(str(route[i]),Vector2(1411,y+9),24,INK if active else col,strong if active else face)
+
+func _draw_row(layer: Node2D,i: int) -> void:
+	if completed<0: return
+	var y:=301.0+i*56.1
+	var active:=i==completed
+	var col:=MINT if i<completed else (HOT if active else SOFT)
+	if active:
+		var left:=Color("#12463f")
+		var right:=Color("#102638")
+		layer.draw_polygon(PackedVector2Array([Vector2(1310,y-26),Vector2(1976,y-26),Vector2(1976,y+26),Vector2(1310,y+26)]),PackedColorArray([left,right,right,left]))
+		layer.draw_rect(Rect2(1310,y-26,5,52),HOT)
+		layer.draw_colored_polygon(PackedVector2Array([Vector2(1930,y-7),Vector2(1940,y),Vector2(1930,y+7)]),HOT)
+	if i<completed:
+		layer.draw_line(Vector2(1348,y),Vector2(1356,y+7),MINT,3,true)
+		layer.draw_line(Vector2(1356,y+7),Vector2(1370,y-9),MINT,3,true)
+	else:
+		layer.draw_string(strong,Vector2(1347,y+8),"%02d"%[i+1],HORIZONTAL_ALIGNMENT_LEFT,-1,20,col)
+	layer.draw_string(strong if active else face,Vector2(1411,y+9),str(route[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,24,INK if active else col)

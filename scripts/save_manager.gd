@@ -45,9 +45,8 @@ func _normalize_owned_for_restore(schema: Script,parsed: Dictionary,linked: bool
 	# SaveSchema normalization is pure detached-data work. No scene nodes,
 	# live career, UI, simulation or disk writes enter this worker.
 	if not linked: HistorySnapshot.Restore.new().finish(parsed)
-	var restored: Variant=schema.call("normalize",parsed,true,linked,true,chemistry)
+	var restored: Variant=schema.call("normalize",parsed,true,linked,true,chemistry,true)
 	if not restored is Dictionary or not _readable(restored): return {}
-	HistorySnapshot.WorldLinks.compact_owned(restored,true)
 	return restored
 
 func load_career_cooperative() -> Dictionary:

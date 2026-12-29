@@ -1,4 +1,5 @@
 extends RefCounted
+const WorldLinks=preload("res://scripts/save_manager/world_links.gd")
 const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 const Chemistry = preload("res://scripts/team_chemistry.gd")
 
@@ -46,7 +47,7 @@ static func readable(data: Dictionary) -> bool:
 
 # The public default still preserves the caller's input. SaveManager owns
 # its freshly parsed JSON tree, so loading from disk needs no second copy.
-static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_linked: bool = false, private_json: bool = false, chemistry: ChemistryRestore = null) -> Dictionary:
+static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_linked: bool = false, private_json: bool = false, chemistry: ChemistryRestore = null, compact_graphs: bool = false) -> Dictionary:
 	var c := data if take_ownership else data.duplicate(true)
 	if not knowledge_linked: DerivedData.relink_knowledge(c)
 	fill(c, Data.fresh_career())
@@ -74,11 +75,13 @@ static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_
 		Chronicle.pack_existing(p)
 		players.append(p)
 	c["faceit_players"] = players
+	var compact:=compact_graphs and private_json and take_ownership
+	var bonds_compacted:=false
 	if private_json and take_ownership and knowledge_linked and identities.size()>=128 and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1:
 		if chemistry!=null and chemistry.apply_if_current(c):
-			_contact_batches(identities)
+			bonds_compacted=_contact_batches(identities,compact)
 		else:
-			_restore_graphs(c,identities)
+			bonds_compacted=_restore_graphs(c,identities,compact)
 	else:
 		normalize_npc_contacts(identities)
 		reconcile_npc_bonds(identities,take_ownership,take_ownership and knowledge_linked)
@@ -140,6 +143,7 @@ static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_
 	c["faceit_accounts"].erase("account_schema_v4")
 	c["living_world"].erase("startup_schema_v3")
 	c["player_mail"] = normalize_mail(c.get("player_mail",{}),int(c["day"]))
+	if compact: WorldLinks.compact_owned(c,true,bonds_compacted)
 	return c
 
 static func valid_match(match_data: Dictionary) -> bool:
@@ -372,13 +376,15 @@ static func _bond_priority(row: Dictionary) -> int:
 class ContactBatch:
 	var owners: Dictionary={}
 	var sorted: Dictionary={}
+	var freeze: Array[Dictionary]=[]
 	var cleaned:=false
 	var complete:=false
 
-static func _ordered_contacts(id: String,by_id: Dictionary,output: Dictionary) -> bool:
+static func _ordered_contacts(id: String,by_id: Dictionary,batch: ContactBatch,compact: bool) -> bool:
 	var life: Dictionary=by_id[id].career_life
 	if life.is_empty(): return true
 	var links: Dictionary=life.social_bonds
+	var share:=compact and by_id[id].get("id") is String
 	var result: Dictionary={}
 	var ordered: Array=[]
 	for other in links:
@@ -387,22 +393,31 @@ static func _ordered_contacts(id: String,by_id: Dictionary,output: Dictionary) -
 			# Historical peers are retained first, in their original order.
 			result[other]=row
 			continue
-		var reverse: Variant=by_id[other].career_life.get("social_bonds",{}).get(id)
+		var peer: Dictionary=by_id[other]
+		var reverse: Variant=peer.career_life.get("social_bonds",{}).get(id)
 		# Check both directions for missing links, compare each pair once.
 		# Any asymmetric data must take the original merge/repair path.
-		if not reverse is Dictionary or (id<other and row!=reverse): return false
+		if not reverse is Dictionary: return false
+		if id<other:
+			if row!=reverse: return false
+			# Both directions already have all nine normalized scalar fields.
+			# Only reuse exact records, retaining order and imported extensions.
+			# Keep the source graph writable until every batch has succeeded.
+			if share and row.size()==BOND_DEFAULTS.size() and peer.get("id") is String and row.keys()==reverse.keys():
+				row=reverse
+				batch.freeze.append(row)
 		var key:=id+"/"+str(other) if id<other else str(other)+"/"+id
-		ordered.append([-_bond_priority(row),-int(row.games),-int(row.last_day),key,other])
+		ordered.append([-_bond_priority(row),-int(row.games),-int(row.last_day),key,other,row])
 	# Filtering the global edge order to one owner's links is identical to
 	# sorting just those links by the very same (unique) canonical pair key.
 	ordered.sort()
 	for edge in ordered:
 		var other: String=edge[4]
-		result[other]=links[other]
-	output[id]=result
+		result[other]=edge[5]
+	batch.sorted[id]=result
 	return true
 
-static func _contact_batches(by_id: Dictionary) -> void:
+static func _contact_batches(by_id: Dictionary,compact: bool) -> bool:
 	var batches: Array[ContactBatch]=[]
 	for id in by_id:
 		if batches.is_empty() or batches[-1].owners.size()>=24:
@@ -419,7 +434,7 @@ static func _contact_batches(by_id: Dictionary) -> void:
 	var order:=func(i: int):
 		var batch:=batches[i]
 		for id in batch.owners:
-			if "/" in id or not _ordered_contacts(id,by_id,batch.sorted): return
+			if "/" in id or not _ordered_contacts(id,by_id,batch,compact): return
 		batch.complete=true
 	group=WorkerThreadPool.add_group_task(order,batches.size(),lanes,false,"Order NPC contacts")
 	if group>=0: WorkerThreadPool.wait_for_group_task_completion(group)
@@ -427,22 +442,25 @@ static func _contact_batches(by_id: Dictionary) -> void:
 		if not batch.complete:
 			batches.clear()
 			reconcile_npc_bonds(by_id,true,true)
-			return
+			return false
 	for batch in batches:
+		for row in batch.freeze: row.make_read_only()
 		for id in batch.sorted:
 			by_id[id].career_life.social_bonds=batch.sorted[id]
+	return compact
 
 # Chemistry is a separate graph. Only pass the fields its migration consumes,
 # never the growing career or a mutable roster to a background task.
-static func _restore_graphs(c: Dictionary,by_id: Dictionary) -> void:
+static func _restore_graphs(c: Dictionary,by_id: Dictionary,compact: bool) -> bool:
 	var graph: Dictionary={Chemistry.FIELD:c.get(Chemistry.FIELD,{}),Chemistry.BALANCE_KEY:c.get(Chemistry.BALANCE_KEY,0),"day":c.day}
 	var task:=WorkerThreadPool.add_task(Chemistry.normalize.bind(graph),false,"Restore teammate chemistry")
-	_contact_batches(by_id)
+	var shared:=_contact_batches(by_id,compact)
 	if task<0 or WorkerThreadPool.wait_for_task_completion(task)!=OK:
 		Chemistry.normalize(c)
-		return
+		return shared
 	c[Chemistry.FIELD]=graph[Chemistry.FIELD]
 	c[Chemistry.BALANCE_KEY]=graph[Chemistry.BALANCE_KEY]
+	return shared
 
 
 # The sort key ends at the unique canonical pair. Payload objects are never

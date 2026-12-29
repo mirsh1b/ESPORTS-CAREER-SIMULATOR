@@ -86,6 +86,8 @@ var loading_sample_at := 0
 var loading_live_started := 0
 var loading_steps: Array[Label] = []
 var loading_started := 0
+var loading_clock_seconds := -1
+var loading_clock_phase := -1
 var loading_target := 0.0
 var loading_phase_started := 0
 var loading_phase_key := ""
@@ -130,6 +132,8 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 	loading_route_step=0
 	loading_route_detail=""
 	loading_route_sample_at=0
+	loading_clock_seconds=-1
+	loading_clock_phase=-1
 	loading_started = Time.get_ticks_msec()
 	loading_phase_started = loading_started
 	loading_phase_key = ""

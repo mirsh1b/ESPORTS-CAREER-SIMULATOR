@@ -99,7 +99,7 @@ func _run() -> void:
 	Schema._normalize_bond(row)
 	assert(var_to_bytes(row)==var_to_bytes({"wins":3,"tension":0,"games":3,"extra":[7],"trust":40,"status":"CONTACT","conflicts":0,"last_day":0,"cooldown":0,"since":0}))
 	var src:=_fixture()
-	for mode in ["normal","asymmetric","missing","retired","slash","old","unprepared"]:
+	for mode in ["normal","asymmetric","missing","retired","slash","old","unprepared","order","extra","mixed_id","late_missing"]:
 		var input:=src.duplicate(true)
 		var other: Dictionary=input.faceit_players[1].career_life.social_bonds
 		match mode:
@@ -108,7 +108,28 @@ func _run() -> void:
 			"retired": input.faceit_players.pop_back()
 			"slash": input.faceit_players[45].id="a/b"
 			"old": input[Chemistry.BALANCE_KEY]=1
+			"order":
+				var value: Variant=other.npc_0.trust
+				other.npc_0.erase("trust")
+				other.npc_0.trust=value
+			"extra":
+				other.npc_0.custom=[1]
+				input.faceit_players[0].career_life.social_bonds.npc_1.custom=[1]
+			"mixed_id": input.faceit_players[4].id=42
+			"late_missing": input.faceit_players[-1].career_life.social_bonds.erase("npc_"+str(input.faceit_players.size()-2))
 		var expected:=Schema.normalize(input.duplicate(true),true,true)
+		# Compare the fused private loader to normalize + a separate compact
+		# pass, including fallback after earlier batches have found matches.
+		var reference:=Schema.normalize(input.duplicate(true),true,true,true)
+		Links.compact_owned(reference)
+		var merged:=Schema.normalize(input.duplicate(true),true,true,true,null,true)
+		assert(var_to_bytes(merged)==var_to_bytes(reference),mode)
+		var pair: Dictionary=merged.faceit_players[0].career_life.social_bonds.npc_1
+		var reverse: Dictionary=merged.faceit_players[1].career_life.social_bonds.npc_0
+		var want: Dictionary=reference.faceit_players[0].career_life.social_bonds.npc_1
+		assert(pair.is_read_only()==want.is_read_only(),mode)
+		assert(is_same(pair,reverse)==want.is_read_only(),mode)
+		if mode=="extra": assert(not pair.is_read_only(),mode)
 		var preview:=Preview.new()
 		if mode!="unprepared": preview.build(input[Chemistry.FIELD])
 		var actual:=Schema.normalize(input,true,true,true,preview)

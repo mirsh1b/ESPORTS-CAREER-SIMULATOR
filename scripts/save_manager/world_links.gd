@@ -46,7 +46,7 @@ static func _stats(row: Array) -> bool:
 # Called after migration, only by the owner of the privately restored world.
 # Compare both directions, including field order. No reference into this
 # roster survives the call. Missing, retired and custom records stay separate.
-static func compact_owned(career: Dictionary,parallel: bool=false) -> void:
+static func compact_owned(career: Dictionary,parallel: bool=false,bonds_compacted: bool=false) -> void:
 	var players: Array=career.get("faceit_players",[])
 	var contacts: Variant=career.get(CONTACTS)
 	var chemistry: Dictionary=career.get(CHEMISTRY,{})
@@ -61,7 +61,7 @@ static func compact_owned(career: Dictionary,parallel: bool=false) -> void:
 		if not chemistry.is_empty():
 			chemistry_task=WorkerThreadPool.add_task(_compact_chemistry.bind(chemistry),false,"Restore chemistry pairs")
 	if contacts_task<0 and contacts is Dictionary: _compact_contacts(contacts)
-	_compact_bonds(players)
+	if not bonds_compacted: _compact_bonds(players)
 	if chemistry_task<0: _compact_chemistry(chemistry)
 	if contacts_task>=0: WorkerThreadPool.wait_for_task_completion(contacts_task)
 	if chemistry_task>=0: WorkerThreadPool.wait_for_task_completion(chemistry_task)

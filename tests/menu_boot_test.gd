@@ -186,10 +186,44 @@ func _run() -> void:
 	assert(transfer.value==100.0 and not restore.is_processing())
 	menu.call("_loading_phase","compile","Этап","","")
 	assert(not transfer.visible and transfer.value==0.0)
+	var rows: Array=restore.get("_rows")
+	assert(rows.size()==14 and restore.get("completed")==1)
+	# Count canvas draw signals when the renderer is active. Headless
+	# backends can omit a draw, so also check the state independently.
+	var redrawn: Array[int]=[]
+	for i in rows.size(): rows[i].draw.connect(func(): redrawn.append(i))
+	await process_frame
+	await process_frame
+	var renders:=not redrawn.is_empty()
+	redrawn.clear()
+	menu.call("_loading_phase","scene","Сцена","","")
+	await process_frame
+	await process_frame
+	redrawn.sort()
+	if renders: assert(redrawn==[1,2],str(redrawn))
+	assert(restore.get("completed")==2)
+	menu.call("_loading_phase","startup_3","Мир","","")
+	assert(restore.get("completed")==6)
+	var start: int=menu.get("loading_started")
+	var phase_start: int=menu.get("loading_phase_started")
+	menu.set("loading_phase_started",start+62000)
+	menu.call("_update_loading_clock",start+65000)
+	assert(menu.get("loading_elapsed").text.ends_with("01:05"))
+	assert(menu.get("loading_phase_elapsed").text.ends_with("00:03"))
+	menu.set("loading_phase_started",phase_start)
+	menu.call("_update_loading",{"stage":"ready"})
+	menu.call("_process",0.016)
+	assert(restore.get("completed")==14 and menu.get("loading_phase_elapsed").text.is_empty())
 	menu.call("_hide_loading")
 	await process_frame
 	assert(not is_instance_valid(restore) and menu.get("menu_shell").visible)
-	print("PASS: restore bar never leads verified bytes and resets between stages")
+	menu.call("_show_loading","",false)
+	menu.call("_process",0.016)
+	assert(menu.get("loading_elapsed").text.begins_with("Прошло"))
+	assert(menu.get("loading_phase_elapsed").text.begins_with("Текущий этап"))
+	menu.call("_hide_loading")
+	await process_frame
+	print("PASS: restore bar, stage changes and clocks reset on reentry, draw signals ",renders)
 	assert(FileAccess.file_exists(path),"Menu boot must not remove saves.")
 	menu.queue_free()
 	await process_frame

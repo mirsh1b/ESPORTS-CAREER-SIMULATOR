@@ -169,6 +169,8 @@ func _posture() -> void:
 			hips.y-=desk_motion.compression
 			upper.y-=desk_motion.compression*.86
 			upper+=_fixture.basis*Vector3(-.011,0,.016)*desk_motion.brace
+		else:
+			upper += desk_motion.shift
 		hips.y += .011
 		_waist = _waist.lerp(hips,_desk)
 		_collar = _collar.lerp(upper,_desk)
@@ -273,6 +275,11 @@ func _arm(pieces:Dictionary,n:float) -> void:
 	if _desk_transition or _hand_desk>0. or _desk>0.:
 		var reach := desk_motion.hand_progress(n>0.) if _desk_transition else _hand_desk
 		var sweep:=sin(PI*reach) if _desk_transition else 0.
+		if _desk_transition:
+			if desk_motion.take == DeskMotion.Motion.Take.SWING:
+				sweep *= 1.08
+			elif desk_motion.take == DeskMotion.Motion.Take.SPRING:
+				sweep *= 1.32 if n>0. else 1.12
 		var k:Vector3 = _station.get("keyboard",_station.target)
 		var m:Vector3 = _station.get("mouse",_station.target)
 		var typing := _work*reach
@@ -280,6 +287,14 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		var desk_wrist := _fixture*(desk_frame.origin+(mouse_shift if n>0. else keyboard_shift))
 		var desk_elbow := k + _fixture.basis*(Vector3(.416,.026,.067)+keyboard_shift*.30)
 		var desk_roll := 0.
+		if _desk_transition:
+			match desk_motion.take:
+				DeskMotion.Motion.Take.SWING:
+					desk_wrist += _fixture.basis*Vector3(0.,0.,.054*n)*sweep
+					desk_roll += .22*n*sweep
+				DeskMotion.Motion.Take.DRIVE:
+					desk_elbow += _fixture.basis*Vector3(-.046,.043,.018*n)*sweep
+					desk_roll -= .17*n*sweep
 		if n>0.:
 			desk_elbow = m + _fixture.basis*(Vector3(.414,.053,-.009)+mouse_shift*.24)
 		# The fingers settle in sequence as the player leans toward the LCD.

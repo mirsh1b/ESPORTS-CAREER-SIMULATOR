@@ -4,6 +4,8 @@
 ## The player keeps the ordinary live camera, lens, collider and room.
 extends RefCounted
 
+const Motion = preload("res://apartment_preview/player/furniture_motion.gd")
+var take := Motion.Take.SPRING
 const Fixture = preload("res://apartment_preview/player/fixture_frame.gd")
 const Poses = preload("res://apartment_preview/player/poses.gd")
 const LIE_SECONDS := 3.92
@@ -205,6 +207,18 @@ func update(progress:float,rising:bool,station:Dictionary,look_yaw:float) -> voi
 		attitude.x-=1.9*contact
 		trunk[0].y-=.009*contact
 	attitude.z+=1.55*contact
+	# Work in bed-local space before solving elbows and mattress pressure.
+	var sweep := Poses.span(1.49,2.32,t)-Poses.span(2.42,3.54,t)
+	match take:
+		Motion.Take.SPRING:
+			attitude.x -= 5.5*contact
+			trunk[0].y += .022*(Poses.span(.24,.57,t)-Poses.span(.57,1.03,t))
+		Motion.Take.SWING:
+			attitude.y += 8.*sweep
+			attitude.z -= 3.4*sweep
+		Motion.Take.DRIVE:
+			attitude.x -= (8. if rising else -5.)*sweep
+			attitude.y -= 5.*twist
 	var frame := Basis.from_euler(attitude*DEG)
 	waist = trunk[0]
 	waist.y += .015*(Poses.span(.75,1.227,t)-Poses.span(1.58,2.17,t))
@@ -263,6 +277,21 @@ func _prepare_support(t:float) -> void:
 			reach[0] = exit[0].lerp(reach[0],v)
 			reach[1] = exit[1].lerp(reach[1],v)
 		_palm[i] = reach[0]
+		# Free arm swings clear of the knee. Finish before the palm plants.
+		var arc := Poses.span(1.73,2.57,t)-Poses.span(2.83,3.82,t)
+		var swing := Poses.span(.06,.42,t)-Poses.span(.42,.91,t)
+		if take == Motion.Take.SWING:
+			_palm[i] += Vector3(.048,.065,.052*n)*swing
+			if i==0:
+				_palm[i] += Vector3(.038,.090,-.048)*arc
+				reach[1].z -= 18.*arc
+		elif take == Motion.Take.DRIVE and i==0:
+			_palm[i] += Vector3(.085,.044,.032)*arc
+			reach[1].x += 12.*arc
+		elif take == Motion.Take.SPRING:
+			_palm[i].y += .083*swing
+			if i==0:
+				_palm[i].y += .041*arc
 		_basis[i] = Basis.from_euler(reach[1]*DEG)
 		var begin := 1.06 if i==0 else 1.23
 		if _rising:

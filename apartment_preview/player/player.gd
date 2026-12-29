@@ -7,6 +7,7 @@ signal career_requested
 
 var rise_on_start:=false
 var furniture_speed:=1.0
+var _motion := preload("res://apartment_preview/player/furniture_motion.gd").new()
 
 ## Called by the isolated tier host before this viewport's player is added.
 ## F5 in the Starter still respects stand_by_desk_on_start.
@@ -570,6 +571,10 @@ func _prepare_track(leaving:bool) -> void:
 	# chair/mattress keyframes. This does not bypass the approach capsule.
 	_align_elapsed = 0.
 	_align_duration = 0.
+	if _station.id in ["desk","bed"]:
+		_motion.begin(_station.id + ("_out" if leaving else "_in"))
+		_actor.desk_motion.take = _motion.take
+		_actor.bed_motion.take = _motion.take
 	if _station.id == "desk":
 		_actor.desk_motion.configure(_station,leaving,_eye,_angles,_fov)
 		return
@@ -629,7 +634,10 @@ func _animate(delta:float) -> void:
 		var aim := Poses.calm(_align_elapsed/_align_duration)
 		_angles = Poses.blend_angles(_align_from,_align_to,aim)
 		return
-	_phase_clock = minf(_phase_clock+delta,_phase_length)
+	if phase in ["lie","sit","stand"]:
+		_phase_clock = _motion.advance(delta,_phase_length)
+	else:
+		_phase_clock = minf(_phase_clock+delta,_phase_length)
 	if _phase_length-_phase_clock < .00001:
 		_phase_clock = _phase_length
 	var w := _phase_clock/maxf(.001,_phase_length)
@@ -774,7 +782,8 @@ func _seat(delta:float) -> void:
 	if _monitor.active:
 		_work(delta)
 	var breath := sin(_clock*1.52)*.0026 + sin(_clock*2.88)*.00057
-	var seated_eye:Vector3 = _station.eye+Vector3.UP*breath
+	_actor.desk_motion.rest(delta,working or _monitor.active or _look_target!=Vector3.INF)
+	var seated_eye:Vector3 = _station.eye+Vector3.UP*breath+_actor.desk_motion.shift
 	var base := Poses.seated_view(_station)
 	if _look_target != Vector3.INF and not working:
 		_eye = seated_eye

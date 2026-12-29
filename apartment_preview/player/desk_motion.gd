@@ -3,6 +3,8 @@
 ## hand out first, carry the hips over the seat, then take weight.
 extends RefCounted
 
+const Motion = preload("res://apartment_preview/player/furniture_motion.gd")
+var take := Motion.Take.SPRING
 const Fixture = preload("res://apartment_preview/player/fixture_frame.gd")
 const Poses = preload("res://apartment_preview/player/poses.gd")
 const SIT_SECONDS := 2.45
@@ -22,6 +24,25 @@ var departing := false
 
 var _frame:=Transform3D.IDENTITY
 var _keys: Array = []
+var shift := Vector3.ZERO
+var _rest_time := 0.
+var _rest_take := Motion.new()
+
+# Brief shoulders-forward focus, sideways readjustment or a relaxed lean.
+# The hands remain on their devices. Fade out before monitor framing.
+func rest(delta:float,locked:bool) -> void:
+	if locked:
+		_rest_time = 0.
+		shift = shift.move_toward(Vector3.ZERO,delta*.23)
+		return
+	if _rest_time == 0.:
+		_rest_take.begin("seated")
+	_rest_time += delta
+	var lean := pressure(.65,1.48,2.95,_rest_time)
+	var offset:Vector3 = [Vector3(-.026,-.009,0.),Vector3(-.008,.003,.022),Vector3(.017,.009,-.012)][_rest_take.take]
+	shift = shift.move_toward(_frame.basis*offset*lean,delta*.23)
+	if _rest_time > 5.:
+		_rest_time = 0.
 var _brace_frame := Basis.IDENTITY
 var _brace_wrist := Vector3.ZERO
 var _brace_elbow := Vector3.ZERO
@@ -33,6 +54,8 @@ func configure(station:Dictionary,leaving:bool,start:Vector3,rotation:Vector3,le
 		start=_frame.affine_inverse()*start
 		rotation=Fixture.local_angles(rotation,_frame)
 	departing = leaving
+	shift = Vector3.ZERO
+	_rest_time = 0.
 	var seat:Vector3 = station.eye
 	var base:Vector3 = station.approach+Vector3.UP*Poses.STANDING_EYE
 	var handpad:Vector3 = station.get("brace",seat+Vector3(-.263,-.42083,.395))
@@ -95,6 +118,22 @@ func sample(t:float,breath:float) -> void:
 		compression=.006*pressure(.079,.184,.302,t)
 	else:
 		compression=.011*pressure(.634,.753,.864,t)-.003*pressure(.759,.846,.972,t)
+	# Follow the loaded shoulder on the turn and settle on the chair spring.
+	var turn := pressure(.06,.38,.76,t)
+	var settle := pressure(.63,.77,.94,t)
+	match take:
+		Motion.Take.SPRING:
+			compression *= 1.45
+			eye.y += .029*pressure(.43,.69,.97,t) if departing else .016*pressure(.77,.87,.99,t)
+			angles.x -= deg_to_rad(3.2)*pressure(.04,.22,.52,t) if departing else deg_to_rad(2.6)*settle
+		Motion.Take.SWING:
+			eye += _frame.basis*Vector3(.012,0.,.042)*turn
+			angles.y += deg_to_rad(5.5 if departing else -5.5)*turn
+			angles.z -= deg_to_rad(1.7)*turn
+		Motion.Take.DRIVE:
+			eye += _frame.basis*Vector3(-.036,-.018,0.)*turn
+			angles.x -= deg_to_rad(4.)*turn
+			angles.y += deg_to_rad(3.)*settle
 	eye.y-=compression*.71
 	angles.z+=compression*.26
 	released = end

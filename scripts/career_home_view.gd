@@ -25,7 +25,8 @@ const SECONDARY := [
 const SHOPPING := [
 	["case-rush","CASE RUSH","Кейсы и награды","res://assets/cases/case_art.webp"],
 	["housing","Переезд и покупка квартир","Выбор жилья и условия аренды","res://assets/housing/middle.webp"],
-	["pc-store","PC Store","Комплектующие и периферия","res://assets/pc_store/rig-3.webp"]
+	["pc-store","PC Store","Комплектующие и периферия","res://assets/pc_store/rig-3.webp"],
+	["delivery","Доставка еды","Рестораны и магазины","res://assets/delivery/burger.webp"]
 ]
 const VITALS := [
 	["energy", "Энергия", K.ACCENT],
@@ -204,7 +205,7 @@ func _build_card(item: Array, large: bool) -> void:
 	var accent := Art.accent(id)
 	var caption: String = item[2]
 	var bg := K.PANEL if large else Color("#101928")
-	var shop := id in ["housing","pc-store","case-rush"]
+	var shop := item in SHOPPING
 	if shop: bg = bg.lerp(accent,0.06)
 	var b := K.button(self,item[1]+" · "+caption,bg,K.EDGE,accent,11)
 	b.name = "StartSite_"+id
@@ -465,8 +466,8 @@ func _position_card(id: String, w: float, h: float, large: bool) -> void:
 func _position_shop(f: Dictionary, w: float, h: float, edge: float) -> void:
 	var glyph := 58 if w>=500 else 44
 	var text_x := edge+glyph+16
-	var photo_w := clampf(w-470,0,minf(w*0.4,h*2.7))
-	f.photo.visible = photo_w>=150 and f.photo.texture!=null
+	var photo_w := clampf(w-345 if w>=440 else 0,0,minf(w*0.34,h*2.7))
+	f.photo.visible = photo_w>=95 and f.photo.texture!=null
 	if f.photo.visible: K.place(f.photo,w-photo_w-5,4,photo_w,h-8)
 	var text_w: float = w-text_x-(photo_w+6 if f.photo.visible else 52)
 	var mid := h/2.0
@@ -541,7 +542,7 @@ func _layout() -> void:
 		y += heading_h
 		var card_h := (232.0+extra*0.20) if main else (114.0+extra*0.12)
 		var specs: Array = sections[section_index]
-		var count := (3 if width>=1320 else (2 if width>=880 else 1)) if section_index==2 else columns
+		var count := (4 if width>=1760 else (2 if width>=880 else 1)) if section_index==2 else columns
 		if section_index==1 and columns==5 and specs.size()>=6: count=specs.size()
 		var index := 0
 		while index < specs.size():

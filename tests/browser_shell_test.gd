@@ -37,7 +37,7 @@ func _run() -> void:
 	assert(home_button!=null and home_button.get_index()==1)
 	assert(catalog.get_global_rect().position.x<browser.tab_scroll.get_global_rect().position.x)
 	assert(browser.call("visible_sites").is_empty())
-	for id in ["housing","pc-store"]:
+	for id in ["housing","pc-store","delivery"]:
 		assert(browser.find_child("BrowserTab_"+id,true,false)==null)
 		browser.open_site(id)
 		await process_frame
@@ -77,7 +77,7 @@ func _run() -> void:
 	await process_frame
 	var start_page := game.find_child("BrowserStartPage",true,false) as Control
 	assert(start_page!=null and start_page.is_visible_in_tree(),"Browser home route must render the current platform start page")
-	for site in ["messages","faceit","scene","aim","cybershoke","mail","cs-updates","skins","darknet","housing","pc-store"]:
+	for site in ["messages","faceit","scene","aim","cybershoke","mail","cs-updates","skins","darknet","housing","pc-store","delivery"]:
 		var tile := start_page.find_child("StartSite_"+site,true,false) as Button
 		assert(tile!=null and tile.is_visible_in_tree(),"Missing start-page tile: "+site)
 		assert(tile.custom_minimum_size.x>0.0 and tile.custom_minimum_size.y>0.0,"Invalid start-page tile size: "+site)

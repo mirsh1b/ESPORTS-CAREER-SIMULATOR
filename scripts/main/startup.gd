@@ -5,7 +5,7 @@ const State = preload("res://scripts/main/state.gd")
 var scene: State
 var _world_worker: Thread
 var _pending_images: Array[String] = []
-# Retain the three fixed shop previews for this career. Reopening the
+# Retain the fixed shop previews for this career. Reopening the
 # overview then hits ResourceLoader's cache instead of decoding them again.
 var _overview_images: Array[Texture2D] = []
 

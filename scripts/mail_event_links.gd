@@ -1,4 +1,6 @@
 extends RefCounted
+
+const Views = preload("res://scripts/career_ui/views.gd")
 ## An inbox link is a view request, not a second settlement, registration
 ## or automatic login. Re-resolve saved identities on click as well as draw.
 const Mail = preload("res://scripts/player_mail.gd")
@@ -151,8 +153,8 @@ static func open(ui,id: int,expected: String) -> void:
 		"cup","cups":
 			var event:=_cup(c,terms)
 			if event.get("finished",false):
-				ui.TournamentUI._results(ui,event)
+				Views.TournamentUI._results(ui,event)
 			else:
 				ui.set_meta("TournamentWorkspace",1 if expected=="cup" else 0)
-				ui.set_meta("cup_filter_1",1+ui.TournamentUI.TIERS.find(str(terms.get("tier",""))))
+				ui.set_meta("cup_filter_1",1+Views.TournamentUI.TIERS.find(str(terms.get("tier",""))))
 				ui._open_career_page("TOURNAMENTS")

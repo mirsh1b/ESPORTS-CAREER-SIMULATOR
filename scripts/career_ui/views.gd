@@ -4,12 +4,15 @@ extends Node
 # dependency would pull an entire site into the overview. Cache only
 # scripts, never an instance of a page or any data from a career.
 const FACEIT:="res://scripts/faceit_ui.gd"
+const QUEUE:="res://scripts/faceit/queue_view.gd"
 const DM:="res://scripts/cybershoke_ui.gd"
 const AIM:="res://scripts/aim_hub_ui.gd"
 const TEAMS:="res://scripts/hltv_teams/controller.gd"
 const STATS:="res://scripts/stats_ui.gd"
 const DARKNET:="res://scripts/darknet_ui.gd"
-const SITES:=[FACEIT,AIM,DM,STATS,TEAMS,DARKNET]
+const RANKING:="res://scripts/hltv_teams/heritage/ranking.gd"
+const SETTINGS:="res://scripts/career_ui/settings.gd"
+const SITES:=[FACEIT,AIM,DM,QUEUE,STATS,TEAMS,RANKING,SETTINGS,DARKNET]
 static var _scripts: Dictionary={}
 static var _pending: Array[String]=[]
 var _next:=0
@@ -24,15 +27,21 @@ static func _view(path: String) -> Variant:
 	if not _scripts.has(path): _scripts[path]=load(path)
 	return _scripts[path]
 
-# Overlap two sites on larger machines without queuing the entire catalog.
+static func can_prefetch() -> bool:
+	return not OS.has_feature("web") and OS.get_processor_count()>=4 and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024
+
+# Start the three landing pages first. On larger CPUs the small queue
+# module can take the first free slot, then return to the usual limit.
 # An early click consumes the same request. Never construct UI on a worker.
 func _process(_delta: float) -> void:
 	for i in range(_pending.size()-1,-1,-1):
 		var active:=_pending[i]
 		if ResourceLoader.load_threaded_get_status(active)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			_finish_request(active)
-	if _pending.size()>=(2 if OS.get_processor_count()>=8 else 1): return
-	if _next>=SITES.size() or OS.has_feature("web") or OS.get_processor_count()<4 or int(OS.get_memory_info().get("available",0))<2*1024*1024*1024:
+	var limit:=2 if OS.get_processor_count()>=8 else 1
+	if _next<4 and OS.get_processor_count()>=12: limit=3
+	if _pending.size()>=limit: return
+	if _next>=SITES.size() or not can_prefetch():
 		_next=SITES.size()
 		if _pending.is_empty(): queue_free()
 		return
@@ -88,7 +97,10 @@ static var FaceitSeasonUI: Variant:
 	get: return _view("res://scripts/faceit_season_ui.gd")
 
 static var CareerSettings: Variant:
-	get: return _view("res://scripts/career_ui/settings.gd")
+	get: return _view(SETTINGS)
+
+static var HLTVRanking: Variant:
+	get: return _view(RANKING)
 
 static var ContractsWorkspace: Variant:
 	get: return _view("res://scripts/contracts_workspace.gd")
@@ -106,7 +118,7 @@ static var MatchBoard: Variant:
 	get: return _view("res://scripts/faceit/match_board.gd")
 
 static var QueueView: Variant:
-	get: return _view("res://scripts/faceit/queue_view.gd")
+	get: return _view(QUEUE)
 
 static var LiveCenter: Variant:
 	get: return _view("res://scripts/faceit_live_center.gd")

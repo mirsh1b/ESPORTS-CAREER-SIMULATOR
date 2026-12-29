@@ -90,6 +90,11 @@ func _caster(index: int,leg_yaw: float) -> void:
 		cylinder(c-RIGHT*.006,c+RIGHT*.006,ROLL_R,"rubber",DARK,16)
 		cylinder(c-RIGHT*.007,c+RIGHT*.007,.017,"plastic",Color("575852"),12)
 		cylinder(c-RIGHT*.008,c+RIGHT*.008,.005,"metal",Color("909489"),10)
+		if _starter:
+			ring(c+RIGHT*sign_x*.006,RIGHT,.022,.0036,"rubber",Color("252632"),28,7)
+			ring(c+RIGHT*sign_x*.007,RIGHT,.015,.0014,"starter_satin",SportSeat.CRIMSON,28,6)
+			cylinder(c+RIGHT*sign_x*.007,c+RIGHT*sign_x*.009,.011,"starter_satin",DARK,20)
+			continue
 		if _mono:
 			ring(c+RIGHT*sign_x*.007,RIGHT,.0145,.0014,"metal",SportSeat.Mono.SILVER,20,6)
 			continue
@@ -110,11 +115,19 @@ func _spider() -> void:
 		push(Vector3.ZERO,Basis(UP,leg_yaw))
 		var a := Vector3(0,.135,.02)
 		var b := Vector3(0,.079,.261)
-		if _mono:
+		if _starter:
+			push((a+b)*.5,Basis.looking_at(b-a,UP))
+			box(Vector3.ZERO,Vector3(.048,.034,.258),"starter_satin",DARK,.008)
+			box(UP*.017,Vector3(.026,.004,.244),"metal",Color("66676e"),.0018)
+			box(UP*.019,Vector3(.017,.002,.237),"starter_lacquer",SportSeat.CRIMSON,.00095)
+			pop()
+			cylinder(b-UP*.024,b+UP*.017,.019,"starter_satin",DARK,24)
+			ring(b+UP*.013,UP,.019,.0014,"metal",Color("777b86"),24,6)
+		elif _mono:
 			SportSeat.Mono.spoke(self)
 		else:
 			cylinder(a,b,.029,"plastic",SHELL,12,.019)
-			tube([a+UP*.024,Vector3(0,.141,.129),b+UP*.015],.008,"rubber",SportSeat.CRIMSON if _starter else DARK,6,3)
+			tube([a+UP*.024,Vector3(0,.141,.129),b+UP*.015],.008,"rubber",DARK,6,3)
 			cylinder(Vector3(0,.055,.26),Vector3(0,.091,.26),.018,"plastic",DARK,12)
 		_caster(j,leg_yaw)
 		pop()

@@ -78,21 +78,23 @@ func _initialize_startup() -> void:
 	if restored.is_empty():
 		scene.startup_stage = "Save could not be read; original files retained"
 		return
+	# The restore worker can load migration scripts. Only start optional
+	# script requests once it has released the resource loader.
+	var slice_start:=Time.get_ticks_usec()
+	_request_images()
+	if DisplayServer.get_name()!="headless" and State.Views.can_prefetch():
+		scene.add_child(State.Views.new(),false,Node.INTERNAL_MODE_BACK)
+		scene.add_child(preload("res://scripts/career_ui/site_art_warmup.gd").new(),false,Node.INTERNAL_MODE_BACK)
 	State.Calendar.state(restored)
-	# The menu polls startup_progress once per frame. One handoff paints
-	# each stage, including on machines capped at 30 FPS.
+	# Cheap adjacent stages share a frame on capped displays.
 	scene.startup_stage = "Restoring role data"
 	scene.startup_progress = 1
-	await scene.get_tree().process_frame
+	if Time.get_ticks_usec()-slice_start>=4000:
+		await scene.get_tree().process_frame
 	State.Roles.player_data(restored)
 	scene.startup_stage = "Loading FACEIT world"
 	scene.startup_progress = 2
 	await scene.get_tree().process_frame
-	_request_images()
-	# Get the first site ready while the world is loading. Never hold
-	# startup for a site, or prefetch in headless simulations.
-	if DisplayServer.get_name()!="headless":
-		scene.add_child(State.Views.new(),false,Node.INTERNAL_MODE_BACK)
 	if not await _restore_step(WorldRestore.prepare,restored):
 		var loaded_people: Variant = restored.get("faceit_players",[])
 		var actual_count: int = int(loaded_people.size()) if loaded_people is Array else 0
@@ -106,10 +108,12 @@ func _initialize_startup() -> void:
 	# Publish the roster and restore UI choices only after the worker joins.
 	if not await _restore_step(WorldRestore.restore_rooms.bind(scene.live_world),restored): return
 	scene.career = restored
+	slice_start=Time.get_ticks_usec()
 	scene.dm_lobby.restore_dm_setup()
 	scene.startup_stage = "Restoring social and season data"
 	scene.startup_progress = 4
-	await scene.get_tree().process_frame
+	if Time.get_ticks_usec()-slice_start>=4000:
+		await scene.get_tree().process_frame
 	var social_state: Dictionary = State.FaceitRules.social(scene.career)
 	if social_state.is_empty():
 		scene.startup_stage = "Social state initialization failed; original save retained"
@@ -119,17 +123,21 @@ func _initialize_startup() -> void:
 	scene.startup_stage = "Restoring FACEIT season"
 	scene.startup_progress = 5
 	await scene.get_tree().process_frame
+	slice_start=Time.get_ticks_usec()
 	var season_state: Dictionary = State.FaceitRules.sync_season(scene.career)
 	if season_state.is_empty():
 		scene.startup_stage = "Season initialization failed; original save retained"
 		return
 	scene.startup_stage = "Restoring professional contract data"
 	scene.startup_progress = 6
-	await scene.get_tree().process_frame
+	if Time.get_ticks_usec()-slice_start>=4000:
+		await scene.get_tree().process_frame
+		slice_start=Time.get_ticks_usec()
 	State.ContractData.state(scene.career)
 	scene.startup_stage = "Restoring NPC finances"
 	scene.startup_progress = 7
-	await scene.get_tree().process_frame
+	if Time.get_ticks_usec()-slice_start>=4000:
+		await scene.get_tree().process_frame
 	if not await _restore_step(WorldRestore.restore_finances,restored): return
 	# Repair a legacy completed trial once at restoration. Reading mail
 	# must never issue an offer, decide a match or post a payment.
@@ -140,13 +148,15 @@ func _initialize_startup() -> void:
 	scene.startup_stage = "Restoring tournament calendar"
 	scene.startup_progress = 8
 	await scene.get_tree().process_frame
+	slice_start=Time.get_ticks_usec()
 	State.Tournaments.state(scene.career)
 	State.Memories.legacy(scene.career,{"match_archive":State.FaceitAccounts.primary(scene.career,"match_archive",[]),"stats_totals":State.FaceitAccounts.primary(scene.career,"stats_totals",{})})
 	State.Awards.close_before(scene.career, int(scene.career["day"]))
 	scene.career["peak_elo"] = maxi(int(scene.career.get("peak_elo", 650)), int(scene.career.get("elo", 650)))
 	scene.startup_stage = "Preparing interface"
 	scene.startup_progress = 9
-	await scene.get_tree().process_frame
+	if Time.get_ticks_usec()-slice_start>=4000:
+		await scene.get_tree().process_frame
 	var prefs := State.InterfaceUI.load_preferences(scene.preferences_path)
 	scene.ui_language = "ru"
 	scene.set_meta("nr_ui_language",scene.ui_language)

@@ -1,4 +1,5 @@
 extends RefCounted
+const DailyPages=preload("res://scripts/daily_stat_pages.gd")
 const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 # Versioned lossless JSON container. Small and legacy saves remain plain JSON.
 const MAGIC := "NRZ1"
@@ -14,6 +15,7 @@ const FIELD_SEPARATOR := ",\t"
 const Blocks=preload("res://scripts/career_field_blocks.gd")
 const Derived=preload("res://scripts/save_derived_data.gd")
 const HistorySnapshot=preload("res://scripts/profile_history_snapshot.gd")
+const MatchIdentities=preload("res://scripts/save_manager/match_identity_snapshot.gd")
 const Rows = preload("res://scripts/career_row_codec.gd")
 const VerifiedReadPipe = preload("res://scripts/career_verified_read_pipe.gd")
 const NativeArchiveRead = preload("res://scripts/career_native_archive_read.gd")
@@ -32,6 +34,43 @@ const CHUNKED_FROM_BYTES := 64 * 1024 * 1024
 const CHUNKED_FROM_CHARS := CHUNKED_FROM_BYTES / 4
 const HEADER_BYTES := 76 # 4 magic, 8 uncompressed length, 64 ASCII SHA-256
 
+# Owned by a single slot read. A Windows allocation failure can terminate
+# the process before JSON.parse returns. Leave space for outstanding workers
+# and the menu. A declined read must never trigger a retry on another file.
+class LoadBudget:
+	const RESERVE:=1024*1024*1024
+	const CORE:=&"NRNativeCoreV1"
+	const METHOD:=&"commit_free_bytes_v1"
+	const PROBE:=&"probe_commit_window_v1"
+	var supported:=ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD)
+	var commit_free:=-1
+	var exhausted:=false
+	var probes_left:=2
+
+	func remaining() -> int:
+		return int(ClassDB.class_call_static(CORE,METHOD)) if supported else -1
+
+	func probe_window() -> bool:
+		return supported and ClassDB.class_has_method(CORE,PROBE) and ClassDB.class_call_static(CORE,PROBE)==true
+
+	func check() -> bool:
+		if exhausted: return false
+		var previous:=commit_free
+		commit_free=remaining()
+		# A growable page file can still be at its initial size. Only probe
+		# when a running read crosses the reserve, never from a size header.
+		# Stop immediately if headroom has already fallen critically low.
+		if previous>=RESERVE and commit_free>=256*1024*1024 and commit_free<RESERVE and probes_left>0:
+			probes_left-=1
+			if probe_window():
+				commit_free=remaining()
+				if commit_free<0:
+					exhausted=true
+					return false
+				print("SAVE LOAD | commit headroom after probe (MiB) | ",commit_free>>20)
+		exhausted=commit_free>=0 and commit_free<RESERVE
+		return not exhausted
+
 static func chunked(magic: String) -> bool:
 	return magic==CHUNK_MAGIC or magic==TABLE_MAGIC
 
@@ -41,9 +80,53 @@ static func start_digest(ctx: HashingContext,tables: bool) -> bool:
 	if ctx.start(HashingContext.HASH_SHA256)!=OK: return false
 	return not tables or ctx.update(TABLE_MAGIC.to_ascii_buffer())==OK
 
+# Same SHA-256 stream and NRZ3 domain prefix on both backends. Decline
+# before consuming bytes, never accept a partially updated context.
+class CheckpointDigest:
+	const CORE:=&"NRNativeCoreV1"
+	const METHOD:=&"career_sha256_v1"
+	var _native: Callable
+	var _stock: HashingContext
+
+	func start(tables: bool) -> bool:
+		if ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD) and OS.get_environment("NR_DISABLE_NATIVE")!="1":
+			_native=ClassDB.class_call_static(CORE,METHOD)
+		if not _native.is_valid():
+			_stock=HashingContext.new()
+			if _stock.start(HashingContext.HASH_SHA256)!=OK: return false
+		return not tables or update(TABLE_MAGIC.to_ascii_buffer())==OK
+
+	func update(bytes: PackedByteArray) -> Error:
+		if _stock!=null: return _stock.update(bytes)
+		return OK if _native.call(bytes)==true else FAILED
+
+	func finish() -> PackedByteArray:
+		if _stock!=null: return _stock.finish()
+		var result: Variant=_native.call()
+		return result if result is PackedByteArray and result.size()==32 else PackedByteArray()
+
+static func file_digest(path: String) -> String:
+	var ctx:=CheckpointDigest.new()
+	if not ctx.start(false) or ctx._stock!=null: return FileAccess.get_sha256(path)
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null: return ""
+	var size:=file.get_length()
+	var remaining:=size
+	while remaining>0:
+		var n:=mini(remaining,1024*1024)
+		var block:=file.get_buffer(n)
+		if block.size()!=n or ctx.update(block)!=OK: return ""
+		remaining-=n
+	if file.get_position()!=size or file.get_length()!=size: return ""
+	return ctx.finish().hex_encode()
+
 # Hash the UTF-8 bytes we already have, without another full String encoding.
 # The digest is byte-for-byte identical to String.sha256_text() for valid JSON.
 static func _raw_digest(raw: PackedByteArray) -> String:
+	if raw.size()>=65536:
+		var fast:=CheckpointDigest.new()
+		if not fast.start(false) or fast.update(raw)!=OK: return ""
+		return fast.finish().hex_encode()
 	var ctx := HashingContext.new()
 	if ctx.start(HashingContext.HASH_SHA256) != OK: return ""
 	if ctx.update(raw) != OK: return ""
@@ -82,11 +165,12 @@ static func read_dictionary(path: String,identity_only: bool=false,progress: Cal
 # open handle. The manager still independently rechecks the live file after
 # parsing and again at slot handover. Never substitute the logical JSON hash.
 # Legacy fallback still takes its independent before/after hashes.
-static func read_dictionary_with_file_digest(path: String,progress: Callable=Callable(),rehydrate: Callable=Callable(),on_players: Callable=Callable(),allow_resident: bool=false) -> Dictionary:
+static func read_dictionary_with_file_digest(path: String,progress: Callable=Callable(),rehydrate: Callable=Callable(),on_players: Callable=Callable(),allow_resident: bool=false,budget: LoadBudget=null) -> Dictionary:
 	var physical:=HashingContext.new()
 	var can_capture:=physical.start(HashingContext.HASH_SHA256)==OK
 	if can_capture:
-		var streamed:=_read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident)
+		var streamed:=_read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident,true,budget)
+		if budget!=null and budget.exhausted: return {}
 		if not streamed.is_empty():
 			var digest:=physical.finish().hex_encode()
 			return {"data":streamed,"digest":digest} if digest.length()==64 else {}
@@ -141,11 +225,18 @@ static func _parse_owned(bytes: PackedByteArray) -> Dictionary:
 	var fast:=NativeArchiveRead.try_json(bytes)
 	return _parse_fragment(bytes) if fast.is_empty() else fast
 
-static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool,chemistry: ChemistryRestore) -> Dictionary:
+static func _compact_live_field(parsed: Dictionary,key: String) -> void:
+	# Release duplicates and old daily dictionaries before the roster grows,
+	# including when low memory forces the field onto the serial reader.
+	if key==MatchIdentities.ARCHIVE: MatchIdentities.compact_owned(parsed)
+	elif key in DailyPages.MODES: DailyPages.compact_mode(parsed.get(key))
+
+static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool,chemistry: ChemistryRestore,live: bool) -> Dictionary:
 	var parsed:=_parse_archive_or_fragment(key,bytes,native_archive,resident,true)
 	if Blocks.marked(bytes) and not Blocks.restore(parsed,true): return {}
 	if chemistry!=null and key==ChemistryRestore.Chemistry.FIELD and parsed.get(key) is Dictionary:
 		chemistry.build(parsed[key])
+	if live: _compact_live_field(parsed,key)
 	return parsed
 
 # Only the private slot loader owns the decoded histories. Each worker
@@ -192,17 +283,19 @@ class TableQueue:
 	var link:=false
 	var lazy:=false
 	var background:=false
+	var live:=false
 	var field_limit:=2
 	var chemistry: ChemistryRestore
+	var budget: LoadBudget
 	var fields: Array[FieldJob]=[]
 	const MIB:=1024*1024
 
-	# Windows reports a commit limit (including paging space) as "available".
-	# Use current physical headroom for scheduling. A low budget only changes
-	# parallelism; the reader still verifies and restores the entire checkpoint.
+	# The physical and commit limits can move independently on Windows.
 	func set_budget(memory: Dictionary, processors: int) -> int:
 		var free:=int(memory.get("free",-1))
 		if free<0: free=int(memory.get("available",-1))
+		if budget!=null and budget.commit_free>=0:
+			free=mini(free,budget.commit_free) if free>=0 else budget.commit_free
 		limit=clampi(processors-2,2,10)
 		if not background or free<4096*MIB:
 			limit=mini(limit,3)
@@ -350,7 +443,7 @@ static func _short_section_frame(part: PackedByteArray,previous_size: int) -> bo
 	if previous_size>=4*LEGACY_FRAME_CHARS or previous_size>part.size(): return false
 	return part.slice(part.size()-previous_size).get_string_from_utf8().length()<LEGACY_FRAME_CHARS
 
-static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null,on_players: Callable=Callable(),allow_resident: bool=false,defer_fields: bool=true) -> Dictionary:
+static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null,on_players: Callable=Callable(),allow_resident: bool=false,defer_fields: bool=true,budget: LoadBudget=null) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null: return {}
 	# FileAccess.get_length on disk seeks to the end and back. Hold this
@@ -367,6 +460,8 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	var total:=header.decode_u64(4)
 	var digest:=header.slice(12).get_string_from_ascii()
 	if total<=0 or digest.length()!=64: return {}
+	if total<READ_PIPE_MIN_BYTES: budget=null
+	if budget!=null and not budget.check(): return {}
 	if physical!=null and physical.update(header)!=OK: return {}
 	var ctx:=HashingContext.new()
 	if not start_digest(ctx,tables): return {}
@@ -383,13 +478,15 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	var queue: TableQueue
 	if tables and not identity_only and _private_roster(on_players) and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1:
 		queue=TableQueue.new()
+		queue.budget=budget
 		queue.link=rehydrate==Derived.relink_knowledge
 		queue.lazy=queue.link and on_players.get_object().compact
+		queue.live=queue.lazy and on_players.get_object().live
 		queue.background=defer_fields and (queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
 		queue.set_budget(OS.get_memory_info(),OS.get_processor_count())
 		if queue.background and queue.lazy and queue.field_limit>2:
 			queue.chemistry=on_players.get_object().chemistry
-	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident,queue)
+	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident,queue,budget)
 	if queue!=null: queue.discard()
 	# Parser returns on *every* malformed shape; don't leave a bounded worker
 	# waiting on backpressure or using a file/digest that fallback might reuse.
@@ -398,6 +495,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		verified_end=pipe.stop_and_join()
 		if OS.get_environment("NR_TRACE_LOAD_FRAME_PIPE")=="1":
 			print("VERIFIED RESTORE PIPE | frames=",pipe.decoded_frames," bytes=",pipe.decoded_bytes," largest_packet=",pipe.largest_packet," complete=",verified_end)
+	if budget!=null and not budget.check(): return {}
 	if queue!=null and queue.retry_fields:
 		# A nested comma + tab may look like a top-level field. After all
 		# workers have joined, retry once with synchronous seam validation.
@@ -405,12 +503,12 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		if physical!=null:
 			physical.finish()
 			if physical.start(HashingContext.HASH_SHA256)!=OK: return {}
-		return _read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident,false)
+		return _read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident,false,budget)
 	if not verified_end: return {}
 	if result.is_empty() or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return result
 
-static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe,on_players: Callable=Callable(),allow_resident: bool=false,queue: TableQueue=null) -> Dictionary:
+static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe,on_players: Callable=Callable(),allow_resident: bool=false,queue: TableQueue=null,budget: LoadBudget=null) -> Dictionary:
 	var literals: ArchiveLiterals
 	var native_archive:=not identity_only and NativeArchiveRead.enabled()
 	# Only the explicit live-game restore call may hold resident ASCII. General
@@ -430,6 +528,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 	var previous_size:=0
 	var failed_boundaries:=0
 	while remaining>0:
+		if budget!=null and not budget.check(): return {}
 		var count: int
 		var block: PackedByteArray
 		if pipe!=null:
@@ -522,13 +621,14 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				defer=defer and part.size()<=128*1024*1024 and (part.size()>=1024*1024 or (part.size()>=8192 and current_key in Blocks.FIELDS and Blocks.marked(part)))
 				if defer:
 					var free:=queue.set_budget(OS.get_memory_info(),OS.get_processor_count())
-					defer=free>=1536*TableQueue.MIB
+					defer=free>=1536*TableQueue.MIB and (budget==null or budget.commit_free<0 or budget.commit_free>=4096*TableQueue.MIB)
 					# If memory fell during a field, drain excess jobs before
 					# even the synchronous fallback allocates its decoded data.
-					while queue.fields.size()>=queue.field_limit or queue.field_bytes+part.size()>TableQueue.FIELD_BYTES:
+					while (not defer and not queue.fields.is_empty()) or queue.fields.size()>=queue.field_limit or queue.field_bytes+part.size()>TableQueue.FIELD_BYTES:
 						if not queue.join_field(result): return {}
+					if budget!=null and not budget.check(): return {}
 				if defer:
-					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry if not seen.has(current_key) else null))
+					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry if not seen.has(current_key) else null,queue.live))
 					# _take_fragment reserves this position. join_field replaces
 					# the placeholder only after checking the exact single key.
 				var section: Dictionary={current_key:null} if defer else (_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident,queue!=null))
@@ -540,6 +640,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					section=_parse_fragment(part)
 				if not section.is_empty():
 					if tables and not defer and Blocks.marked(part) and not Blocks.restore(section,queue!=null): return {}
+					if not defer and queue!=null and queue.live: _compact_live_field(section,current_key)
 					if queue!=null and not queue.flush(batches,on_players): return {}
 					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches,on_players,link): return {}
 					# Release the raw bytes before restoring shared references.
@@ -758,33 +859,69 @@ static func _write_chunked(path: String, raw: PackedByteArray, chunk_bytes: int 
 	file.close()
 	return ok
 
+# The verifier owns the file and hashes strictly in file order. A worker
+# only sees one compressed frame, bounded by the usual CHUNK_BYTES checks.
+class VerifyFrame:
+	var bytes: PackedByteArray
+	var count: int
+	var task: int
+
+	func decode() -> void:
+		bytes=bytes.decompress(count,FileAccess.COMPRESSION_ZSTD)
+
+	static func drain(queue: Array[VerifyFrame],ctx: CheckpointDigest,keep: int=0) -> bool:
+		var ok:=true
+		while queue.size()>keep:
+			var frame: VerifyFrame=queue.pop_front()
+			if WorkerThreadPool.wait_for_task_completion(frame.task)!=OK: ok=false
+			if ok and (frame.bytes.size()!=frame.count or ctx.update(frame.bytes)!=OK): ok=false
+		return ok
+
 # Caller owns the file and has consumed the four-byte magic.
-# Verification hashes one frame at a time without allocating another world.
 static func _read_chunked(file: FileAccess, expected: String, collect: bool,progress: Callable=Callable(),tables: bool=false) -> Dictionary:
 	var file_bytes:=file.get_length()
 	if file_bytes<=HEADER_BYTES: return {}
 	var total := file.get_64()
 	var digest := file.get_buffer(64).get_string_from_ascii()
 	if total<=0 or digest.length()!=64 or (not expected.is_empty() and digest!=expected): return {}
-	var ctx := HashingContext.new()
-	if not start_digest(ctx,tables): return {}
+	var ctx:=CheckpointDigest.new()
+	if not ctx.start(tables): return {}
 	var raw := PackedByteArray()
 	var remaining := total
 	var physical_left:=file_bytes-HEADER_BYTES
+	var queue: Array[VerifyFrame]=[]
+	var parallel:=not collect and not progress.is_valid() and total>=READ_PIPE_MIN_BYTES and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1
+	if parallel:
+		var commit:=LoadBudget.new().remaining()
+		parallel=(commit<0 or commit>=LoadBudget.RESERVE) and int(OS.get_memory_info().get("available",0))>=LoadBudget.RESERVE
 	while remaining>0:
-		if physical_left<8: return {}
+		# Break on error so even a malformed header joins previous jobs.
+		if physical_left<8: break
 		var count := file.get_32()
 		var stored := file.get_32()
-		if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: return {}
+		if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: break
 		var payload_size := count if stored==0 else stored
-		if payload_size>physical_left-8: return {}
+		if payload_size>physical_left-8: break
 		physical_left-=8+payload_size
 		var block := file.get_buffer(payload_size)
-		if block.size()!=payload_size: return {}
+		if block.size()!=payload_size: break
+		if parallel and stored>0 and count>=128*1024:
+			if not VerifyFrame.drain(queue,ctx,2): break
+			var frame:=VerifyFrame.new()
+			frame.count=count
+			frame.bytes=block
+			frame.task=WorkerThreadPool.add_task(frame.decode,true,"Verify checkpoint frame")
+			if frame.task>=0:
+				queue.append(frame)
+				remaining-=count
+				continue
+			parallel=false
+		if not queue.is_empty() and not VerifyFrame.drain(queue,ctx): break
 		if stored>0: block=block.decompress(count,FileAccess.COMPRESSION_ZSTD)
-		if block.size()!=count or ctx.update(block)!=OK: return {}
+		if block.size()!=count or ctx.update(block)!=OK: break
 		if collect: raw.append_array(block)
 		remaining-=count
 		if progress.is_valid(): progress.call("decode",total-remaining,total)
+	if not VerifyFrame.drain(queue,ctx) or remaining!=0: return {}
 	if physical_left!=0 or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return {"bytes":raw}

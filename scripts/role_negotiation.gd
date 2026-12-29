@@ -119,9 +119,14 @@ static func evaluate(team: Array, assignments: Dictionary, positions: Dictionary
 		# The controller supplies their own chat; their mechanical reaction is
 		# nevertheless evaluated by the same five-member rules.
 		if id=="you": continue
+		var reply: Dictionary = context.get("swap_answer",{})
+		if reply.get("id","")==id and reply.roles==assignments:
+			chat.append("%s: %s" % [p.name,"Спасибо, договорились!" if reply.accepted else "Понял, сыграю на своей позиции."])
+			continue
 		# With two claimants the actor can give up the role by selecting
 		# the vacant alternative. Never promise a swap in a three-way dispute.
-		if actor=="you" and actor_took_role and contenders.size()==2 and state in [3,4] and gap>=Allocation.MASTERY_GAP:
+		if actor=="you" and actor_took_role and contenders.size()==2 and state in [3,4] and gap>=Allocation.MASTERY_GAP and not context.has("swap_answer"):
+			reactions[id]["asks_swap"]=true
 			chat.append("%s: Уступишь мне %s? На %s у меня навык %.1f, а на %s — %.1f." % [p["name"],wanted,wanted,float(mastery.get(wanted,base_skill)),role,float(mastery.get(role,base_skill))])
 			continue
 		var line: String = LINES[state][absi(("%s:%d:%s:%s" % [id, seed, role, positions[id]]).hash()) % 3]

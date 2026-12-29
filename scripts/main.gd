@@ -121,6 +121,8 @@ func _notification(what: int) -> void:
 	if what==NOTIFICATION_PAUSED or what==NOTIFICATION_DISABLED:
 		_max_pacing.stop()
 
+var _final_quit:=false
+
 func _exit_tree() -> void:
 	_max_pacing.stop()
 	ComputeScheduler.stop_dispatcher()
@@ -135,6 +137,8 @@ func _exit_tree() -> void:
 	MemoryPortraits.clear_cache()
 	MemoryDMArt.clear_cache()
 	if is_instance_valid(SaveManager): SaveManager.release_runtime_prehistory(career)
+	if _final_quit:
+		preload("res://scripts/save_manager/exit_release.gd").new().run(career)
 
 func _pause_clock(_save: bool = true, user_input: bool = false) -> void:
 	_max_pacing.stop()
@@ -793,6 +797,9 @@ func _request_force_exit() -> void:
 	session_controller._request_force_exit()
 
 func show_close_finalizing() -> void:
+	# Only the accepted, verified quit reaches this callback. Stay, failed
+	# writes, emergency close and returning to the menu keep their owners.
+	_final_quit=closing_career
 	session_controller.show_close_finalizing()
 
 func _request_emergency_exit() -> void:

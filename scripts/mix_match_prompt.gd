@@ -6,6 +6,13 @@ const PREFERRED_SIZE := Vector2i(640,410)
 const SCREEN_MARGIN := 24
 var _actions: BoxContainer
 var _finished := false
+var _cover:=false
+
+static func choose(ui:Control,offer:Dictionary)->String:
+	var request:=offer.duplicate(true)
+	var confirmed:=await ask(ui,request,false,"")
+	return str(request.get("selected","")) if confirmed else ""
+
 
 static func ask(ui: Control,fixture: Dictionary,warning: bool,reason: String) -> bool:
 	var popup:=new()
@@ -58,6 +65,10 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 	var bar:=Desk.h(body)
 	Desk.glyph(bar,"EVENTS",26,Desk.MINT)
 	_text(bar,"LINK   /   "+str(f.team),17,Desk.ACCENT)
+	if f.has("candidates"):
+		_cover=true
+		_build_cover(f,bar,body,scroll)
+		return
 	Desk.line(bar,"ЧЕРЕЗ ЧАС" if warning else "НАЧАЛО МАТЧА",15,Desk.MINT,false)
 	_text(body,f.title,29,Desk.TEXT)
 	var details:=Desk.card(body,1.0,Desk.WELL,16)
@@ -94,9 +105,66 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 		decline.pressed.connect(refuse)
 		close_requested.connect(refuse)
 
+func _build_cover(f:Dictionary,bar:Control,body:Control,scroll:ScrollContainer)->void:
+	Desk.line(bar,"КАПИТАН   /   BO%d"%f.bo,15,Desk.MINT,false)
+	_text(body,"Выбери замену на серию",28,Desk.TEXT)
+	var details:=Desk.card(body,1.0,Desk.WELL,14)
+	_text(details,"%s не сыграет · %s"%[f.missing,f.why],20,Color("#ffb17a"))
+	_text(details,"Среднее ELO пятёрки — %d   ·   Лимит замены — %d"%[f.avg,f.limit],17,Desk.MINT)
+	var empty:bool=f.candidates.is_empty()
+	if empty:
+		_text(body,"Среди друзей и знакомых команды нет свободных игроков, подходящих по ELO и правилам турнира. Команда не сможет выйти на матч.",18,Desk.DIM)
+		var ok:=_button(_actions,"Понятно",true)
+		ok.name="CoverUnavailable"
+		ok.pressed.connect(_finish.bind(false))
+		close_requested.connect(_finish.bind(false))
+		return
+	_text(body,"Свободные друзья и знакомые команды",17,Desk.DIM)
+	var roles:={"AWP":"Снайпер","ENTRY":"Энтри","IGL":"Капитан","RIFLER":"Рифлер","SUPPORT":"Поддержка"}
+	for i in f.candidates.size():
+		var candidate:Dictionary=f.candidates[i]
+		var role:=str(roles.get(candidate.role,"Без роли"))
+		var title:="%s    ·    %s    ·    %d ELO"%[candidate.name,role,candidate.elo]
+		var button:=_button(body,"",false)
+		button.name="CoverCandidate%d"%i
+		button.tooltip_text=title
+		button.clip_text=true
+		button.accessibility_name=title
+		var row:=Desk.h(button,12)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT,Control.PRESET_MODE_MINSIZE,12)
+		row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var nick:=Desk.line(row,candidate.name,18,Desk.TEXT)
+		nick.clip_text=true
+		nick.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		if get_parent().get_viewport().get_visible_rect().size.x>540: Desk.line(row,role,16,Desk.DIM,false)
+		Desk.line(row,"%d ELO   ›"%candidate.elo,17,Desk.MINT,false)
+		for label in row.get_children(): label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		button.pressed.connect(_pick.bind(f,candidate.id))
+		if i==0: button.grab_focus.call_deferred()
+	var notice:=_text(body,"Нажми на игрока, чтобы взять его на серию. Основной состав сохранится.",16,Desk.DIM)
+	var skip:=_button(_actions,"Отказаться от замены",false)
+	skip.name="CoverDecline"
+	var refuse:=func():
+		if skip.has_meta("confirm"):
+			_finish(false)
+			return
+		skip.set_meta("confirm",true)
+		skip.text="Да, отказаться"
+		notice.text="Без замены команда не выйдет на матч. Подтвердить отказ?"
+		notice.add_theme_color_override("font_color",Color("#ffb17a"))
+		scroll.ensure_control_visible.call_deferred(notice)
+	skip.pressed.connect(refuse)
+	close_requested.connect(refuse)
+
+func _pick(f:Dictionary,id:String)->void:
+	if not visible or _finished: return
+	f["selected"]=id
+	_finish(true)
+
 func _fit_size() -> Vector2i:
 	var available:=get_parent().get_viewport().get_visible_rect().size
-	var target:=Vector2i(mini(PREFERRED_SIZE.x,maxi(1,int(available.x)-SCREEN_MARGIN*2)),mini(PREFERRED_SIZE.y,maxi(1,int(available.y)-SCREEN_MARGIN*2)))
+	var preferred:=Vector2i(700,600) if _cover else PREFERRED_SIZE
+	var target:=Vector2i(mini(preferred.x,maxi(1,int(available.x)-SCREEN_MARGIN*2)),mini(preferred.y,maxi(1,int(available.y)-SCREEN_MARGIN*2)))
 	_actions.vertical=target.x<560
 	return target
 

@@ -1,5 +1,7 @@
 extends "res://scripts/faceit_world/common.gd"
 
+const RankedSnapshot=preload("res://scripts/profile_history_snapshot.gd")
+
 static func rematch(career: Dictionary, previous: Dictionary, respect_schedule: bool = false) -> Dictionary:
 	if previous.is_empty() or Injuries.blocked(career,int(career.get("day",1))) or Moderation.banned(career, "you"):
 		return {}
@@ -158,6 +160,9 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 		TrainingPlan.observe(person,entry,day)
 		if not bool(record.get("darknet_contract",false)):
 			MonthlyLadder.record(career,person,id,bool(entry["won"]),day,match_id,ladder_context)
+		# The main roster owns this detached entry. Any later moderation
+		# correction replaces it, so a save can keep the settled version.
+		if id==owner and RankedSnapshot.Restore.ranked_sample(entry): entry.make_read_only()
 		if trace:
 			metrics["settle_ladder_us"]=int(metrics.get("settle_ladder_us",0))+Time.get_ticks_usec()-part
 			part=Time.get_ticks_usec()

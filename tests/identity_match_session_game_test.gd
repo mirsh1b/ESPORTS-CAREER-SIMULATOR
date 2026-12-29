@@ -49,7 +49,12 @@ func _sale() -> void:
 	var c := fixture()
 	var seller := "npc_1200"
 	var uid: String=Trade.call("slot_uid",c,seller,seller)
-	var old: Dictionary=Session.call("capture",c,Trade.call("person",c,seller))
+	var person: Dictionary=Trade.call("person",c,seller)
+	# The fixture starts at 650 Elo. Check the listing floor, then use a
+	# rating at which the original 100-unit ask is also within the price cap.
+	if not check(not Trade.call("publish",c,seller,uid,100,21),"reject low-Elo sale"): return
+	person["elo"]=1500
+	var old: Dictionary=Session.call("capture",c,person)
 	if not check(Trade.call("publish",c,seller,uid,100,21),"publish actual sale"): return
 	var lot: String=Trade.call("public_lot",c["darknet_market"]["listings"][uid])
 	if not check(Trade.call("action",c,"buy",lot,100,persist),"actual sale"): return

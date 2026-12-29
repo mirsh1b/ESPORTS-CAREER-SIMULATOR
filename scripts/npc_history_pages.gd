@@ -1,20 +1,22 @@
 extends RefCounted
 
 # A detached prefix of complete NPC diaries. Pages are immutable once installed.
-# The writable tail keeps at least the last 30 calendar days (including gaps).
+# Keep the latest dates writable. Earlier dates are still queryable and
+# a late settlement expands just that profile before inserting a correction.
 # Day and form are dense. Growth fields store [row, value, ...] per skill,
 # including the initial value at row 0. No chained arithmetic or rounding.
 const FIELD:="_npc_history_pages_v1"
 const TAG:="npc_columns_v1"
 const KEEP_DAYS:=30
-# Start freeing the large growth rows in smaller batches. With one daily
-# sample this leaves at most 60 rows after a scheduled check. Keep the form
-# page boundaries unchanged: the binary tenths and JSON codecs can differ
-# in the last bit, even for the same numeric input.
+# Public readers and direct exports keep the original page layout. In the
+# live world only the latest few dates need full editable dictionaries.
+# Grow pages in batches and merge adjacent small pages, never across schemas.
+const LIVE_DAYS:=4
+const LIVE_GROWTH_ROWS:=8
+const LIVE_FORM_ROWS:=16
+const LIVE_INTERVAL:=4
 const MIN_PREFIX:=64
 const GROWTH_PREFIX:=24
-const GROWTH_INTERVAL:=8
-const FORM_INTERVAL:=64
 const GROWTH:=["day","ovr","age","potential","consistency","age_ceiling","peak_age","peak_ovr","training_sessions","training_pace","pro_game_xp","attributes","maps"]
 const FORM:=["day","action","form","fatigue","strain","confidence"]
 # First-generation form rows predate strain. The explicit marker distinguishes
@@ -123,16 +125,34 @@ static func _append_growth(pages: Array,page: Dictionary) -> void:
 	combined.make_read_only()
 	pages[-1]=combined
 
+# Do not edit columns held by a pending checkpoint. Merge short runs up to
+# the literal boundary so the save can use the existing full-precision path.
+static func _append_form(pages: Array,page: Dictionary) -> void:
+	var last: Dictionary=pages.back() if not pages.is_empty() else {}
+	if last.is_empty() or not last.is_read_only() or last.keys()!=page.keys() or last.day.size()+page.day.size()>=96:
+		pages.append(page)
+		return
+	var combined:=last.duplicate()
+	for field in page:
+		if field==EARLY_MARK: continue
+		var column: Variant=last[field].duplicate()
+		column.append_array(page[field])
+		combined[field]=column
+	combined.make_read_only()
+	pages[-1]=combined
+
 # An unpaged source being serialized directly keeps the original threshold
 # and full incremental column index. Only the resident roster rolls early.
 # Replace both containers so an in-flight save keeps its complete timeline.
-static func roll(parent: Dictionary,field: String,resident: bool=false) -> void:
+static func roll(parent: Dictionary,field: String,resident: bool=false,live: bool=false) -> void:
 	var rows: Variant=parent.get(field)
 	if not rows is Array or parent.is_read_only(): return
 	var growth:=field=="history_v1"
 	var early_growth:=growth and resident
 	var prefix:=GROWTH_PREFIX if early_growth else MIN_PREFIX
-	if rows.size()<(KEEP_DAYS+prefix if early_growth else prefix+1): return
+	var keep:=LIVE_DAYS if live else KEEP_DAYS
+	if live: prefix=LIVE_GROWTH_ROWS if growth else LIVE_FORM_ROWS
+	if rows.size()<(keep+prefix if early_growth else prefix+1): return
 	if parent.has(FIELD) and not packed(parent): return
 	var previous:=0
 	if growth and parent.has(FIELD): previous=int(parent[FIELD][-1].day[-1])
@@ -143,7 +163,7 @@ static func roll(parent: Dictionary,field: String,resident: bool=false) -> void:
 		previous=int(row.day)
 		latest=maxi(latest,previous)
 	var end:=0
-	while end<rows.size() and rows[end].day<=latest-KEEP_DAYS: end+=1
+	while end<rows.size() and rows[end].day<=latest-keep: end+=1
 	if end<prefix: return
 	var pages: Array=parent.get(FIELD,[]).duplicate()
 	# Build on a detached array. One unexpected row leaves the entire diary
@@ -159,17 +179,21 @@ static func roll(parent: Dictionary,field: String,resident: bool=false) -> void:
 		var page:=_pack(rows if begin==0 else rows.slice(begin,end),end-begin,growth)
 		if page.is_empty(): return
 		if growth: _append_growth(pages,page)
+		elif live: _append_form(pages,page)
 		else: pages.append(page)
 	pages.make_read_only()
 	parent[FIELD]=pages
 	parent[field]=rows.slice(end)
 
-static func roll_profile(person: Dictionary,include_form: bool=true) -> void:
+static func roll_profile(person: Dictionary,include_form: bool=true,live: bool=false) -> void:
 	if not str(person.get("id","")).begins_with("npc_"): return
 	for branch in DIARIES:
 		if branch=="condition" and not include_form: continue
 		var parent: Variant=person.get(branch)
-		if parent is Dictionary: roll(parent,DIARIES[branch],true)
+		if not parent is Dictionary: continue
+		# Let the original schema migration validate any unversioned tails.
+		var version: String="history_version" if branch=="development" else "history_schema_version"
+		roll(parent,DIARIES[branch],true,live and parent.get(version)==1)
 
 # Convert only verified JSON arrays. Reject duplicate/out-of-range change
 # offsets, missing initial values and inconsistent day counts before use.

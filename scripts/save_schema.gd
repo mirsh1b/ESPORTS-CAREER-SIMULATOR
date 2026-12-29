@@ -341,6 +341,9 @@ static func normalize_npc_contacts(by_id: Dictionary) -> void:
 			if not row is Dictionary or str(other)==owner or str(other).is_empty():
 				bonds.erase(other)
 				continue
+			if row.is_read_only():
+				row=row.duplicate(true)
+				bonds[other]=row
 			_normalize_bond(row)
 
 static func _normalize_bond(row: Dictionary) -> void:

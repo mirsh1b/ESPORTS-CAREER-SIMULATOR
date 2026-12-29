@@ -131,7 +131,7 @@ static func _store(a: Dictionary,b: Dictionary,row: Dictionary) -> void:
 	var life: Dictionary = a["career_life"]
 	if not life.get("social_bonds",{}) is Dictionary or not life.has("social_bonds"):
 		life["social_bonds"] = {}
-	life["social_bonds"][str(b["id"])] = row.duplicate(true)
+	life["social_bonds"][str(b["id"])] = row if row.is_read_only() else row.duplicate(true)
 
 # Explicit events: party matches count once, other contacts do not inflate stats.
 # A bad match can cause tension, but old friends need repeated friction to split.
@@ -159,6 +159,8 @@ static func interact(a: Dictionary,b: Dictionary,day: int,delta: int,played: boo
 		row["status"] = "FRIEND"
 		row["since"] = day
 		row["cooldown"] = 0
+	# bond() returns a fresh scalar record. A later interaction replaces it.
+	row.make_read_only()
 	_store(a,b,row)
 	_store(b,a,row)
 	if remember and (before!=str(row["status"]) or before_tension<55 and int(row["tension"])>=55 or before_tension>25 and int(row["tension"])<=25):
@@ -191,6 +193,8 @@ static func review(a: Dictionary,b: Dictionary,day: int,remember: bool=true) -> 
 		row["status"]="FORMER"
 		row["cooldown"]=day+14
 		event="FORMER"
+	# bond() returns a fresh scalar record. A later interaction replaces it.
+	row.make_read_only()
 	_store(a,b,row)
 	_store(b,a,row)
 	if remember and (event=="FORMER" or before_tension>25 and int(row["tension"])<=25):

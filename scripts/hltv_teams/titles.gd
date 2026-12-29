@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Views = preload("res://scripts/career_ui/views.gd")
+
 ## Team titles are a view of the actual retained tournament archive. The
 ## ranking's lifetime counter remains intact even after old editions roll off.
 const Cups=preload("res://scripts/hltv_statistics/cup_index.gd")
@@ -145,7 +147,7 @@ static func _report(ui,dialog:Window,origin:Dictionary,tag:String,row:Dictionary
 	var owner_ref:WeakRef=weakref(ui)
 	var edition_key:=str(row.key)
 	dialog.hide()
-	ui.TournamentUI._results(ui,event)
+	Views.TournamentUI._results(ui,event)
 	var report:=ui.get_node_or_null("TournamentResultDialog") as Window
 	if report!=null:
 		report.set_meta("hltv_title_edition",row.key)

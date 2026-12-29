@@ -62,10 +62,21 @@ func _chassis() -> void:
 		box(Vector3(.529,y,.602),Vector3(.419,.030,.020),EDGE,COAL,.003)
 	for x in [.328,.732]:
 		box(Vector3(x,1.016,.602),Vector3(.022,.423,.020),FRAMES,COAL,.0032)
-	for x in [.398,.432,.466,.500,.534,.568,.602,.636]:
-		box(Vector3(x,1.252,.481),Vector3(.016,.006,.177),EDGE,BLACK,.002)
-		for j in 8:
-			box(Vector3(x,1.255,.414+j*.0191),Vector3(.009,.0014,.010),FRAMES,STEEL,.0013)
+	if equipment.get("case")==1:
+		# A removable dust filter covering the two top exhausts.
+		box(Vector3(.532,1.2514,.478),Vector3(.269,.002,.171),RUBBER,BLACK,.0009)
+		for x in [.469,.595]:
+			cylinder(Vector3(x,1.252,.478),Vector3(x,1.253,.478),.06,RUBBER,Color("111218"),48)
+			ring(Vector3(x,1.253,.478),UP,.061,.0011,EDGE,RAIL,48,6)
+		for i in 32:
+			box(Vector3(.407+.008*i,1.254,.478),Vector3(.004,.002,.158),FRAMES,COAL,.0008)
+		for z in [.396,.56]:
+			box(Vector3(.532,1.254,z),Vector3(.264,.003,.006),EDGE,BLACK,.001)
+	else:
+		for x in [.398,.432,.466,.500,.534,.568,.602,.636]:
+			box(Vector3(x,1.252,.481),Vector3(.016,.006,.177),EDGE,BLACK,.002)
+			for j in 8:
+				box(Vector3(x,1.255,.414+j*.0191),Vector3(.009,.0014,.010),FRAMES,STEEL,.0013)
 	for y in [.831,1.193]:
 		for z in [.376,.592]:
 			_screw(Vector3(.335,y,z),Vector3.LEFT,.0031)
@@ -134,14 +145,49 @@ func _tournament_front() -> void:
 	box(Vector3(.712,1.016,.613),Vector3(.003,.367,.002),"tournament_light",Color("40aaff"))
 	_switch()
 
+# A pressed steel skin with turned edges. Sampling the rolled profile gives a
+# continuous highlight around the corners without overlapping white boxes.
+func _skin_band(center:Vector3,height:float,half:float,top:Color,bottom:Color) -> void:
+	var points:=PackedVector3Array()
+	var colors:=PackedColorArray()
+	var section:PackedVector2Array=[
+		Vector2(-.017,-half-.003),Vector2(-.003,-half-.003),Vector2(.001,-half-.002),
+		Vector2(.003,-half),Vector2(.004,-half+.005),Vector2(.004,-half*.8),
+		Vector2(.004,0),Vector2(.004,half*.8),Vector2(.004,half-.005),
+		Vector2(.003,half),Vector2(.001,half+.002),Vector2(-.003,half+.003),Vector2(-.017,half+.003)]
+	for j in 17:
+		var t:=float(j)/16.
+		var edge:=pow(absf(t*2.-1.),9.)
+		var tint:=bottom.lerp(top,t).darkened(.085*edge)
+		for q in section:
+			points.append(center+Vector3(q.x-.0015*edge,height*(t-.5),q.y))
+			colors.append(tint.darkened(.29*smoothstep(.002,.021,-q.x)))
+	drape(points,section.size(),"starter_steel",top,Rect2(0,0,1.1,height*4.),false,colors)
+
 func _starter_front() -> void:
 	# Two folded shells leave the physical switch, latch and glass rail clear.
-	var white:=Color("d4d7dc")
+	var white:=Color("c1c8cc")
 	var fascia:=Vector3(.74,1.017,.479)
 	box(fascia,Vector3(.025,.456,.249),FRAMES,BLACK,.005)
-	box(Vector3(.752,.953,.479),Vector3(.006,.294,.246),FRAMES,white,.002)
-	box(Vector3(.743,1.121,.478),Vector3(.025,.043,.245),FRAMES,BLACK,.002)
-	box(Vector3(.752,1.188,.479),Vector3(.008,.088,.246),FRAMES,white,.002)
+	# Rolled return between the top cover and the hinged glass.
+	box(Vector3(.531,1.226,.592),Vector3(.409,.019,.027),FRAMES,Color("202329"),.003)
+	box(Vector3(.528,1.233,.607),Vector3(.391,.002,.003),EDGE,RAIL,.001)
+	for i in 12:
+		box(Vector3(.352+.009*i,1.226,.606),Vector3(.006,.007,.002),RUBBER,Color("101214"),.00065)
+	# Return folds around a recessed intake, separate top drive bay and I/O rail.
+	_skin_band(Vector3(.754,.957,.479),.281,.104,white,Color("858f98"))
+	_skin_band(Vector3(.754,1.19,.479),.088,.106,Color("d4d7da"),white)
+	box(Vector3(.754,1.121,.478),Vector3(.005,.039,.218),FRAMES,BLACK,.002)
+	for side:float in [-1.,1.]:
+		var z:=.479+side*.116
+		box(Vector3(.751,1.013,z),Vector3(.006,.396,.019),RUBBER,Color("101218"))
+		for i in 37:
+			box(Vector3(.754,.828+i*.0073,z),Vector3(.004,.0016,.015),EDGE,COAL,.0006)
+	# Drive tray and low intake sit behind the same lip as the case seams.
+	box(Vector3(.7583,1.174,.479),Vector3(.001,.002,.205),RUBBER,BLACK)
+	box(Vector3(.7584,1.187,.571),Vector3(.001,.004,.014),EDGE,RAIL,.0004)
+	for i in 4:
+		box(Vector3(.754,.798+.0044*i,.479),Vector3(.005,.002,.216),EDGE,COAL,.0007)
 	for z in [.414,.445]:
 		box(Vector3(.756,1.121,z),Vector3(.002,.009,.021),EDGE,STEEL,.001)
 		box(Vector3(.758,1.121,z),Vector3(.002,.006,.018),RUBBER,BLACK)
@@ -150,18 +196,46 @@ func _starter_front() -> void:
 		for i in 26:
 			box(Vector3(.732,.831+i*.014,z),Vector3(.012,.006,.007),RUBBER,BLACK)
 	_switch()
-	box(Vector3(.757,.853,.476),Vector3(.002,.003,.055),"lcd_led",STEEL)
-	# A red diffuser behind the black punched PSU shroud. Use broad slots so
-	# the grille remains legible from the other side of the room.
-	var glow:=Color("ad0b10")
-	box(Vector3(.526,.859,.6088),Vector3(.34,.051,.003),"tournament_light",Color("620409"),.001)
-	for j in 3:
-		for i in 23:
-			var x:=.368+.014*i+.004*(j%2)
-			box(Vector3(x,.843+j*.016,.6108),Vector3(.010,.009,.001),RUBBER,BLACK,.0004)
-	for y in [.831,.887]:
-		box(Vector3(.525,y,.61),Vector3(.349,.002,.003),"tournament_light",glow,.0008)
+	box(Vector3(.7586,.853,.476),Vector3(.002,.003,.038),"case_led",WHITE_INK)
+	var glow:=Color("680611")
+	panel(Vector3(.526,.859,.6093),RIGHT*.34,-UP*.058,"starter_vent")
+	for y in [.827,.891]:
+		box(Vector3(.525,y,.61),Vector3(.349,.004,.003),EDGE,BLACK,.001)
+	for x in [.345,.706]:
+		_screw(Vector3(x,.859,.61),FRONT,.0034)
 	ring(Vector3(.356,1.145,.454),RIGHT,.053,.003,"tournament_light",glow,48,7)
+	# Dark cable combs under the card and a return flange around the intake.
+	for j in 3:
+		var cable:=PackedVector3Array()
+		for q in 13:
+			var u:=float(q)/12.
+			cable.append(Vector3(.518+.161*u,.952-.033*sin(u*PI)+j*.004,.553+.032*sin(PI*u)))
+		tube(cable,.0018,"pc_braid",BLACK.lightened(j*.035),7)
+	for z in [.38,.578]:
+		box(Vector3(.712,1.251,z),Vector3(.05,.002,.009),EDGE,RAIL,.0007)
+	for i in 4:
+		var p:=Vector3(.707,1.251,.413+i*.018)
+		cylinder(p,p+UP*.001,.006,RUBBER,BLACK,16)
+		ring(p+UP*.001,UP,.006,.0007,EDGE,STEEL,16,6)
+	# Backplate, recessed connectors and the fin stack beneath the GPU.
+	box(Vector3(.482,.973,.558),Vector3(.259,.017,.007),FRAMES,BLACK,.0018)
+	for i in 35:
+		box(Vector3(.388+.0058*i,.973,.562),Vector3(.002,.011,.002),EDGE,RAIL,.0004)
+	for x in [.379,.603]:
+		_screw(Vector3(x,.973,.562),FRONT,.0028)
+	for x in [.397,.499,.601]:
+		box(Vector3(x,1.018,.478),Vector3(.071,.002,.061),FRAMES,BLACK,.001)
+		for j in 6:
+			box(Vector3(x-.024+j*.009,1.019,.48),Vector3(.003,.001,.04),EDGE,RAIL)
+	# Visible CPU fan guard and the braided power harness behind the glass.
+	ring(Vector3(.464,1.109,.523),FRONT,.049,.0015,EDGE,STEEL,48,6)
+	ring(Vector3(.464,1.109,.524),FRONT,.046,.0011,"tournament_light",glow,48,6)
+	for i in 6:
+		var x:=.598+i*.005
+		tube([Vector3(x,1.022,.514),Vector3(x,1.035,.535),Vector3(x+.012,1.028,.556),
+			Vector3(x+.02,.977,.557),Vector3(x+.027,.951,.516)],.00225,"pc_cable",Color("821722") if i%3==0 else BLACK,7,5)
+	for h in [.989,1.005]:
+		box(Vector3(.628,h,.556),Vector3(.037,.004,.007),EDGE,COAL,.001)
 	# Inset USB sockets, two jack barrels, folded seams and side-panel fasteners.
 	for z in [.414,.445]:
 		box(Vector3(.759,1.12,z),Vector3(.001,.002,.013),FRAMES,Color("346a9a"))
@@ -184,11 +258,16 @@ func _starter_front() -> void:
 		cylinder(end,end+UP*.007,.004,RUBBER,BLACK,8)
 	cylinder(neck-UP*.012,neck+UP*.016,.007,EDGE,STEEL,16)
 	push(neck+UP*.025,Basis(UP,-.68))
-	box(Vector3.ZERO,Vector3(.026,.029,.074),"plastic",BLACK,.006)
+	box(Vector3.ZERO,Vector3(.026,.031,.087),"starter_satin",BLACK,.012)
+	box(RIGHT*.011,Vector3(.004,.025,.079),RUBBER,Color("13161a"),.0018)
+	for s:float in [-1.,1.]:
+		for i in 5:
+			box(Vector3(.0132,0,s*(.021+i*.004)),Vector3(.0006,.013,.0014),EDGE,RAIL)
+	ring(RIGHT*.016,RIGHT,.013,.0014,RUBBER,COAL,28,6)
 	cylinder(RIGHT*.012,RIGHT*.019,.012,EDGE,RAIL,24)
-	cylinder(RIGHT*.019,RIGHT*.02,.009,"black_glass",Color("252636"),24)
+	cylinder(RIGHT*.019,RIGHT*.02,.009,"starter_phone",Color("252636"),24)
 	ring(RIGHT*.02,RIGHT,.008,.00075,EDGE,STEEL,24,6)
-	ellipsoid(RIGHT*.02,Vector3(.003,.006,.006),"black_glass",Color("263456"),18,8)
+	ellipsoid(RIGHT*.02,Vector3(.003,.006,.006),"starter_phone",Color("263456"),18,8)
 	cylinder(Vector3(.013,0,.026),Vector3(.014,0,.026),.0014,"case_led",WHITE_INK,10)
 	pop()
 	tube([neck,foot+UP*.015,foot-RIGHT*.053,Vector3(.304,.807,.473)],.0018,RUBBER,BLACK,7,5)
@@ -346,8 +425,24 @@ func _moving_panel() -> void:
 	_batches={}
 	var glass := Vector3(.198,.214,.0054)
 	var finish:="starter_glass" if equipment.get("case")==2 else "pc_glass"
-	if equipment.get("case")==1:finish="starter_smoke"
-	panel(glass,-RIGHT*.380,-UP*.403,finish)
+	if equipment.get("case")==1:
+		if equipment.get("monitor")==1:
+			var pane:=mats.finish_material("starter_smoke") as ShaderMaterial
+			pane.set_shader_parameter("screen_center",Gear.STARTER_CENTER-HINGE)
+			pane.set_shader_parameter("screen_size",Gear.SIZES[1])
+			pane.set_shader_parameter("wallpaper",mats._image("starter_photo"))
+		panel(glass,RIGHT*.380,-UP*.403,"starter_smoke")
+		# Thin bright bevel only along the exposed top and latch edges.
+		box(glass+Vector3(.183,0,.001),Vector3(.0011,.384,.0014),EDGE,RAIL,.0005)
+		box(glass+Vector3(0,.19,.001),Vector3(.367,.0011,.0014),EDGE,RAIL,.0005)
+		for x in [.018,.376]:
+			for y in [.032,.394]:
+				var pin:=Vector3(x,y,.007)
+				cylinder(pin,pin+FRONT*.002,.007,RUBBER,BLACK,24)
+				cylinder(pin+FRONT*.002,pin+FRONT*.005,.005,EDGE,RAIL,16)
+				_screw(pin+FRONT*.005,FRONT,.003)
+	else:
+		panel(glass,-RIGHT*.380,-UP*.403,finish)
 	for y in [.012,.416]:
 		box(Vector3(.198,y,.006),Vector3(.397,.019,.011),"pc_frit",BLACK,.003)
 	for x in [.391,.007]:
@@ -398,11 +493,12 @@ func _upgrades() -> void:
 				if lv==1:
 					var fill:=OmniLight3D.new()
 					fill.name="CaseGlow"
-					fill.position=Vector3(.512,1.014,.588)
+					fill.position=Vector3(.414,1.087,.552)
 					fill.light_color=Color("ff1610")
-					fill.light_energy=.53
-					fill.omni_range=.255
-					fill.light_specular=.18
+					fill.light_energy=.27
+					fill.omni_range=.246
+					fill.light_specular=.04
+					fill.light_size=.04
 					root.add_child(fill)
 				if lv!=4:continue
 				for y:float in [.901,1.036]:
@@ -422,7 +518,7 @@ func _upgrades() -> void:
 			"cooling":
 				var origin:=Vector3(.464,1.109,.518)
 				ring(origin,FRONT,.048,.004,finish,accent,36,7)
-				if lv==1:ring(origin+FRONT*.0038,FRONT,.048,.0011,"tournament_light",Color("fa4334"),44,6)
+				if lv==1:ring(origin+FRONT*.0038,FRONT,.048,.0011,"tournament_light",Color("9d1416"),44,6)
 				if lv>1:ring(origin,FRONT,.055,.002,finish,accent,36,7)
 				if lv==4:
 					for side:float in [-1.,1.]:

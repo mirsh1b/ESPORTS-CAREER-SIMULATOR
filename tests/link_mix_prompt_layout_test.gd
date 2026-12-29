@@ -51,7 +51,54 @@ func _closed(choice: bool) -> void:
 	_check(result.has("choice") and result.get("choice") == choice,"decision must preserve result")
 	_check(not is_instance_valid(ui.get_node_or_null("MixMatchPrompt")),"completed dialog must be removed")
 
+func _pick(offer:Dictionary)->void:
+	result["selected"]=await Prompt.choose(ui,offer)
+
+func _cover_test()->void:
+	var offer:={"team":"Север","title":"FACEIT Community Clash","missing":"Mistral","why":"травма","bo":3,"avg":2200,"limit":2400,
+		"candidates":[{"name":"CloudStep","role":"AWP","elo":2248,"id":"a"},{"name":"Volna","role":"RIFLER","elo":2180,"id":"b"},{"name":"NorthWind","role":"SUPPORT","elo":2136,"id":"c"}]}
+	var source:=offer.duplicate(true)
+	result.clear()
+	_pick(offer)
+	await _frame_settle()
+	var popup:=ui.get_node("MixMatchPrompt") as Window
+	for dims in [Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1920,1080)]:
+		root.size=dims
+		await _frame_settle()
+		for i in 3:
+			var option:=popup.find_child("CoverCandidate%d"%i,true,false) as Button
+			_check(option!=null and option.is_visible_in_tree() and option.get_global_rect().end.y<=popup.size.y,"Кандидат в пределах окна")
+		if DisplayServer.get_name()!="headless" and "--cover-frames" in OS.get_cmdline_user_args():
+			await RenderingServer.frame_post_draw
+			_check(root.size==dims,"Размер окна "+str(root.size))
+			DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://test-output"))
+			_check(root.get_texture().get_image().save_png("res://test-output/cover-%d.png"%dims.x)==OK,"Снимок выбора")
+	(popup.find_child("CoverCandidate1",true,false) as Button).pressed.emit()
+	await _frame_settle()
+	_check(result.get("selected")=="b" and source==offer,"Выбор второго игрока")
+	result.clear()
+	offer.candidates.resize(1)
+	_pick(offer)
+	await _frame_settle()
+	popup=ui.get_node("MixMatchPrompt")
+	_check(popup.find_child("CoverCandidate1",true,false)==null,"Без заполнения случайными игроками")
+	popup.close_requested.emit()
+	_check(result.is_empty(),"Отказ нужно подтвердить")
+	popup.close_requested.emit()
+	await _frame_settle()
+	_check(result.get("selected")=="","Подтверждённый отказ")
+	result.clear()
+	offer.candidates.clear()
+	_pick(offer)
+	await _frame_settle()
+	popup=ui.get_node("MixMatchPrompt")
+	(popup.find_child("CoverUnavailable",true,false) as Button).pressed.emit()
+	await _frame_settle()
+	_check(result.get("selected")=="","Нет кандидатов")
+	print("PASS captain prompt, three sizes, second option, one contact, decline, empty list")
+
 func _run() -> void:
+	root.mode=Window.MODE_WINDOWED
 	root.gui_embed_subwindows=true
 	root.content_scale_size=Vector2i(2133,1200)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
@@ -99,6 +146,7 @@ func _run() -> void:
 	skip.pressed.emit()
 	await _closed(false)
 	_check(fixture==original,"fixture must be unchanged")
+	await _cover_test()
 	if failures>0:
 		quit(1)
 		return

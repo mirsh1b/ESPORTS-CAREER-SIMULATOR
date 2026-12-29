@@ -20,6 +20,13 @@ func _run() -> void:
 		var wheel := base.get_node("Axle_00") as Node3D
 		var axle := wheel.transform
 		var back := base.get_node("Swivel/Upholstery_Solid") as MeshInstance3D
+		var hide:int=back.mesh.surface_find_by_name("starter_hide")
+		assert((hide >= 0) == (tier == 1))
+		if tier==1:
+			var upholstery:=back.mesh.surface_get_material(hide) as ShaderMaterial
+			assert(upholstery!=null)
+			var grain:=upholstery.get_shader_parameter("hide") as Texture2D
+			assert(grain!=null and grain.get_width()>0 and grain.get_height()>0)
 		assert((back.mesh.surface_find_by_name("mono_suede") >= 0) == (tier == 2))
 		chair.pose(.5)
 		assert(not wheel.basis.is_equal_approx(axle.basis))

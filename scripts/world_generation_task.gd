@@ -5,6 +5,7 @@ extends RefCounted
 const Scheduler = preload("res://scripts/compute_scheduler.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const CreationBirth = preload("res://scripts/career_creation_birth.gd")
+const MatchIdentities = preload("res://scripts/save_manager/match_identity_snapshot.gd")
 const DAYS := Dates.DEFAULT_WORLD_HISTORY_DAYS
 const DAY_OPTIONS := Dates.WORLD_HISTORY_DAYS
 const TEST_DAYS := 1
@@ -137,6 +138,7 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 	if not _apply_arrival_birth(fresh,arrival_day): return {}
 	fresh["world_prehistory"]={"version":2,"days":days,"start_day":1,"end_day":arrival_day,"start_minute":start_minute,"generation_seed":fresh["world_seed"],"maps":maps,"match_count":count,"rounds":rounds,"seed_ratings":seed_ratings,"elapsed_ms":Time.get_ticks_msec()-started}
 	storage["maps"]={}
+	MatchIdentities.compact_owned(fresh)
 	fresh["calendar"]=hero_calendar
 	fresh["condition"]=hero_condition
 	fresh.erase("_world_generation_active")

@@ -54,6 +54,9 @@ static func _fallback(weapon: String) -> Texture2D:
 	return _textures.store("art:"+weapon,result)
 
 static func texture(weapon: String) -> Texture2D:
+	return _load_art(weapon,false)
+
+static func _load_art(weapon: String, want_icon: bool) -> Texture2D:
 	var cached:=_textures.lookup("art:"+weapon)
 	if cached!=null: return cached
 	var path := str(FILES.get(weapon,""))
@@ -69,7 +72,11 @@ static func texture(weapon: String) -> Texture2D:
 						bounds=bounds.grow(8).intersection(Rect2i(Vector2i.ZERO,image.get_size()))
 						var cropped := image.get_region(bounds)
 						if not cropped.is_empty():
-							return _textures.store("art:"+weapon,ImageTexture.create_from_image(cropped))
+							var result:=_textures.store("art:"+weapon,ImageTexture.create_from_image(cropped))
+							# Reuse the CPU crop before discarding it instead of reading
+							# the texture back from the GPU immediately after upload.
+							if want_icon: _store_icon(weapon,cropped)
+							return result
 			return _textures.store("art:"+weapon,original)
 	return _fallback(weapon)
 
@@ -78,10 +85,16 @@ static func texture(weapon: String) -> Texture2D:
 static func icon(weapon: String) -> Texture2D:
 	var cached:=_textures.lookup("icon:"+weapon)
 	if cached!=null: return cached
-	var source := texture(weapon)
+	var source := _load_art(weapon,true)
 	if source==null: return null
-	var image := source.get_image()
-	if image==null or image.is_empty(): return null
+	cached=_textures.lookup("icon:"+weapon)
+	if cached!=null: return cached
+	return _store_icon(weapon,source.get_image())
+
+static func _store_icon(weapon: String,source: Image) -> Texture2D:
+	if source==null or source.is_empty(): return null
+	# Some renderers retain the supplied Image. Never resize the full art.
+	var image:=source.duplicate() as Image
 	if image.is_compressed() and image.decompress()!=OK: return null
 	image.convert(Image.FORMAT_RGBA8)
 	var factor := minf(52.0/float(image.get_width()),24.0/float(image.get_height()))

@@ -14,6 +14,16 @@ func setup(model:Dictionary,selected_tier:String,is_ranking:bool,state:Dictionar
 	if is_inside_tree() and not get_tree().root.size_changed.is_connected(_queue_layout):
 		get_tree().root.size_changed.connect(_queue_layout)
 
+# Wait for the browser bars and parent containers to settle before
+# building the first dossier. Later edits and resizes use the usual path.
+func _queue_layout() -> void:
+	if pending: return
+	if table==null and is_inside_tree():
+		pending=true
+		get_tree().process_frame.connect(_rebuild,CONNECT_ONE_SHOT)
+	else:
+		super._queue_layout()
+
 func _rebuild()->void:
 	pending=false
 	if not is_inside_tree() or size.x<100 or data.is_empty():return

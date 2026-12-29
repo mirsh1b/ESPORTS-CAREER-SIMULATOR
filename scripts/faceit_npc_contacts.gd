@@ -3,7 +3,8 @@ extends RefCounted
 # FACEIT acquaintances are tied to the immutable account, not the operator.
 # This is a bounded NPC-only graph; personal LINK bonds and professional
 # relationships continue to live in their existing ledgers.
-const FIELD := "faceit_ranked_contacts_v1"
+const Links=preload("res://scripts/save_manager/world_links.gd")
+const FIELD := Links.CONTACTS
 const LIMIT := 48
 
 static func _dict(value: Variant) -> Dictionary:
@@ -79,8 +80,12 @@ static func _store(graph: Dictionary,a: String,b: String,row: Dictionary,day: in
 	if not str(second["evict"]).is_empty(): _unlink(graph,b,str(second["evict"]))
 	if not graph.get(a) is Dictionary: graph[a]={}
 	if not graph.get(b) is Dictionary: graph[b]={}
-	graph[a][b]=row.duplicate(true)
-	graph[b][a]=row.duplicate(true)
+	# _aged() always produces a new record before changing counters.
+	# Keep the caller and any unrecognized nested extension independent.
+	var saved:=row.duplicate(true)
+	if Links.contact(saved): saved.make_read_only()
+	graph[a][b]=saved
+	graph[b][a]=saved if saved.is_read_only() else row.duplicate(true)
 
 static func ensure(c: Dictionary) -> Dictionary:
 	if c.get(FIELD) is Dictionary: return c[FIELD]

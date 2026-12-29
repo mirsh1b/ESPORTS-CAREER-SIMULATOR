@@ -103,14 +103,27 @@ static func _legacy_uid(c: Dictionary,loss: Dictionary) -> String:
 	var uid := slot_uid(c,"you:"+slot)
 	return uid if uid=="faceit_you_"+slot else ""
 
-static func _mark_history(data: Dictionary,loss: Dictionary,points: int) -> void:
+static func _mark_history(data: Dictionary,loss: Dictionary,points: int,revoked: bool=false) -> void:
 	var serial := str(loss.get("match_id",""))
+	var field := "elo_revoked" if revoked else "elo_refunded"
 	for kind in ["history","faceit_history","match_archive"]:
-		for row in data.get(kind,[]):
+		var rows: Variant=data.get(kind)
+		if not rows is Array: continue
+		for i in rows.size():
+			var row: Variant=rows[i]
 			if not row is Dictionary: continue
-			if (not serial.is_empty() and str(row.get("profile_match_id",""))==serial) or (serial.is_empty() and kind=="match_archive" and int(row.get("number",-1))==int(loss["match"])):
-				row["elo_refunded"]=points
-				break
+			if (revoked or not serial.is_empty()) and str(row.get("profile_match_id",""))!=serial: continue
+			if not revoked and serial.is_empty() and (kind!="match_archive" or int(row.get("number",-1))!=int(loss["match"])): continue
+			if row.is_read_only():
+				var updated: Dictionary=row.duplicate()
+				updated[field]=points
+				updated.make_read_only()
+				rows[i]=updated
+			else:
+				row[field]=points
+			# A refund marks the first match per journal. A revocation has
+			# always marked every row carrying that match ID.
+			if not revoked: break
 
 static func settle(c: Dictionary,s: Dictionary,item: Dictionary) -> Array:
 	var ledger: Dictionary=s["loss_ledger"]
@@ -207,16 +220,11 @@ static func settle_gains(c: Dictionary,s: Dictionary,item: Dictionary) -> Array:
 		gain["settled"]=true
 		gain["case"]=int(item["number"])
 		gain["removed"]=points
-		for history_key in ["history","faceit_history","match_archive"]:
-			for row in data.get(history_key,[]):
-				if row is Dictionary and str(row.get("profile_match_id",""))==str(gain["match_id"]):
-					row["elo_revoked"]=points
+		_mark_history(data,gain,points,true)
 		if data.get("faceit_account_payload") is Dictionary:
 			var payload: Dictionary=data["faceit_account_payload"]
 			payload["elo"]=data["elo"]
-			for history_key in ["history","faceit_history","match_archive"]:
-				for row in payload.get(history_key,[]):
-					if row is Dictionary and str(row.get("profile_match_id",""))==str(gain["match_id"]): row["elo_revoked"]=points
+			_mark_history(payload,gain,points,true)
 		var card: Dictionary=c.get("profile_match_archive",{}).get("maps",{}).get(str(gain["match_id"]),{})
 		for row in card.get("scoreboard",[]):
 			if str(row.get("id",""))==str(gain["participant"]): row["elo_revoked"]=points

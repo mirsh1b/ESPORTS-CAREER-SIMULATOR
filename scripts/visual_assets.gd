@@ -276,22 +276,39 @@ static func logo(tag: String) -> Texture2D:
 	return _texture(key, svg)
 
 # Supports imported PCK textures and an unimported source checkout.
+# Only raw bytes and private CPU pixels cross the worker boundary.
+static func decode_map_photo(path: String) -> Image:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() > 0 and bytes.size() <= 4194304:
+		var image := Image.new()
+		var status := ERR_FILE_UNRECOGNIZED
+		match path.get_extension().to_lower():
+			"webp": status = image.load_webp_from_buffer(bytes)
+			"png": status = image.load_png_from_buffer(bytes)
+			"jpg", "jpeg": status = image.load_jpg_from_buffer(bytes)
+		if status == OK and not image.is_empty() and image.get_width() <= 4096 and image.get_height() <= 4096:
+			return image
+	return null
+
 static func map_photo(path: String) -> Texture2D:
-	var texture: Texture2D = null
 	if FileAccess.file_exists(path):
-		var bytes := FileAccess.get_file_as_bytes(path)
-		if bytes.size() > 0 and bytes.size() <= 4194304:
-			var image := Image.new()
-			var status := ERR_FILE_UNRECOGNIZED
-			match path.get_extension().to_lower():
-				"webp": status = image.load_webp_from_buffer(bytes)
-				"png": status = image.load_png_from_buffer(bytes)
-				"jpg", "jpeg": status = image.load_jpg_from_buffer(bytes)
-			if status == OK and not image.is_empty() and image.get_width() <= 4096 and image.get_height() <= 4096:
-				texture = ImageTexture.create_from_image(image)
-	elif ResourceLoader.exists(path,"Texture2D"):
-		texture = ResourceLoader.load(path,"Texture2D") as Texture2D
-	return texture
+		var image:=decode_map_photo(path)
+		return ImageTexture.create_from_image(image) if image!=null else null
+	if ResourceLoader.exists(path,"Texture2D"):
+		return ResourceLoader.load(path,"Texture2D") as Texture2D
+	return null
+
+static func has_map_photo(path: String) -> bool:
+	return _texture_cache.lookup("map-photo:"+path)!=null
+
+# A foreground click can win the race. Keep the texture already on screen.
+static func warm_map_photo(path: String, image: Image) -> void:
+	if image==null or has_map_photo(path) or not path in MAP_PHOTOS.values(): return
+	_texture_cache.store("map-photo:"+path,ImageTexture.create_from_image(image),false)
+
+static func warm_imported_map(path: String, photo: Texture2D) -> void:
+	if photo==null or has_map_photo(path) or not path in MAP_PHOTOS.values(): return
+	_texture_cache.store("map-photo:"+path,photo,not photo is ImageTexture)
 
 # MAP_PHOTOS is an immutable catalog, not a save-provided path. The same
 # capture appears in the map list and decorative cards. Keep a single slot

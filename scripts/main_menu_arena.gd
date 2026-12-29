@@ -85,6 +85,10 @@ func _finish_menu_boot() -> void:
 		directory_migration_worker=null
 		_menu_boot_error("Не удалось начать перенос сохранений")
 		return
+	# Resolve menu scripts while storage and title art are being checked.
+	# Compiling the career still waits for an interactive menu.
+	if DisplayServer.get_name()!="headless" and not OS.has_feature("web") and OS.get_processor_count()>=4:
+		_warm_menu_routes()
 	# The first frame displays the notice while the worker checks storage.
 	await get_tree().process_frame
 	if _menu_closing or directory_migration_worker==null: return
@@ -168,12 +172,6 @@ func _finish_menu_boot() -> void:
 			return
 	if _latest_home_slot>0 and DisplayServer.get_name()!="headless":
 		_prepare_restore_text()
-	# Compile only the immutable scene resource after the menu is usable.
-	# No slot is opened, no nodes are created and no world is simulated.
-	# A headless menu check may never open a career. Slot selection and
-	# creation still request the full scene through _claim_scene_request().
-	if DisplayServer.get_name()!="headless" and not OS.has_feature("web") and OS.get_processor_count()>=4 and not transitioning and not _menu_closing:
-		_warm_menu_routes()
 
 # The GDScript loader can serialize unrelated script loads behind the career
 # graph. Resolve the lightweight menu routes first, one per frame, so opening
@@ -181,16 +179,20 @@ func _finish_menu_boot() -> void:
 var _menu_routes: Array[Script]=[]
 
 func _warm_menu_routes() -> void:
-	for path in ["player_portraits.gd","title_arena/settings_view.gd","career_birth_picker.gd","role_choice.gd","career_loading_art.gd"]:
+	# Prepare the detached normalizer before the large scene graph so a
+	# verified modern slot can normalize during compilation on a cold boot.
+	for resource_path: String in [SaveManager.SCHEMA_PATH,"res://scripts/player_portraits.gd","res://scripts/title_arena/settings_view.gd",
+			"res://scripts/career_birth_picker.gd","res://scripts/role_choice.gd","res://scripts/career_loading_art.gd"]:
 		await get_tree().process_frame
 		if transitioning or _menu_closing: return
-		var resource_path: String="res://scripts/"+path
 		if ResourceLoader.load_threaded_request(resource_path,"Script")!=OK: continue
 		var route:=await _finish_request(get_tree(),resource_path) as Script
 		if not is_inside_tree() or _menu_closing: return
 		if route!=null: _menu_routes.append(route)
-	if not transitioning and not _menu_closing:
-		_scene_requested=ResourceLoader.load_threaded_request(MainScene,"PackedScene")==OK
+	while not menu_boot_complete and not menu_boot_failed and not _menu_closing:
+		await get_tree().process_frame
+	if menu_boot_complete and not transitioning and not _menu_closing:
+		_claim_scene_request()
 
 var _scene_requested:=false
 
@@ -679,6 +681,8 @@ func _open_slot(slot: int) -> void:
 		transitioning = false
 		_hide_loading()
 		status = "Не удалось загрузить этот слот. Исходные файлы сохранены."
+		if SaveManager.load_progress().get("stage")=="low_memory":
+			status = "Для загрузки карьеры не хватает виртуальной памяти. Закройте лишние приложения и повторите попытку. Сохранение не изменено."
 		_show_view("SLOTS")
 		return
 	transitioning = false
@@ -700,12 +704,13 @@ func _enter_game(prepared: PackedScene = null) -> void:
 
 func _finish_enter_game(prepared: PackedScene = null) -> void:
 	if _menu_closing: return
-	# Give the loading label an actual draw before collecting the scene.
+	# A prepared slot has already painted the overlay during verification.
 	var tree:=get_tree()
-	await tree.process_frame
-	if _menu_closing: return
-	await tree.process_frame
-	if _menu_closing: return
+	if prepared==null:
+		await tree.process_frame
+		if _menu_closing: return
+		await tree.process_frame
+		if _menu_closing: return
 	# Production build-only already compiles every script. Normal startup
 	# loads just the scene dependency graph, not every unrelated feature.
 	# Keep exhaustive diagnostics on the error path.

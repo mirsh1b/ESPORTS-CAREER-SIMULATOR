@@ -2,6 +2,7 @@ extends Node
 
 
 const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
+const MatchIdentities = preload("res://scripts/save_manager/match_identity_snapshot.gd")
 const Portraits = preload("res://scripts/player_portrait_identity.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const CreationBirth = preload("res://scripts/career_creation_birth.gd")
@@ -200,7 +201,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 		return false
 	var temp := absolute + ".tmp"
 	var primary_exists:=FileAccess.file_exists(absolute)
-	var primary_digest:=FileAccess.get_sha256(absolute) if primary_exists else ""
+	var primary_digest:=Codec.file_digest(absolute) if primary_exists else ""
 	if primary_exists and primary_digest.is_empty(): return false
 	var known:=str(_verified_primary_digests.get(absolute,""))
 	var primary_valid:=primary_exists and (primary_digest==known or _checkpoint_readable(absolute))
@@ -235,7 +236,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 		streamed=StreamCheckpoint.new().write_checkpoint(temp,disk_career,absolute if not previous.is_empty() else "",previous,frozen_archive,allow_noop,_writing_days)
 		if bool(streamed.get("unchanged",false)):
 			_report_write("Сверяем сохранение.")
-			if not allow_noop or streamed.get("digest","")!=previous.get("digest","") or FileAccess.get_sha256(absolute)!=primary_digest or FileAccess.file_exists(temp): return false
+			if not allow_noop or streamed.get("digest","")!=previous.get("digest","") or Codec.file_digest(absolute)!=primary_digest or FileAccess.file_exists(temp): return false
 			_cold_compaction_result=prepared.get("replacements",{})
 			return true
 		expected_digest=str(streamed.get("digest",""))
@@ -267,7 +268,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 	# Never overwrite a file that changed during capture. On replacement
 	# failure the verified .tmp remains eligible for normal recovery.
 	if FileAccess.file_exists(absolute)!=primary_exists: return false
-	if primary_exists and FileAccess.get_sha256(absolute)!=primary_digest: return false
+	if primary_exists and Codec.file_digest(absolute)!=primary_digest: return false
 	if primary_exists and not primary_valid:
 		var quarantine:=absolute+".corrupt."+str(Time.get_ticks_usec())
 		if not _copy_verified(absolute,quarantine,primary_digest): return false
@@ -275,7 +276,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 	var published:=ColdArchive.publish_checkpoint(temp,absolute,streamed,prepared.get("replacements",{}))
 	if not published.has("replacements"): return false
 	_cold_compaction_result=published["replacements"]
-	_verified_primary_digests[absolute] = FileAccess.get_sha256(absolute)
+	_verified_primary_digests[absolute] = Codec.file_digest(absolute)
 	_retire_imported_pending(absolute)
 	if not streamed.is_empty():
 		streamed["path"]=absolute
@@ -461,6 +462,7 @@ func _seal_days(days: Dictionary,previous: Dictionary) -> bool:
 	for date in days:
 		if not date is String and not date is int: return false
 		var row: Variant=days[date]
+		if row is StreamCheckpoint.DailyPages.Day: continue
 		if not row is Dictionary: return false
 		if is_same(row,previous.get(date)): continue
 		if not _prehistory_shape(row,0,plan) or plan.exceeded: return false
@@ -484,10 +486,12 @@ static func _copy_daily_book(book: Dictionary) -> Dictionary:
 # Retain a single detached roster only when memory allows. Manual and
 # transactional snapshots must remain independently writable.
 var _periodic_roster:=HistorySnapshot.Roster.new()
+var _match_identities:=MatchIdentities.new()
 var _roster_path:=""
 
 func _clear_periodic_cache() -> void:
 	_sealed_days={}
+	_match_identities.verified.clear()
 	_periodic_roster.clear()
 	_roster_path=""
 
@@ -577,6 +581,13 @@ static func _copy_observers(observers: Dictionary) -> Dictionary:
 
 func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) -> Dictionary:
 	var source:=career.duplicate()
+	for key in HistorySnapshot.WorldLinks.GRAPH_FIELDS:
+		if career.get(key) is Dictionary: source[key]={}
+	var archive: Variant=career.get(MatchIdentities.ARCHIVE)
+	var matches: Variant=archive.get(MatchIdentities.FIELD) if archive is Dictionary else null
+	if matches is Dictionary and not matches.is_empty():
+		source[MatchIdentities.ARCHIVE]=archive.duplicate()
+		source[MatchIdentities.ARCHIVE][MatchIdentities.FIELD]={}
 	var observers: Variant=career.get(Rows.KNOWLEDGE)
 	if observers is Dictionary: source[Rows.KNOWLEDGE]={}
 	var shared: Dictionary={}
@@ -606,6 +617,12 @@ func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) 
 		source[mode]["profile_days"]={}
 	_sealed_days=certified
 	var snapshot:=_career_snapshot(source,roster)
+	for key in HistorySnapshot.WorldLinks.GRAPH_FIELDS:
+		if career.get(key) is Dictionary: snapshot[key]=HistorySnapshot.WorldLinks.copy_graph(career[key])
+	if matches is Dictionary and not matches.is_empty():
+		snapshot[MatchIdentities.ARCHIVE][MatchIdentities.FIELD]=_match_identities.capture(matches)
+	else:
+		_match_identities.verified.clear()
 	if observers is Dictionary: snapshot[Rows.KNOWLEDGE]=_copy_observers(observers)
 	for mode in shared: snapshot[mode]["profile_days"]=shared[mode]
 	return snapshot
@@ -640,12 +657,22 @@ func transaction_snapshot(career: Dictionary) -> Dictionary:
 const EXIT_SLICE_USEC:=24000
 const EXIT_TABLE_LABELS:={"faceit_players":"Игроки и статистика","identity_knowledge_v1":"Знакомства и встречи","match_archive":"История матчей"}
 const EXIT_HELPER_RESERVE:=1536*1024*1024
+const EXIT_WIDE_MIN:=6
+# These directories have relatively few keys, but each row can hold a
+# complete month, season, or match. Distribute whole rows, one per lane.
+const EXIT_WIDE_CHILDREN:={
+	"team_life":["teams"],
+	"faceit_accounts":["npc"],
+	"live_faceit":["recovery_rooms","recent"],
+	"monthly_faceit_ladder":["archive","global_archive"],
+	"cybershoke":["record_days","season_awards"]
+}
 
 func _exit_helpers() -> int:
 	if OS.has_feature("web") or OS.get_processor_count()<4: return 0
 	if int(OS.get_memory_info().get("available",-1))<EXIT_HELPER_RESERVE: return 0
 	# Keep room for the previous writer and the main thread.
-	return mini(5, OS.get_processor_count()-2)
+	return mini(7, OS.get_processor_count()-2)
 
 func _capture_status(guard: Dictionary,done: int,total: int,nested: bool=false) -> void:
 	if total<=0: return
@@ -734,17 +761,20 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			cursor+=1
 		var length:=local[-1].length()
 		probe=length>=512 and length<=StreamCheckpoint.FRAME_CHARS*4
-		width=4 if length<=16384 else 1
+		width=6 if length<=16384 else (2 if length<=256*1024 else 1)
 		if Time.get_ticks_usec()>=int(guard["deadline"]):
-			out.join_staged()
+			# Only the byte compressor can cross a frame. Its input is
+			# detached, and every borrowed row has already been joined.
 			_capture_status(guard,cursor,count)
 			await tree.process_frame
-			if not _capture_current(guard): return false
+			if not _capture_current(guard):
+				out.join_staged()
+				return false
 			var observed: Variant=live.get(key)
-			if archive_maps:
-				if not observed is Dictionary or not is_same(observed,guard["origin"]): return false
-				observed=observed.get("maps")
-			if not is_same(observed,rows) or rows.size()!=count: return false
+			if archive_maps: observed=observed.get("maps") if observed is Dictionary and is_same(observed,guard["origin"]) else null
+			if not is_same(observed,rows) or rows.size()!=count:
+				out.join_staged()
+				return false
 			guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 			if helpers>0 and Time.get_ticks_msec()>=next_memory_check:
 				helpers=mini(helpers,_exit_helpers())
@@ -761,6 +791,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 # Group many small dictionary rows into a single task. Binary output, row
 # order and the enclosing JSON punctuation remain under the owner's control.
 class ExitSlice:
+	var daily_books:=false
 	var values: Array=[]
 	var names: PackedStringArray=[]
 	var text: String
@@ -769,20 +800,26 @@ class ExitSlice:
 		var parts:=PackedStringArray()
 		for i in values.size():
 			var prefix: String="" if names.is_empty() else JSON.stringify(names[i])+":"
-			parts.append(prefix+JSON.stringify(values[i],"",true,true))
+			var value: Variant=StreamCheckpoint.DailyPages.portable_book(values[i]) if daily_books else values[i]
+			parts.append(prefix+JSON.stringify(value,"",true,true))
 		text=",".join(parts)
 
-func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int=24) -> int:
+func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int=24,daily_books: bool=false,adjacency: bool=false) -> int:
 	var slices: Array[ExitSlice]=[]
 	var cursor:=first
 	for lane in range(helpers+1):
 		var job:=ExitSlice.new()
+		job.daily_books=daily_books
 		for i in range(cursor,mini(rows.size(),cursor+batch_size)):
 			if keys.is_empty():
 				job.values.append(rows[i])
 			else:
 				job.names.append(keys[i])
-				job.values.append(rows[keys[i]])
+				# Symmetric edges share a read-only Array after restore.
+				# Godot's read-only indexer uses a scratch Variant. Give each
+				# serializer its own edges before dispatching it to the pool.
+				var value: Variant=rows[keys[i]]
+				job.values.append(value.duplicate(true) if adjacency else value)
 		cursor+=job.values.size()
 		slices.append(job)
 		if lane==helpers or cursor==rows.size():
@@ -797,12 +834,15 @@ func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 		first+=job.values.size()
 	return cursor
 
-func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: int,guard: Dictionary) -> bool:
+func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: int,guard: Dictionary,daily_books: bool=false,child: String="") -> bool:
+	var mode: bool=depth==2 and guard["field"] in StreamCheckpoint.DailyPages.MODES
 	var array:=rows is Array
 	var keys: Array=[]
 	if not array:
 		keys=rows.keys()
 		if not keys.all(func(k: Variant) -> bool: return k is String):
+			if daily_books: rows=StreamCheckpoint.DailyPages.portable_ledger(rows)
+			elif mode: rows=StreamCheckpoint.DailyPages.portable_mode(rows)
 			out.append(JSON.stringify(rows,"",true,true))
 			return true
 		keys.sort()
@@ -817,19 +857,32 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 			if not peers is Dictionary or peers.size()>2048:
 				adjacency=false
 				break
-	var helpers:=_exit_helpers() if (depth==1 or adjacency) and count>=256 else 0
+	var wide_children: Array=EXIT_WIDE_CHILDREN.get(guard["field"],[])
+	var wide: bool=depth==1 and child in wide_children
+	var identities: MatchIdentities.ExitEncoder
+	if depth==2 and guard["field"]==MatchIdentities.ARCHIVE and child==MatchIdentities.FIELD and not array and count>=StreamCheckpoint.LARGE_ROWS:
+		identities=MatchIdentities.ExitEncoder.new()
+	var helpers:=_exit_helpers() if (depth==1 or adjacency) and count>=(EXIT_WIDE_MIN if wide else StreamCheckpoint.LARGE_ROWS) else 0
 	var i:=0
 	while i<count:
 		if helpers>0:
-			i=_capture_exit_batch(out,rows,keys,i,helpers,2 if adjacency else 24)
+			i=_capture_exit_batch(out,rows,keys,i,helpers,1 if wide else (2 if adjacency else 12),daily_books,adjacency)
 		else:
 			if i>0: out.append(",")
 			if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")
 			var item: Variant=rows[i] if array else rows[keys[i]]
 			# Traverse large children one level further instead of creating one
 			# serialized string for a whole nested archive / training history.
-			if depth>1 and (item is Array or item is Dictionary) and item.size()>=StreamCheckpoint.LARGE_ROWS:
-				if not await _capture_exit_rows(out,item,depth-1,guard): return false
+			var name: String="" if array else keys[i]
+			var threshold:=EXIT_WIDE_MIN if name in wide_children else StreamCheckpoint.LARGE_ROWS
+			if mode and not array and keys[i]=="profile_days" and item is Dictionary:
+				if not await _capture_exit_rows(out,item,depth-1,guard,true): return false
+			elif identities!=null and item is Dictionary and item.size()==10:
+				out.append(identities.board(item))
+			elif daily_books:
+				out.append(JSON.stringify(StreamCheckpoint.DailyPages.portable_book(item),"",true,true))
+			elif depth>1 and (item is Array or item is Dictionary) and item.size()>=threshold:
+				if not await _capture_exit_rows(out,item,depth-1,guard,false,name): return false
 			else:
 				out.append(JSON.stringify(item,"",true,true))
 			i+=1
@@ -852,6 +905,15 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 	if notify.is_valid(): notify.call("Проверяем архив предыстории.")
 	_prepare_prehistory(career)
 	var snapshot:=DerivedData.checkpoint(Rows.Encounters.portable(Rows.NpcPages.portable(source,true))).duplicate()
+	var blocks: StreamCheckpoint.ExitBlocks
+	if guard.get("compact",false) and _exit_helpers()>=5 and StreamCheckpoint.FrameLayout.parallel_memory():
+		blocks=StreamCheckpoint.ExitBlocks.new()
+	var accepted:=await _capture_remaining_fields(career,snapshot,guard,blocks)
+	# A cancellation or slot switch cannot leave a compression task behind.
+	if blocks!=null: blocks.drain()
+	return snapshot if accepted else {}
+
+func _capture_remaining_fields(career: Dictionary,snapshot: Dictionary,guard: Dictionary,blocks: StreamCheckpoint.ExitBlocks) -> bool:
 	guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	guard["next_note"]=0
 	var field_number:=0
@@ -905,20 +967,23 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 					if ordinary:
 						ids.sort()
 						guard["label"]="Карточки матчей"
-						if not await _capture_exit_table(block,part,ids,guard,true): return {}
+						if not await _capture_exit_table(block,part,ids,guard,true): return false
 						guard["label"]="Архив профиля"
 						archive[child]=block
+						if blocks!=null: blocks.submit(block)
 						continue
-				if not await _capture_exit_rows(block,part,2,guard): return {}
-				if not block.finish(): return {}
+				if not await _capture_exit_rows(block,part,2,guard,false,child): return false
+				if not block.finish(): return false
+				if blocks!=null and child in StreamCheckpoint.Blocks.HOT: blocks.submit(block)
 				archive[child]=block
 			snapshot[key]=archive
 			continue
 		var field:=StreamCheckpoint.CapturedRows.new(key,true,guard.get("compact",false))
-		if not await _capture_exit_rows(field,value,2,guard): return {}
-		if not field.finish(): return {}
+		if not await _capture_exit_rows(field,value,2,guard): return false
+		if not field.finish(): return false
+		if blocks!=null and key in StreamCheckpoint.Blocks.FIELDS: blocks.submit(field)
 		snapshot[key]=field
-	return snapshot
+	return true
 
 # An emergency close can supersede an in-game capture without unpausing.
 # Recheck ownership after each yield and before handing anything to disk.

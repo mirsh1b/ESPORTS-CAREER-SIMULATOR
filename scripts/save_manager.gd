@@ -46,7 +46,9 @@ func _normalize_owned_for_restore(schema: Script,parsed: Dictionary,linked: bool
 	# live career, UI, simulation or disk writes enter this worker.
 	if not linked: HistorySnapshot.Restore.new().finish(parsed)
 	var restored: Variant=schema.call("normalize",parsed,true,linked,true,chemistry)
-	return restored if restored is Dictionary and _readable(restored) else {}
+	if not restored is Dictionary or not _readable(restored): return {}
+	HistorySnapshot.WorldLinks.compact_owned(restored)
+	return restored
 
 func load_career_cooperative() -> Dictionary:
 	if _restore_active: return {}
@@ -120,7 +122,7 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	else:
 		selected.clear()
 	if selected.is_empty():
-		selected=_prepare_primary_load(path,true) if disk_only else _recovery_source(path)
+		selected=_prepare_primary_load(path,true,true) if disk_only else _recovery_source(path)
 		if disk_only: source_digest=str(selected.get("digest",""))
 	# Migrate only the selected career below; unrelated slots stay untouched.
 	var phase_started := _load_timing("checkpoint handover" if not source_digest.is_empty() else "read / decompress / JSON",load_started)
@@ -723,8 +725,9 @@ func slot_preview_is_expensive(slot: int) -> bool:
 # Normal primary loads do a single full JSON decode on the existing disk
 # worker. The original source is validated before/after reading. Recovery
 # paths retain their existing priority, verification and repair behavior.
-func _prepare_primary_load(path: String,compact_history: bool=false) -> Dictionary:
+func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=false,budget: Codec.LoadBudget=null) -> Dictionary:
 	var started := Time.get_ticks_msec()
+	if budget==null: budget=Codec.LoadBudget.new()
 	var signature:=_slot_signature(path)
 	var candidates: Array[String]=[]
 	if _temp_is_newer(path): candidates.append(path+".tmp")
@@ -740,9 +743,20 @@ func _prepare_primary_load(path: String,compact_history: bool=false) -> Dictiona
 		# walk of an unchanged large file before the decode.
 		var histories:=HistorySnapshot.Restore.new()
 		histories.compact=compact_history
+		histories.live=live
 		if compact_history: histories.chemistry=ChemistryRestore.new()
-		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit,candidate==path)
+		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit,candidate==path,budget)
+		if budget.exhausted:
+			# This is not a damaged checkpoint. Join outstanding profile
+			# workers and leave all recovery candidates untouched.
+			histories.finish({})
+			_report_load("low_memory")
+			return {}
+		if compact_history: MatchIdentities.compact_owned(opened.get("data",{}))
 		histories.finish(opened.get("data",{}))
+		if live:
+			for mode in StreamCheckpoint.DailyPages.MODES:
+				StreamCheckpoint.DailyPages.compact_mode(opened.get("data",{}).get(mode))
 		var digest: String=opened.get("digest","")
 		var parsed: Dictionary=opened.get("data",{})
 		if digest.length()!=64 or not _readable(parsed): continue
@@ -758,7 +772,7 @@ func _prepare_primary_load(path: String,compact_history: bool=false) -> Dictiona
 # Only detached schema work can run early. No migrations, writes, scene
 # objects or ResourceLoader requests are allowed on this path.
 func _prepare_scene_slot(path: String,loading_scene: String) -> Dictionary:
-	var receipt:=_prepare_primary_load(path,true)
+	var receipt:=_prepare_primary_load(path,true,true)
 	if loading_scene.is_empty() or receipt.get("path")!=path: return receipt
 	if ResourceLoader.load_threaded_get_status(loading_scene)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS: return receipt
 	var schema:=ResourceLoader.get_cached_ref(SCHEMA_PATH) as Script
@@ -791,6 +805,7 @@ func open_slot_for_load(slot: int,loading_scene: String="") -> bool:
 		return false
 	while _slot_scan_thread.is_alive(): await get_tree().process_frame
 	var result: Variant=_slot_scan_thread.wait_to_finish()
+	if load_progress().get("stage")=="low_memory": return false
 	_report_load("done")
 	if not result is Dictionary or result.is_empty(): return false
 	var prepared: Dictionary=result

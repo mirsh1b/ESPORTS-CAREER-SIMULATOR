@@ -61,6 +61,7 @@ func _lighting(enabled:bool) -> void:
 	if _parts.has("CaseGlow"):_parts.CaseGlow.visible=enabled
 	if _parts.has("DeskWash"):_parts.DeskWash.visible=enabled
 	if _parts.has("Wallpaper"):_parts.Wallpaper.visible=false
+	_glass_reflection(false)
 	if _parts.has("Underlight"):_parts.Underlight.visible=enabled
 	if _parts.has("BiasLight"):_parts.BiasLight.visible=enabled
 	if _parts.has("Portrait"):_parts.Portrait.visible=false
@@ -86,6 +87,12 @@ func _refresh_desktop() -> void:
 	if not _parts.has("Wallpaper") or state!="on":return
 	_parts.Wallpaper.visible=not (seated or working or overlay)
 	_parts.Desktop.visible=not _parts.Wallpaper.visible
+	_glass_reflection(_parts.Wallpaper.visible)
+
+func _glass_reflection(visible:bool) -> void:
+	if _desk.gear.get("case")!=1 or _desk.gear.get("monitor")!=1:return
+	var pane:=_desk.mats.finish_material("starter_smoke") as ShaderMaterial
+	pane.set_shader_parameter("screen_lit",float(visible))
 
 func set_working(value: bool) -> void:
 	working = value and state=="on"

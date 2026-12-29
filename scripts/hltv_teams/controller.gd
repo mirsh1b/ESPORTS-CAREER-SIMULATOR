@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Views = preload("res://scripts/career_ui/views.gd")
+
 ## One isolated, read-only view over the same world, profile and stats sources.
 ## Never move directory data to the career or reuse the initial game rosters.
 const RosterMatches = preload("res://scripts/hltv_teams/roster_matches.gd")
@@ -126,7 +128,7 @@ static func _mount_view(ui,tier: String,ranking: bool,model: Dictionary) -> void
 	var page:Page
 	if ranking:
 		# Do not load the heritage art and fonts when opening the ordinary club directory.
-		page=(load("res://scripts/hltv_teams/heritage/ranking.gd") as Script).new()
+		page=Views.HLTVRanking.new()
 	else:page=Page.new()
 	page.name="HLTVTeamsDirectory"
 	page.size_flags_horizontal=Control.SIZE_EXPAND_FILL

@@ -1,4 +1,5 @@
 extends RefCounted
+const DailyPages=preload("res://scripts/daily_stat_pages.gd")
 # Compact live aggregates. No replay, simulated bonus points, or fabricated
 # historical records. The same slice feeds both the human and NPC ladders.
 const Dates = preload("res://scripts/career_dates.gd")
@@ -553,7 +554,7 @@ static func dm_window(s: Dictionary,id: String,day: int,length: int) -> Dictiona
 	var book: Variant=profile.get("days") if profile is Dictionary else null
 	for date in range(maxi(1,day-length+1),day+1):
 		if not book is Dictionary: break
-		var daily: Variant=book.get(str(date),book.get(date))
+		var daily: Variant=DailyPages.read(book.get(str(date),book.get(date)))
 		if not daily is Dictionary or not daily.get("weapons") is Dictionary: continue
 		var entries: Dictionary=daily["weapons"]
 		var minutes := 0

@@ -33,13 +33,40 @@ const STAGE_Y := [92, 276, 456, 635, 811, 983, 1163]
 # Three lazy RGB8 sources at most (~13.5 MiB combined). No atlas UV leakage in
 # LINK's rounded mask. The caller caches individual mipmapped Texture2Ds.
 static var _sheets: Dictionary = {}
+const SHEET_IDLE_SECONDS := 60.0
+static var _expiry_ref: WeakRef
+static var _expiry_tree := 0
 # Several fallback IDs can select the exact same immutable atlas crop.
 # Keep no extra GPU allocation alive and never key on profile/owner data.
 static var _live_tiles: Dictionary = {}
 
 static func clear_cache() -> void:
+	_expiry_ref = null
 	_sheets.clear()
 	_live_tiles.clear()
+
+# Rearm one timer only when a crop needs source pixels. Showing a texture
+# already in the UI/LRU never touches the timer or reloads an atlas.
+static func _keep_sheets() -> void:
+	if OS.get_thread_caller_id() != OS.get_main_thread_id(): return
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null: return
+	var expiry: SceneTreeTimer = _expiry_ref.get_ref() if _expiry_ref else null
+	if expiry and _expiry_tree == tree.get_instance_id() and expiry.time_left > 0.0:
+		expiry.time_left = SHEET_IDLE_SECONDS
+		return
+	expiry = tree.create_timer(SHEET_IDLE_SECONDS, true, false, true)
+	_expiry_tree = tree.get_instance_id()
+	_expiry_ref = weakref(expiry)
+	expiry.timeout.connect(_expire_sheets.bind(expiry.get_instance_id()), CONNECT_ONE_SHOT)
+
+static func _expire_sheets(identity: int) -> void:
+	var expiry: SceneTreeTimer = _expiry_ref.get_ref() if _expiry_ref else null
+	if not expiry or expiry.get_instance_id() != identity: return
+	_expiry_ref = null
+	# Keep negative lookups so a missing resource isn't probed repeatedly.
+	for path in _sheets.keys():
+		if _sheets[path] != null: _sheets.erase(path)
 
 static func replaces_illustration(id: String) -> bool:
 	return ARENA_CELLS.has(id) or STUDIO_CELLS.has(id)
@@ -65,6 +92,7 @@ static func _anonymous(cell: int) -> Texture2D:
 
 static func _sheet(path: String) -> Image:
 	if _sheets.has(path):
+		if _sheets[path] != null: _keep_sheets()
 		return _sheets[path] as Image
 	_sheets[path] = null
 	var source: Image = null
@@ -87,6 +115,7 @@ static func _sheet(path: String) -> Image:
 	source.clear_mipmaps()
 	source.convert(Image.FORMAT_RGB8)
 	_sheets[path] = source
+	_keep_sheets()
 	return source
 
 static func _tile(path: String, cell: int, side: int) -> Texture2D:

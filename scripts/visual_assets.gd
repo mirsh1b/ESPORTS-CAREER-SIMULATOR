@@ -49,6 +49,14 @@ static func _texture(key: String, source: String) -> Texture2D:
 	var texture := ImageTexture.create_from_image(image)
 	return _texture_cache.store(key,texture)
 
+# Only speculate on bundled roster photos. A local override or a special
+# portrait must keep its normal priority and may never use a save path.
+static func bundled_face_path(id: String) -> String:
+	if not id.begins_with("npc_") or not id.trim_prefix("npc_").is_valid_int(): return ""
+	if _texture_cache.lookup("facepack:"+id)!=null or FileAccess.file_exists("user://facepack/"+id+".webp"): return ""
+	if Special.is_identity(id) or AthleteLife.DATA.has(id) or PortraitPack.replaces_illustration(id): return ""
+	return "res://assets/facepack/"+id+".webp"
+
 # Optional offline facepack; never fetch images while drawing the interface.
 # Public NPC IDs are stable and alt accounts deliberately have no facepack lookup.
 static func facepack_texture(id: String) -> Texture2D:

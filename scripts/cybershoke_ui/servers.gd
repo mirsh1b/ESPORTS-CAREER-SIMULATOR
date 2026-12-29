@@ -360,8 +360,8 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		value.name="DMLiveValue"+key.replace("/","").replace("%","")
 		live_fields.append(value)
 		cell.add_child(value)
-	if not connected:
-		var last_event := DMArena.take_summary(ui,s["last_session"])
+	if not connected and ui.has_meta("dm_last_observed_contact"):
+		var last_event: String = Views.DMArena.take_summary(ui,s["last_session"])
 		if not last_event.is_empty():
 			var final_contact := label(last_event,15,ICE,true)
 			final_contact.name = "DMLastObservedContact"
@@ -430,7 +430,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 			tree.set_meta("dm_training_pulse",pulse)
 			return
 		var normal := root.get_children().slice(server_row.get_index())
-		var arena := DMArena.new()
+		var arena: Variant = Views.DMArena.new()
 		arena.name = "DMObservation"
 		arena.streak_audio_enabled = true
 		root.add_child(arena)
@@ -442,8 +442,8 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		arena.setup(ui,active,s["servers"][index]["rows"],str(DM.MAPS[index]),normal,UISizes.workspace_size(ui),ui.page_scroll)
 
 # The career overlay needs a real camera, and has no work on the roster.
-static func _attach_impacts(arena: DMArena) -> void:
-	DMImpacts.new().attach(arena)
+static func _attach_impacts(arena: Node) -> void:
+	Views.DMImpacts.new().attach(arena)
 
 # Presentation snapshots only. Missing accounts have no badge, not a
 # placeholder rank. A human's actual contract is not in player_profile().

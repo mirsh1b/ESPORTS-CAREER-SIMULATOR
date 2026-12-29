@@ -4,10 +4,7 @@ const Challenges = preload("res://scripts/faceit_ui/challenges.gd")
 const Friendships = preload("res://scripts/faceit_ui/friendships.gd")
 
 static func _open_request_count(state: Dictionary) -> int:
-	var total := 0
-	for request in state["friend_requests"].values():
-		total += int(request.get("status","") in ["PENDING","INCOMING"])
-	return total
+	return pending_friend_requests(state)
 
 # FACEIT requests: compact inbox, pending actions first, chronological archive.
 # Only presentation changes here; Rules owns request lifetime and eligibility.

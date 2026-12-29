@@ -2,11 +2,16 @@ extends "res://scripts/cybershoke_ui/kit.gd"
 
 const Training = preload("res://scripts/cybershoke_ui/training.gd")
 
+# Checking a plain server list should not compile the 3D maps and HUD.
+static func _observer(root: Node) -> Variant:
+	var node:=root.get_node_or_null("DMObservation")
+	return node if node!=null and is_instance_of(node,Views.DMArena) else null
+
 # Pulse delivery needs only the already active server. Leave migration,
 # server metrics, the roster tree and all page controls to the full refresh.
 static func sync_arena(ui, update_training: bool=true, ending_visit: bool=false) -> void:
 	if ui.active_page!="CYBERSHOKE" or ui.dm_tab!="SERVERS" or not is_instance_valid(ui.page_container): return
-	var arena := ui.page_container.get_node_or_null("DMObservation") as DMArena
+	var arena: Variant = _observer(ui.page_container)
 	if not is_instance_valid(arena):
 		if update_training:
 			var tree := _server_control(ui.page_container,"DMScoreboard") as Tree
@@ -209,7 +214,7 @@ static func refresh(ui) -> void:
 	# A visible arena covers the roster, even if its selected server
 	# differs from our active one. Leave the first build alone; the live
 	# callback refreshes this tree when its entire panel is shown again.
-	var arena := root.get_node_or_null("DMObservation") as DMArena
+	var arena: Variant = _observer(root)
 	var roster_panel := tree.get_parent() as Control
 	if (connected and is_instance_valid(roster_panel) and not roster_panel.is_visible_in_tree()
 			and is_instance_valid(arena) and arena.is_visible_in_tree() and arena.training_live.is_valid()

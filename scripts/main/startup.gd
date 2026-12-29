@@ -101,6 +101,10 @@ func _initialize_startup() -> void:
 		push_error("Career population validation failed: %d active rows, base catalog %d; invalid or missing slots/identities." % [actual_count,State.FaceitWorld.POPULATION])
 		scene.startup_stage = "World population incomplete; original save retained"
 		return
+	# Only read the validated roster between workers. The art queue owns
+	# asset identifiers, never rows from the live career.
+	if DisplayServer.get_name()!="headless" and State.Views.can_prefetch():
+		scene.add_child(preload("res://scripts/career_ui/ladder_art_warmup.gd").new(restored),false,Node.INTERNAL_MODE_BACK)
 	scene.startup_stage = "Restoring live rooms"
 	scene.startup_progress = 3
 	await scene.get_tree().process_frame

@@ -129,7 +129,7 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	if ui.active_page=="FACEIT":
 		var fast: bool=ui.clock_step_active and ui.clock_running and ui.clock_speed==0.0
 		if not fast or Time.get_ticks_msec()>=_next_online_sample_ms:
-			await Views.FaceitUI.refresh_online(ui,true)
+			await Views.FaceitLobby.refresh_online(ui,true)
 			_next_online_sample_ms=Time.get_ticks_msec()+250
 	var max_hud: bool=idle_max and refresh_clock and ui.clock_step_active and ui.clock_running and ui.clock_speed==0.0 and not ui._player_boundary_pending and not ui.close_requested
 	_hud_pending=max_hud and ui.active_page==_hud_page and Time.get_ticks_msec()<_next_hud_ms
@@ -223,7 +223,7 @@ func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded:
 	ui._prune_guest_party()
 	ui.planner_profile["social_us"] = int(ui.planner_profile.get("social_us",0))+Time.get_ticks_usec()-started
 	if ui.active_page=="FACEIT":
-		await Views.FaceitUI.refresh_online(ui,true)
+		await Views.FaceitLobby.refresh_online(ui,true)
 
 
 func prepare_live_segment(start: int,minutes: int) -> void:

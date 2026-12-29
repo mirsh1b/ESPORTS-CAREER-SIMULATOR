@@ -1,7 +1,4 @@
-extends "res://scripts/faceit_ui/kit.gd"
-
-const Friendships = preload("res://scripts/faceit_ui/friendships.gd")
-const Requests = preload("res://scripts/faceit_ui/requests.gd")
+extends "res://scripts/faceit_ui/lobby_kit.gd"
 
 # The online strip consumes a committed runtime projection. There is no
 # wall-clock TTL: calendar settlements reconcile time-dependent eligibility;
@@ -551,7 +548,7 @@ static func party(ui, card: Control) -> void:
 		Sessions.button(ui,card,Portal.words(ui,"Stop waiting","Прекратить ожидание"),Sessions.cancel_wait.bind(ui),ui.match_busy or ui.activity_busy)
 	elif Sessions.break_wait_possible(ui.career,ui.party_ids):
 		Sessions.button(ui,card,Portal.words(ui,"Wait for teammates","Дождаться напарников"),Sessions.wait_for_break.bind(ui),ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running or ui.clock_running or npc_led)
-	var friends: Array = Friendships.sorted_friends(state)
+	var friends: Array = party_friends(state)
 	var contract: Dictionary=ui.career.get("darknet_service",{}).get("active",{})
 	var paid_partner:=str(contract.get("helper_account",""))
 	if not paid_partner.is_empty() and Accounts.active_id(ui.career)==str(contract.get("slot","")) and not paid_partner in friends:
@@ -587,7 +584,7 @@ static func party(ui, card: Control) -> void:
 		toggle.tooltip_text = "Состав собирает капитан." if npc_led else presence_text(ui,id,friend_status)+("\n"+ui._t(reason) if not reason.is_empty() else "")
 		toggle.toggled.connect(ui._toggle_party.bind(id))
 		quick.add_child(toggle)
-	var invitations: Button = Portal.orange_button(ui,Portal.words(ui,"Friends (%d)","Друзья (%d)") % (state["invites"].size()+Requests._open_request_count(state)),Callable(ui,"_set_social_tab").bind("INVITES"),false)
+	var invitations: Button = Portal.orange_button(ui,Portal.words(ui,"Friends (%d)","Друзья (%d)") % (state["invites"].size()+pending_friend_requests(state)),Callable(ui,"_set_social_tab").bind("INVITES"),false)
 	invitations.name = "FaceitPartyInvitations"
 	invitations.disabled = ui.match_busy or ui.activity_busy
 	MatchmakingDesign.tool_icon(invitations,"users")

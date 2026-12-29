@@ -202,7 +202,7 @@ func _refresh_queue_count(refresh_population: bool = true) -> void:
 		if scene.queue_count_label.mouse_filter!=Control.MOUSE_FILTER_PASS: scene.queue_count_label.mouse_filter=Control.MOUSE_FILTER_PASS
 	_refresh_search_console()
 	if refresh_population and scene.active_page=="FACEIT":
-		State.Views.FaceitUI.refresh_online(scene,false,true)
+		State.Views.FaceitLobby.refresh_online(scene,false,true)
 
 func _refresh_search_console() -> void:
 	if scene.queue_console.is_empty(): return

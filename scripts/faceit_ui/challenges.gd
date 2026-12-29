@@ -1,4 +1,6 @@
-extends "res://scripts/faceit_ui/kit.gd"
+extends "res://scripts/faceit_ui/lobby_kit.gd"
+
+const BanCalendar=preload("res://scripts/career_calendar.gd")
 
 static func duel_block_reason(ui,id: String) -> String:
 	var ru: bool=ui.ui_language=="ru"

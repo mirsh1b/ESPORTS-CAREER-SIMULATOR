@@ -2,6 +2,7 @@ extends RefCounted
 
 const PlayerMail = preload("res://scripts/player_mail.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
+const Challenges=preload("res://scripts/faceit_ui/challenges.gd")
 const Views = preload("res://scripts/career_ui/views.gd")
 
 var ui: Control
@@ -36,9 +37,9 @@ func refresh_clock(refresh_faceit_population: bool=true) -> void:
 	ui._refresh_planner_controls()
 	ui._refresh_match_friend_buttons()
 	if ui.active_page=="FACEIT" and refresh_faceit_population:
-		Views.FaceitUI.refresh_online(ui)
+		Views.FaceitLobby.refresh_online(ui)
 	if ui.active_page in ["FACEIT","SOCIAL","AIM"]:
-		Views.FaceitUI.refresh_duel_challenges(ui)
+		Challenges.refresh_duel_challenges(ui)
 	# Share a fresh count immediately before both badges are drawn.
 	var unread := PlayerMail.unread(ui.career)
 	var mail_nav := ui.nav_buttons.get("INBOX") as Button

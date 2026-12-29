@@ -12,7 +12,9 @@ const STATS:="res://scripts/stats_ui.gd"
 const DARKNET:="res://scripts/darknet_ui.gd"
 const RANKING:="res://scripts/hltv_teams/heritage/ranking.gd"
 const SETTINGS:="res://scripts/career_ui/settings.gd"
-const SITES:=[FACEIT,AIM,DM,QUEUE,STATS,TEAMS,RANKING,SETTINGS,DARKNET]
+const OBSERVER:="res://scripts/dm_view/arena.gd"
+const IMPACTS:="res://scripts/dm_view/impact_layer.gd"
+const SITES:=[QUEUE,AIM,STATS,DM,FACEIT,TEAMS,RANKING,DARKNET,SETTINGS,OBSERVER,IMPACTS]
 static var _scripts: Dictionary={}
 static var _pending: Array[String]=[]
 var _next:=0
@@ -30,8 +32,8 @@ static func _view(path: String) -> Variant:
 static func can_prefetch() -> bool:
 	return not OS.has_feature("web") and OS.get_processor_count()>=4 and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024
 
-# Start the three landing pages first. On larger CPUs the small queue
-# module can take the first free slot, then return to the usual limit.
+# Queue the landing pages and ladder first. Keep 3D maps and effects
+# behind the tabs, so the server list can open without an observer.
 # An early click consumes the same request. Never construct UI on a worker.
 func _process(_delta: float) -> void:
 	for i in range(_pending.size()-1,-1,-1):
@@ -39,7 +41,7 @@ func _process(_delta: float) -> void:
 		if ResourceLoader.load_threaded_get_status(active)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			_finish_request(active)
 	var limit:=2 if OS.get_processor_count()>=8 else 1
-	if _next<4 and OS.get_processor_count()>=12: limit=3
+	if OS.get_processor_count()>=12: limit=3
 	if _pending.size()>=limit: return
 	if _next>=SITES.size() or not can_prefetch():
 		_next=SITES.size()
@@ -57,8 +59,17 @@ func _exit_tree() -> void:
 static var AimUI: Variant:
 	get: return _view(AIM)
 
+static var DMArena: Variant:
+	get: return _view(OBSERVER)
+
+static var DMImpacts: Variant:
+	get: return _view(IMPACTS)
+
 static var DMUI: Variant:
 	get: return _view(DM)
+
+static var FaceitLobby: Variant:
+	get: return QueueView.Lobby
 
 static var FaceitUI: Variant:
 	get: return _view(FACEIT)

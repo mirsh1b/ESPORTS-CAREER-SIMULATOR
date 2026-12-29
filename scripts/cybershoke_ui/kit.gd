@@ -9,8 +9,7 @@ const World = preload("res://scripts/faceit_world.gd")
 const UISizes = preload("res://scripts/interface_ui.gd")
 const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
 const DM = preload("res://scripts/cybershoke.gd")
-const DMArena = preload("res://scripts/dm_view/arena.gd")
-const DMImpacts = preload("res://scripts/dm_view/impact_layer.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 const DMScores = preload("res://scripts/dm_view/scoreboard.gd")
 
 enum ScorePatch { FULL, SORT, DONE }

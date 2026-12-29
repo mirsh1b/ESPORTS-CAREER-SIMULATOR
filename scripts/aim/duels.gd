@@ -7,6 +7,7 @@ const FaceitWorld = preload("res://scripts/faceit_world.gd")
 const FaceitAccounts = preload("res://scripts/faceit_accounts.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
+const Challenges=preload("res://scripts/faceit_ui/challenges.gd")
 const Views = preload("res://scripts/career_ui/views.gd")
 const FaceitRules = preload("res://scripts/faceit_rules.gd")
 const AIM_WARMUP_SECONDS := 3.2
@@ -136,7 +137,7 @@ func open_duel_offers() -> void:
 
 
 func build_duel_challenges(parent: Control) -> void:
-	Views.FaceitUI.duel_challenges(ui,parent)
+	Challenges.duel_challenges(ui,parent)
 
 
 func respond_duel_offer(id: String,accept: bool) -> void:
@@ -146,7 +147,7 @@ func respond_duel_offer(id: String,accept: bool) -> void:
 	if not accept:
 		if FaceitRules.decline_duel_offer(ui.career,id): ui._save_faceit_social()
 		return
-	var reason: String = Views.FaceitUI.duel_block_reason(ui,id)
+	var reason: String = Challenges.duel_block_reason(ui,id)
 	if not reason.is_empty():
 		ui.aim_notice=reason
 		ui._show_page(ui.active_page)

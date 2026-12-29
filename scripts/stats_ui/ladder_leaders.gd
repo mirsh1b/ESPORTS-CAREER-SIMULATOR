@@ -109,8 +109,9 @@ static func avatar(p: Control,ui,id: String,x: float,y: float,size_: float) -> v
 	t.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;t.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	place(t,frame,1,1,size_-2,size_-2)
 
-static func badge(p: Control,elo: int,rank: int,x: float,y: float,size_: float) -> void:
+static func badge(p: Control,elo: int,rank: int,x: float,y: float,size_: float) -> Control:
 	var b:=Kit.LevelBadge.make(elo,true,size_,rank,size_);place(b,p,x,y,size_,size_)
+	return b
 
 static func person_meta(ui,id: String) -> Array:
 	var person: Dictionary=Kit.World.profile(ui.career,id)
@@ -127,6 +128,7 @@ static func meta_in(p: Control,ui,id: String,x: float,y: float,w: float,h: float
 		age_w=minf(w,FONT.get_string_size(age,HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(u(px))).x+u(4));l.size.x=age_w
 	if role!="—" and w>age_w+u(12):
 		var l:=text_in(p,("· " if age_w>0 else "")+role,px,x+age_w,y,w-age_w,h,MUTED)
+		if not row: _pin_x(l)
 		l.name="LadderPlayerRole" if row else "LeaderRole";l.tooltip_text=Kit.RoleDisplay.hint(role,true,false)
 
 static func profile_name(p: Control,ui,id: String,nickname: String,x: float,y: float,w: float,h: float,px: int,context: Dictionary,own: bool=false) -> Button:
@@ -163,12 +165,31 @@ static func header(parent: Control,count: int,width: float) -> void:
 		title.size.x=maxf(1,w-mw-u(10));desc.size.x=maxf(1,w-mw-u(10));note.position.x=w-mw;note.size.x=maxf(1,mw)
 	root.resized.connect(fit);fit.call_deferred()
 
+# Preserve the offsets at the reference width as each edge starts
+# following its fraction of the parent. Vertical coordinates stay fixed.
+static func _pin_x(node: Control,left: float=0.0,right: float=1.0) -> void:
+	# Detached controls have no viewport rect yet. Compute both offsets
+	# explicitly against the card, otherwise its width gets added twice.
+	var width: float=node.get_parent().size.x
+	var origin:=node.position.x
+	var end:=origin+node.size.x
+	node.set_anchor(SIDE_RIGHT,right)
+	node.set_anchor(SIDE_LEFT,left)
+	node.offset_left=origin-left*width
+	node.offset_right=end-right*width
+
 static func leaders(parent: Control,ui,rankings: Array,own_rank: int,width: float,context: Dictionary) -> void:
 	var root:=Control.new();exact(root);root.name="LadderLeaderCards";parent.add_child(root)
+	# Bind immutable card content once. Only geometry follows the parent
+	# while the browser, sidebar and vertical scroll bar settle.
 	var cards:Array[Panel]=[]
+	if rankings.is_empty(): own_rank=0
+	var badge_anchor:=220.0/481.0
+	var w:=u(400)
 	for i in range(4):
 		var card:=panel(Color("#29221e") if i==0 else PANEL,Color("#7e492e") if i==0 else (Color("#5a4939") if i==3 else LINE),9)
 		card.name="LadderOwnCard" if i==3 else "LadderLeader%d"%(i+1);root.add_child(card);cards.append(card)
+		card.size=Vector2(w,u(145))
 		if i==0:
 			var gradient:=ColorRect.new();gradient.name="LeaderTint";gradient.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			# Share the program across visits. The extent belongs to this card.
@@ -178,52 +199,46 @@ static func leaders(parent: Control,ui,rankings: Array,own_rank: int,width: floa
 			var material:=ShaderMaterial.new()
 			material.shader=_leader_shader
 			gradient.material=material
-			place(gradient,card,1,1,u(470),u(145)-2)
+			place(gradient,card,1,1,w-2,u(145)-2)
+			_pin_x(gradient)
+			gradient.resized.connect(func(): material.set_shader_parameter("extent",gradient.size))
+			material.set_shader_parameter("extent",gradient.size)
 			var accent:=ColorRect.new();accent.color=ORANGE;accent.mouse_filter=Control.MOUSE_FILTER_IGNORE;place(accent,card,0,0,u(4),u(145))
-	if rankings.is_empty(): own_rank=0
-	var populate:=func(i: int,w: float):
-		var card:=cards[i]
-		if i==0:
-			var gradient:=card.get_node("LeaderTint") as ColorRect
-			gradient.size=Vector2(maxf(1,w-2),u(145)-2)
-			(gradient.material as ShaderMaterial).set_shader_parameter("extent",gradient.size)
-		# Geometry update only. Rebuilding the card is restricted to this
-		# container; account ordering is the already computed global list.
-		for child in card.get_children():
-			if child is ColorRect:continue
-			card.remove_child(child);child.queue_free()
 		if i==3:
-			text_in(card,"МОЁ МЕСТО",13,u(16),u(13),w-u(32),u(20),AMBER,true)
+			_pin_x(text_in(card,"МОЁ МЕСТО",13,u(16),u(13),w-u(32),u(20),AMBER,true))
 			var own_elo:=int(ui.career.get("elo",0))
-			text_in(card,"#%d"%own_rank if own_rank>0 else "—",44,u(16),u(28),w*0.43,u(55),PAPER,true,HORIZONTAL_ALIGNMENT_LEFT,MANROPE)
-			text_in(card,"из %d · TOP %s"%[rankings.size(),Kit.Stats.percent(own_rank,rankings.size()).replace(".",",")] if own_rank>0 else "Нет позиции",14,u(16),u(76),w*0.48,u(19),MUTED)
-			var bx:=w*220.0/481.0;badge(card,own_elo,own_rank,bx,u(41),u(47))
-			text_in(card,"%d ELO"%own_elo,26,bx+u(59),u(44),maxf(1,w-bx-u(71)),u(44),ORANGE,true)
-			var b:=button(card,"Моё место →",func():my_position(ui,own_rank),"LadderOwnCardAction",1,31,"outline");b.disabled=own_rank<=0;place(b,card,u(16),u(103),w-u(32),u(31));return
-		text_in(card,"ЛИДЕР ОБЩЕГО РЕЙТИНГА" if i==0 else "МЕСТО #%d"%(i+1),13,u(15),u(13),w-u(30),u(20),AMBER if i==0 else MUTED,true)
-		if i>=rankings.size(): text_in(card,"Нет данных",20,u(15),u(44),w-u(30),u(45),MUTED);return
+			_pin_x(text_in(card,"#%d"%own_rank if own_rank>0 else "—",44,u(16),u(28),w*0.43,u(55),PAPER,true,HORIZONTAL_ALIGNMENT_LEFT,MANROPE),0.0,0.43)
+			_pin_x(text_in(card,"из %d · TOP %s"%[rankings.size(),Kit.Stats.percent(own_rank,rankings.size()).replace(".",",")] if own_rank>0 else "Нет позиции",14,u(16),u(76),w*0.48,u(19),MUTED),0.0,0.48)
+			var bx:=w*badge_anchor
+			_pin_x(badge(card,own_elo,own_rank,bx,u(41),u(47)),badge_anchor,badge_anchor)
+			_pin_x(text_in(card,"%d ELO"%own_elo,26,bx+u(59),u(44),maxf(1,w-bx-u(71)),u(44),ORANGE,true),badge_anchor)
+			var b:=button(card,"Моё место →",func():my_position(ui,own_rank),"LadderOwnCardAction",1,31,"outline");b.disabled=own_rank<=0;place(b,card,u(16),u(103),w-u(32),u(31))
+			_pin_x(b)
+			continue
+		_pin_x(text_in(card,"ЛИДЕР ОБЩЕГО РЕЙТИНГА" if i==0 else "МЕСТО #%d"%(i+1),13,u(15),u(13),w-u(30),u(20),AMBER if i==0 else MUTED,true))
+		if i>=rankings.size(): _pin_x(text_in(card,"Нет данных",20,u(15),u(44),w-u(30),u(45),MUTED));continue
 		var p:Dictionary=rankings[i];var id:=str(p["id"]);var elo:=int(p["elo"])
 		avatar(card,ui,id,u(15),u(42),u(62));var text_width:=maxf(u(70),w-u(105)-(u(50) if i==0 else 0))
-		profile_name(card,ui,id,str(p["name"]),u(90),u(37),text_width,u(34),25,context,id=="you")
+		_pin_x(profile_name(card,ui,id,str(p["name"]),u(90),u(37),text_width,u(34),25,context,id=="you"))
 		meta_in(card,ui,id,u(90),u(69),text_width,u(20),13,false)
 		badge(card,elo,i+1,u(90),u(95),u(35))
 		var value:=str(elo);var val_w:=BOLD.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(u(29))).x+u(6)
 		text_in(card,value,29,u(136),u(94),minf(val_w,w-u(153)),u(42),ORANGE if i==0 else PAPER,true)
-		text_in(card,"ELO",13,u(136)+val_w,u(112),maxf(1,w-u(146)-val_w),u(22),MUTED,true)
+		_pin_x(text_in(card,"ELO",13,u(136)+val_w,u(112),maxf(1,w-u(146)-val_w),u(22),MUTED,true))
 		if i==0:
-			text_in(card,"#1",43,w-u(65),u(13),u(50),u(58),ORANGE,true,HORIZONTAL_ALIGNMENT_RIGHT,DISPLAY)
-			text_in(card,"Общий ELO",12,w-u(100),u(102),u(84),u(22),MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT)
+			_pin_x(text_in(card,"#1",43,w-u(65),u(13),u(50),u(58),ORANGE,true,HORIZONTAL_ALIGNMENT_RIGHT,DISPLAY),1.0,1.0)
+			_pin_x(text_in(card,"Общий ELO",12,w-u(100),u(102),u(84),u(22),MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT),1.0,1.0)
 	var last:=[-1.0]
 	var fit:=func():
-		var w:=root.size.x if root.size.x>100 else width
-		if absf(w-last[0])<0.5:return
-		last[0]=w;var cols:=4 if w>=u(1450) else (2 if w>=u(680) else 1);var gap:=u(10);var h:=u(145)
+		var available:=root.size.x if root.size.x>100 else width
+		if absf(available-last[0])<0.5:return
+		last[0]=available;var cols:=4 if available>=u(1450) else (2 if available>=u(680) else 1);var gap:=u(10);var h:=u(145)
 		root.custom_minimum_size.y=ceili(4.0/cols)*h+(ceili(4.0/cols)-1)*gap
 		var weights:=[476.0,340.0,340.0,481.0];var total:=1637.0;var x:=0.0
 		for i in range(4):
-			var cw:float=(w-gap*3)*weights[i]/total if cols==4 else (w-gap*(cols-1))/cols
+			var cw:float=(available-gap*3)*weights[i]/total if cols==4 else (available-gap*(cols-1))/cols
 			if i%cols==0:x=0.0
-			place(cards[i],root,x,floori(float(i)/cols)*(h+gap),cw,h);populate.call(i,cw);x+=cw+gap
+			place(cards[i],root,x,floori(float(i)/cols)*(h+gap),cw,h);x+=cw+gap
 	root.custom_minimum_size.y=u(145);root.resized.connect(fit);fit.call_deferred()
 
 static func flow(parent: Control,wide: bool,gap: int=7) -> Control:
@@ -349,7 +364,7 @@ static func build(ui,rankings: Array,indices: Array[int],season_ranks: Dictionar
 	var width:=Kit.Layout.workspace_size(ui).x;var wide:=width>=u(1330);var total:=rankings.size() if direct else indices.size();var pages:=maxi(1,ceili(float(total)/Kit.LADDER_PAGE_SIZE))
 	ui.ladder_page=clampi(int(ui.ladder_page),0,pages-1)
 	var outer:=MarginContainer.new();exact(outer);outer.name="FaceitLadderLeaders";outer.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	outer.add_theme_constant_override("margin_left",roundi(u(12)));outer.add_theme_constant_override("margin_right",roundi(u(12)));ui.page_container.add_child(outer)
+	outer.add_theme_constant_override("margin_left",roundi(u(12)));outer.add_theme_constant_override("margin_right",roundi(u(12)))
 	var body:=box(outer,true,8);var context:=Kit.ClubBadge.ui_context(ui.career)
 	header(body,rankings.size(),width);leaders(body,ui,rankings,own_rank,width,context)
 	var shell:=PanelContainer.new();exact(shell);shell.add_theme_stylebox_override("panel",skin(PANEL,LINE,10));body.add_child(shell)
@@ -364,3 +379,4 @@ static func build(ui,rankings: Array,indices: Array[int],season_ranks: Dictionar
 		rows.append([e,int(season_ranks[e["id"]] if ui.ladder_sort=="SEASON ELO" else e["rank"])])
 	table(content,ui,rows,context);spacer(content,9);navigation(content,ui,pages,total,own_rank,"Bottom",wide)
 	var footer:=label("Данные текущей карьеры · Общий рейтинг аккаунтов",12,FAINT);footer.custom_minimum_size.y=u(18);body.add_child(footer)
+	ui.page_container.add_child(outer)

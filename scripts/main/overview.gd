@@ -67,10 +67,10 @@ func _build_faceit() -> void:
 	State.FaceitPortal.dashboard(scene)
 
 func _build_faceit_party(parent: Control) -> void:
-	State.Views.FaceitUI.party(scene,parent)
+	State.Views.FaceitLobby.party(scene,parent)
 
 func _build_faceit_activity(parent: Control) -> void:
-	State.Views.FaceitUI._queue_activity(scene,parent)
+	State.Views.FaceitLobby._queue_activity(scene,parent)
 
 func _build_faceit_queue(parent: Control) -> void:
 	State.Views.QueueView.build(scene, parent)

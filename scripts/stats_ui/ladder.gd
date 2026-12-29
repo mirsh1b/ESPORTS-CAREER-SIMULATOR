@@ -98,7 +98,9 @@ static func _ladder_indices(ui, rankings: Array, season_ranks: Dictionary) -> Ar
 
 static func build_ladder(ui) -> void:
 	# Preserve the original live global order, filter and stable sort semantics.
-	var rankings: Array=Stats.ranking_profiles(ui.career)
+	# Startup has already migrated and validated the whole roster. This
+	# read still ranks live accounts on every click, including aliases.
+	var rankings: Array=World.account_ladder(ui.career) if ui.get("startup_complete")==true else Stats.ranking_profiles(ui.career)
 	var own_rank:=0
 	for i in range(rankings.size()):
 		if rankings[i]["id"]=="you":

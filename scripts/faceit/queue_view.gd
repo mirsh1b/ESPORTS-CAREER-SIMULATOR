@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Lobby = preload("res://scripts/faceit_ui/lobby.gd")
 const CareerColors = preload("res://scripts/career_ui/colors.gd")
 const Form = preload("res://scripts/player_form.gd")
 const RecoveryMeter = preload("res://scripts/recovery_meter.gd")

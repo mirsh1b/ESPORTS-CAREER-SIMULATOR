@@ -335,14 +335,7 @@ static func friendship_controls(ui,parent: Control,id: String) -> void:
 		parent.add_child(ui._label(("ПОСЛЕДНИЙ ЗАПРОС: " if ru else "LAST REQUEST: ")+status_text,10,MUTED,false))
 
 static func sorted_friends(s: Dictionary) -> Array:
-	var ids: Array = s["friends"].duplicate()
-	ids.sort_custom(func(a, b) -> bool:
-		var x := Dialogue.bond(s, str(a))
-		var y := Dialogue.bond(s, str(b))
-		if bool(x["favorite"]) != bool(y["favorite"]):
-			return bool(x["favorite"])
-		return int(x["trust"]) > int(y["trust"]))
-	return ids
+	return party_friends(s)
 
 static func bond_panel(ui, card: Control, id: String) -> void:
 	var s := Rules.social(ui.career)

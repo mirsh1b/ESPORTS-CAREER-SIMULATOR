@@ -50,6 +50,40 @@ func _check_digest() -> void:
 		assert(actual.finish()==reference.finish())
 	print("EXIT_PIPELINE SHA-256 reference OK")
 
+func _check_ordered_verification(path: String) -> void:
+	const WIDTH:=512*1024
+	var raw:=PackedByteArray()
+	raw.resize(Codec.READ_PIPE_MIN_BYTES+1)
+	for i in range(0,raw.size(),WIDTH):
+		raw[i]=(i>>19)+1
+	var digest:=Codec._raw_digest(raw)
+	assert(Codec._write_chunked(path,raw,WIDTH))
+	assert(Codec.verify_digest(path,digest))
+	# Two large compressed frames are pending when the reader sees the
+	# malformed third header. An immediate retry must own a clean queue.
+	var file:=FileAccess.open(path,FileAccess.READ_WRITE)
+	file.seek(Codec.HEADER_BYTES)
+	for i in 2:
+		assert(file.get_32()==WIDTH)
+		var stored:=file.get_32()
+		assert(stored>0 and stored<WIDTH)
+		file.seek(file.get_position()+stored)
+	var third:=file.get_position()
+	file.store_32(0)
+	file.close()
+	assert(not Codec.verify_digest(path,digest))
+	file=FileAccess.open(path,FileAccess.READ_WRITE)
+	file.seek(third)
+	file.store_32(WIDTH)
+	file.close()
+	assert(Codec.verify_digest(path,digest))
+	# Different content with the expected digest in the file header.
+	raw[WIDTH*2]+=1
+	assert(Codec._write_chunked(path,raw,WIDTH,digest))
+	assert(not Codec.verify_digest(path,digest))
+	assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path))==OK)
+	print("EXIT_PIPELINE ordered verification, damaged frame and retry OK")
+
 func _check_shared_rows(path: String) -> void:
 	var manager:=Save.new()
 	root.add_child(manager)
@@ -67,12 +101,21 @@ func _check_shared_rows(path: String) -> void:
 			graph[id][other]=row
 			graph[other][id]=row
 	var state:={"elo":750,"player_name":"Проверка","faceit_players":players,"identity_knowledge_v1":{},"team_chemistry":graph}
+	var months: Dictionary={}
+	var recent: Array=[]
+	for i in range(11,0,-1):
+		months[str(i)]={"label":"месяц %d"%i,"score":i+0.125}
+		recent.append({"room":"зал №%d"%i,"players":["А","Б"]})
+	state["monthly_faceit_ladder"]={"archive":months}
+	state["live_faceit"]={"recent":recent}
 	var expected:=JSON.stringify(graph,"",true,true)
 	paused=true
 	assert(await manager.queue_settled_save(state))
 	assert(await manager.flush_queued_saves())
 	paused=false
 	var restored:=Codec.read_dictionary(path)
+	assert(restored.monthly_faceit_ladder.archive==months)
+	assert(restored.live_faceit.recent==recent)
 	assert(restored.team_chemistry==JSON.parse_string(expected))
 	assert(JSON.stringify(graph,"",true,true)==expected)
 	manager.free()
@@ -87,6 +130,7 @@ func _check_shared_rows(path: String) -> void:
 func _run() -> void:
 	var path:="user://exit_pipeline_%d_%d.nrz"%[OS.get_process_id(),Time.get_ticks_usec()]
 	_check_digest()
+	_check_ordered_verification(path)
 	await _check_shared_rows(path)
 	_check_blocks(path)
 	var section:=Stream.CapturedRows.new("match_archive")

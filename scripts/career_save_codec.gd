@@ -859,8 +859,25 @@ static func _write_chunked(path: String, raw: PackedByteArray, chunk_bytes: int 
 	file.close()
 	return ok
 
+# The verifier owns the file and hashes strictly in file order. A worker
+# only sees one compressed frame, bounded by the usual CHUNK_BYTES checks.
+class VerifyFrame:
+	var bytes: PackedByteArray
+	var count: int
+	var task: int
+
+	func decode() -> void:
+		bytes=bytes.decompress(count,FileAccess.COMPRESSION_ZSTD)
+
+	static func drain(queue: Array[VerifyFrame],ctx: CheckpointDigest,keep: int=0) -> bool:
+		var ok:=true
+		while queue.size()>keep:
+			var frame: VerifyFrame=queue.pop_front()
+			if WorkerThreadPool.wait_for_task_completion(frame.task)!=OK: ok=false
+			if ok and (frame.bytes.size()!=frame.count or ctx.update(frame.bytes)!=OK): ok=false
+		return ok
+
 # Caller owns the file and has consumed the four-byte magic.
-# Verification hashes one frame at a time without allocating another world.
 static func _read_chunked(file: FileAccess, expected: String, collect: bool,progress: Callable=Callable(),tables: bool=false) -> Dictionary:
 	var file_bytes:=file.get_length()
 	if file_bytes<=HEADER_BYTES: return {}
@@ -872,20 +889,39 @@ static func _read_chunked(file: FileAccess, expected: String, collect: bool,prog
 	var raw := PackedByteArray()
 	var remaining := total
 	var physical_left:=file_bytes-HEADER_BYTES
+	var queue: Array[VerifyFrame]=[]
+	var parallel:=not collect and not progress.is_valid() and total>=READ_PIPE_MIN_BYTES and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1
+	if parallel:
+		var commit:=LoadBudget.new().remaining()
+		parallel=(commit<0 or commit>=LoadBudget.RESERVE) and int(OS.get_memory_info().get("available",0))>=LoadBudget.RESERVE
 	while remaining>0:
-		if physical_left<8: return {}
+		# Break on error so even a malformed header joins previous jobs.
+		if physical_left<8: break
 		var count := file.get_32()
 		var stored := file.get_32()
-		if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: return {}
+		if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: break
 		var payload_size := count if stored==0 else stored
-		if payload_size>physical_left-8: return {}
+		if payload_size>physical_left-8: break
 		physical_left-=8+payload_size
 		var block := file.get_buffer(payload_size)
-		if block.size()!=payload_size: return {}
+		if block.size()!=payload_size: break
+		if parallel and stored>0 and count>=128*1024:
+			if not VerifyFrame.drain(queue,ctx,2): break
+			var frame:=VerifyFrame.new()
+			frame.count=count
+			frame.bytes=block
+			frame.task=WorkerThreadPool.add_task(frame.decode,true,"Verify checkpoint frame")
+			if frame.task>=0:
+				queue.append(frame)
+				remaining-=count
+				continue
+			parallel=false
+		if not queue.is_empty() and not VerifyFrame.drain(queue,ctx): break
 		if stored>0: block=block.decompress(count,FileAccess.COMPRESSION_ZSTD)
-		if block.size()!=count or ctx.update(block)!=OK: return {}
+		if block.size()!=count or ctx.update(block)!=OK: break
 		if collect: raw.append_array(block)
 		remaining-=count
 		if progress.is_valid(): progress.call("decode",total-remaining,total)
+	if not VerifyFrame.drain(queue,ctx) or remaining!=0: return {}
 	if physical_left!=0 or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return {"bytes":raw}

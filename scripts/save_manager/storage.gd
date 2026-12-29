@@ -657,6 +657,16 @@ func transaction_snapshot(career: Dictionary) -> Dictionary:
 const EXIT_SLICE_USEC:=24000
 const EXIT_TABLE_LABELS:={"faceit_players":"Игроки и статистика","identity_knowledge_v1":"Знакомства и встречи","match_archive":"История матчей"}
 const EXIT_HELPER_RESERVE:=1536*1024*1024
+const EXIT_WIDE_MIN:=6
+# These directories have relatively few keys, but each row can hold a
+# complete month, season, or match. Distribute whole rows, one per lane.
+const EXIT_WIDE_CHILDREN:={
+	"team_life":["teams"],
+	"faceit_accounts":["npc"],
+	"live_faceit":["recovery_rooms","recent"],
+	"monthly_faceit_ladder":["archive","global_archive"],
+	"cybershoke":["record_days","season_awards"]
+}
 
 func _exit_helpers() -> int:
 	if OS.has_feature("web") or OS.get_processor_count()<4: return 0
@@ -824,7 +834,7 @@ func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 		first+=job.values.size()
 	return cursor
 
-func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: int,guard: Dictionary,daily_books: bool=false) -> bool:
+func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: int,guard: Dictionary,daily_books: bool=false,child: String="") -> bool:
 	var mode: bool=depth==2 and guard["field"] in StreamCheckpoint.DailyPages.MODES
 	var array:=rows is Array
 	var keys: Array=[]
@@ -847,25 +857,32 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 			if not peers is Dictionary or peers.size()>2048:
 				adjacency=false
 				break
-	var teams: bool=guard["field"]=="team_life" and depth==1 and not array
-	var helpers:=_exit_helpers() if (depth==1 or adjacency) and count>=(16 if teams else 128) else 0
+	var wide_children: Array=EXIT_WIDE_CHILDREN.get(guard["field"],[])
+	var wide: bool=depth==1 and child in wide_children
+	var identities: MatchIdentities.ExitEncoder
+	if depth==2 and guard["field"]==MatchIdentities.ARCHIVE and child==MatchIdentities.FIELD and not array and count>=StreamCheckpoint.LARGE_ROWS:
+		identities=MatchIdentities.ExitEncoder.new()
+	var helpers:=_exit_helpers() if (depth==1 or adjacency) and count>=(EXIT_WIDE_MIN if wide else StreamCheckpoint.LARGE_ROWS) else 0
 	var i:=0
 	while i<count:
 		if helpers>0:
-			i=_capture_exit_batch(out,rows,keys,i,helpers,1 if teams else (2 if adjacency else 12),daily_books,adjacency)
+			i=_capture_exit_batch(out,rows,keys,i,helpers,1 if wide else (2 if adjacency else 12),daily_books,adjacency)
 		else:
 			if i>0: out.append(",")
 			if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")
 			var item: Variant=rows[i] if array else rows[keys[i]]
 			# Traverse large children one level further instead of creating one
 			# serialized string for a whole nested archive / training history.
-			var team_history: bool=guard["field"]=="team_life" and not array and keys[i]=="teams"
+			var name: String="" if array else keys[i]
+			var threshold:=EXIT_WIDE_MIN if name in wide_children else StreamCheckpoint.LARGE_ROWS
 			if mode and not array and keys[i]=="profile_days" and item is Dictionary:
 				if not await _capture_exit_rows(out,item,depth-1,guard,true): return false
+			elif identities!=null and item is Dictionary and item.size()==10:
+				out.append(identities.board(item))
 			elif daily_books:
 				out.append(JSON.stringify(StreamCheckpoint.DailyPages.portable_book(item),"",true,true))
-			elif depth>1 and (item is Array or item is Dictionary) and item.size()>=(16 if team_history else StreamCheckpoint.LARGE_ROWS):
-				if not await _capture_exit_rows(out,item,depth-1,guard): return false
+			elif depth>1 and (item is Array or item is Dictionary) and item.size()>=threshold:
+				if not await _capture_exit_rows(out,item,depth-1,guard,false,name): return false
 			else:
 				out.append(JSON.stringify(item,"",true,true))
 			i+=1
@@ -955,7 +972,7 @@ func _capture_remaining_fields(career: Dictionary,snapshot: Dictionary,guard: Di
 						archive[child]=block
 						if blocks!=null: blocks.submit(block)
 						continue
-				if not await _capture_exit_rows(block,part,2,guard): return false
+				if not await _capture_exit_rows(block,part,2,guard,false,child): return false
 				if not block.finish(): return false
 				if blocks!=null and child in StreamCheckpoint.Blocks.HOT: blocks.submit(block)
 				archive[child]=block

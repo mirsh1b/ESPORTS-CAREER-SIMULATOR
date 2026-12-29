@@ -71,6 +71,9 @@ func _run() -> void:
 			assert(tile.find_children("*","BaseButton",true,false).is_empty())
 	var kd:=seats.find_child("FaceitPartyKD",true,false) as Label
 	assert(kd.text=="1.20" and kd.get_theme_color("font_color")==Strip.HIGH)
+	var avg:=seats.find_child("FaceitPartyAVG",true,false) as Label
+	assert(avg.is_visible_in_tree() and avg.text=="18.0")
+	assert(avg.tooltip_text.contains("20 из 20"))
 	var recent:=seats.find_child("FaceitFormStrip",true,false)
 	assert(recent.entries.size()==20 and recent.entries[0].kills==18)
 	print("PASS five visible seats, two locks and last 20")
@@ -109,6 +112,11 @@ func _run() -> void:
 	for id in ids.slice(0,4): game.party_ids.append(id)
 	game._show_page("FACEIT")
 	await check_layout(game,"party")
+	var party_slots:=game.find_child("FaceitPartySlots",true,false)
+	for id in [1,2,3]:
+		var member:=party_slots.get_node("FaceitPartySlot%d"%id)
+		var member_avg:=member.find_child("FaceitPartyAVG",true,false) as Label
+		assert(member_avg.is_visible_in_tree() and member.get_global_rect().encloses(member_avg.get_global_rect()))
 	assert(game.find_child("FaceitRemoveParty_"+str(ids[0]),true,false)!=null)
 	game.find_child("FaceitRemoveParty_"+str(ids[0]),true,false).pressed.emit()
 	for i in 8: await process_frame

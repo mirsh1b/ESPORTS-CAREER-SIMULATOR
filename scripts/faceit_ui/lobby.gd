@@ -345,6 +345,7 @@ static func _party_form(ui, content: VBoxContainer, profile: Dictionary) -> void
 	var metrics:=[
 		["WR","%.0f%%"%stats.winrate if count>0 else "—","Доля побед"],
 		["K/D","%.2f"%stats.kd if stats.kd_available else "—","Убийства / смерти"],
+		["AVG","%.1f"%stats.avg_kills if count>0 else "—","Среднее число убийств за матч"],
 		["ADR","%.1f"%stats.adr if stats.adr>=0 else "—","Урон за раунд"]
 	]
 	for metric in metrics:

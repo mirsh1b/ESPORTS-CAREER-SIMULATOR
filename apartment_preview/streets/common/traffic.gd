@@ -23,9 +23,12 @@ var _seconds:=0.
 var _return_crossing:=false
 const Pedestrian := preload("res://apartment_preview/streets/common/pedestrian.gd")
 var _walkers: Array[Pedestrian.Walk] = []
+var _residents: Array[Pedestrian.Walk] = []
+var _routes: Array[Vector3] = [] # initial x, signed metres per second, half-length
 var _tier: String = "starter"
 var _car: Node3D
 var _local_car: Node3D
+var _third_car: MeshInstance3D
 var _oncoming: Node3D
 var _body: Node3D
 var _steer: Array[Node3D] = []
@@ -100,6 +103,9 @@ func _ready() -> void:
 		if _tier=="middle":
 			_local_car = _pool.vehicle(&"fastback","bed1da")
 	if _local_car:
+		_third_car = _pool.vehicle(&"panel_van","e2d9bf") if _tier=="starter" else _pool.vehicle(&"ski_wagon","314d79")
+		add_child(_third_car)
+		_third_car.rotation.y = _road_yaw
 		add_child(_local_car,true)
 		_local_car.rotation.y = _road_yaw
 	if _tier=="middle":
@@ -111,6 +117,7 @@ func _ready() -> void:
 		_avenue.name="Avenue"
 		add_child(_avenue)
 		_install_walkers()
+	_install_residents()
 	_install_gate()
 	visibility_changed.connect(_refresh)
 	_ready_done = true
@@ -189,17 +196,56 @@ func _install_walkers() -> void:
 	for i in 2:
 		var actor := _high_root_nodes[i+1]
 		if actor: actor.hide()
-		var walker := Pedestrian.create("287082" if i==0 else "ac4932","ae844d" if i==0 else "4d283a",i==1)
+		var walker := Pedestrian.create("287082" if i==0 else "ac4932","ae844d" if i==0 else "e6c6a9",2 if i==0 else 3)
 		add_child(walker,true)
+		walker.scale = Vector3.ONE*(1.025 if i==0 else .958)
 		walker.set_process(false)
 		_walkers.append(walker)
-	for i in 2:
-		var person := Pedestrian.create("643856" if i==0 else "43664b","d1a878",i==0)
-		add_child(person,true)
-		person.set_process(false)
-		person.scale = Vector3.ONE*(.93 if i==0 else 1.07)
-		person.position = Vector3(9.5 if i==0 else 15.6,-42.687,-69.43)
-		person.rotation.y = -1.16-i*.85
+
+func _resident(at: Vector3, coat: String, scarf: String, style: int, height: float, speed: float, yaw := 0.) -> void:
+	var actor := Pedestrian.create(coat,scarf,style)
+	add_child(actor,true)
+	actor.position = at
+	actor.rotation.y = PI if speed<0. else yaw
+	actor.scale = Vector3.ONE*height
+	_residents.append(actor)
+	_routes.append(Vector3(at.x,speed,49. if _tier=="high" else 29.))
+
+func _install_residents() -> void:
+	match _tier:
+		"starter":
+			# One-way along the narrow pavement, away from poles and benches.
+			_resident(Vector3(-2.59,-2.682,-18.49),"b8522e","d6b078",0,1.,1.23)
+			_resident(Vector3(3.43,-2.682,-18.49),"334f67","ba6540",2,1.033,1.23)
+			_resident(Vector3(-16.52,-2.682,-18.49),"693a4c","cfad83",1,.934,1.23)
+			_resident(Vector3(18.9,-2.682,-18.49),"476254","e4bb83",4,.983,1.23)
+		"middle":
+			_resident(Vector3(3.8,-23.637,-27.826),"264857","db8456",4,1.018,0.,1.85)
+			_resident(Vector3(.68,-23.637,-36.36),"935644","debfa7",6,.965,0.,-2.03)
+			_resident(Vector3(-3.11,-23.637,-38.57),"33516b","dfb882",0,1.,0.,-.81)
+			_resident(Vector3(-.25,-23.637,-26.025),"336c70","e4d7b5",2,1.04,-1.34)
+			_resident(Vector3(12.1,-23.637,-26.05),"993f48","edc48b",3,.94,-1.34)
+			_resident(Vector3(-13.1,-23.637,-26.05),"675044","ce956a",1,.985,-1.34)
+		"high":
+			_resident(Vector3(9.5,-42.687,-69.43),"723952","d1a878",1,.94,0.,-1.16)
+			_resident(Vector3(15.6,-42.687,-69.43),"38584e","ddae72",4,1.036,0.,-1.99)
+			# Two clear strips in the pedestrian plaza between seat and lamp rows.
+			_resident(Vector3(2.2,-42.76,-38.55),"b07336","424451",3,.98,1.22)
+			_resident(Vector3(-21.41,-42.76,-38.55),"325264","bd7441",2,1.02,1.22)
+			_resident(Vector3(14.43,-42.76,-37.49),"8b3931","e2d6c6",0,1.,-1.31)
+			_resident(Vector3(-4.42,-42.76,-37.49),"3f474f","a65b43",4,1.04,-1.31)
+
+func _pose_residents() -> void:
+	for i in _residents.size():
+		var route := _routes[i]
+		var person := _residents[i]
+		var travel := route.y*_seconds
+		person.position.x = wrapf(route.x+travel,-route.z,route.z)
+		if _tier=="starter":
+			var x := person.position.x
+			# Pass behind the parked wheels and in front of the shelter uprights.
+			person.position.z = -18.49-.094*exp(-.27*(x+7.61)*(x+7.61))+.095*smoothstep(8.7,9.42,x)
+		person.pose_on_route(absf(travel),float(route.y!=0.),_seconds)
 
 func _dress_actors() -> void:
 	for mesh: MeshInstance3D in _high_extra.find_children("*","MeshInstance3D",true,false):
@@ -289,7 +335,7 @@ func _install_gate() -> void:
 	if _tier == "high" and _high_extra != null:
 		_gate.aabb = AABB(Vector3(-107.0, -43.2, -74.0), Vector3(214.0, 6.0, 49.0))
 	else:
-		_gate.aabb = AABB(Vector3(-41.,_car_origin.y-.2,_car_origin.z-1.6),Vector3(82.,2.6,6.6))
+		_gate.aabb = AABB(Vector3(-41.,_car_origin.y-.2,_car_origin.z-6.),Vector3(82.,2.6,14.))
 	add_child(_gate)
 	_gate.screen_entered.connect(_on_screen_entered)
 	_gate.screen_exited.connect(_on_screen_exited)
@@ -361,7 +407,7 @@ func _process(delta: float) -> void:
 	_apply_pose()
 
 # Complete the authored stop-and-go clip with a smooth departure and
-# arrival at the opposite edge. The second car follows half a lap behind.
+# arrival at the opposite edge. The other cars use staggered starts.
 const LOCAL_CYCLE := 20.
 const EDGE := 36.
 const CLIP_METRES := 22.30
@@ -385,6 +431,7 @@ func _local_flow() -> void:
 		for i in _roll.size():
 			_wheel_angles[i] = -travel/.322
 			_roll[i].rotation.z = _wheel_angles[i]
+	_third_car.position = _car_origin+_road_basis.x*_local_distance(fposmod(t+LOCAL_CYCLE*.25,LOCAL_CYCLE))
 	var next := fposmod(t+LOCAL_CYCLE*.5,LOCAL_CYCLE)
 	_local_car.position = _car_origin+_road_basis.x*_local_distance(next)
 	if _oncoming:
@@ -418,6 +465,7 @@ func _update_roll() -> void:
 	_wheel_angles.fill(-_car.position.x*_road_basis.x.x/dim.w)
 
 func _apply_pose() -> void:
+	_pose_residents()
 	var c := minf(_phase, float(CAR_CLIP.FRAME_COUNT - 1))
 	var k0 := int(floor(c))
 	var k1 := mini(k0 + 1, CAR_CLIP.FRAME_COUNT - 1)
@@ -450,7 +498,8 @@ func _apply_pose() -> void:
 	if _high_player != null and not _native_animation.is_empty() and not is_equal_approx(_last_high_frame,_phase):
 		_last_high_frame = _phase
 		_high_player.seek(_phase / TICK_RATE, true, true)
-		_apply_exact_high_roots()
+	# Keep breathing and turning at the kerb after the last imported key.
+	if _high_player: _apply_exact_high_roots()
 	_apply_high_signal()
 
 func _apply_exact_high_roots() -> void:
@@ -479,9 +528,12 @@ func _apply_exact_high_roots() -> void:
 				control.position.z = first+last-control.position.z
 			var walker := _walkers[i-1]
 			walker.position = control.position
-			walker.rotation.y = (PI*.5 if i==1 else -PI*.5) + (PI if _return_crossing else 0.)
+			var elapsed := fposmod(_seconds,Avenue.CYCLE)
+			var turn := smoothstep(21.+i,22.64+i,elapsed)
+			var facing := (PI*.5 if i==1 else -PI*.5) + (PI if _return_crossing else 0.)
+			walker.rotation.y = facing+PI*turn
 			var remaining := absf(last-first)-distance
-			walker.pose_on_route(distance,smoothstep(0.,.39,minf(distance,remaining)))
+			walker.pose_on_route(distance,smoothstep(0.,.39,minf(distance,remaining)),_seconds)
 
 func _apply_high_signal() -> void:
 	if _high_signal_values.is_empty():

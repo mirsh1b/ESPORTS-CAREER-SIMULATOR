@@ -9,6 +9,9 @@ const X := Vector3.RIGHT
 const Z := Vector3.BACK
 # bumper, half track including the arch, axle offset, tyre radius
 const DIM := {
+	&"panel_van":Vector4(2.331,.938,1.437,.339),
+	&"ski_wagon":Vector4(2.401,.936,1.422,.354),
+	&"sport_coupe":Vector4(2.217,.959,1.273,.353),
 	&"saloon":Vector4(2.12,.834,1.254,.31),
 	&"estate":Vector4(2.22,.862,1.32,.323),
 	&"fastback":Vector4(2.36,.922,1.406,.349),
@@ -19,6 +22,8 @@ const DIM := {
 }
 # Lens span and height. Used for both the actual lamps and the road shader.
 const LENSES := {
+	&"panel_van":Vector2(.684,.786), &"ski_wagon":Vector2(.689,.735),
+	&"sport_coupe":Vector2(.661,.669),
 	&"saloon":Vector2(.59,.643), &"estate":Vector2(.61,.673),
 	&"fastback":Vector2(.682,.667), &"crossover":Vector2(.693,.812),
 	&"wedge":Vector2(.719,.507), &"four_by_four":Vector2(.702,1.009),
@@ -26,6 +31,7 @@ const LENSES := {
 }
 # Rear lights sit below the grille on the 4x4 and above it on the coupe.
 const TAIL_HEIGHT := {
+	&"panel_van":.935, &"ski_wagon":.813, &"sport_coupe":.712,
 	&"saloon":.66, &"estate":.66, &"fastback":.83, &"crossover":.89,
 	&"wedge":.705, &"four_by_four":.669, &"tourer":.71
 }
@@ -61,10 +67,12 @@ func make(kind: StringName, body: ShaderMaterial, glass: Material, head: Materia
 	var rim := ShaderMaterial.new()
 	rim.shader = preload("res://apartment_preview/streets/common/spokes.gdshader")
 	rim.set_shader_parameter("hub",Vector2(axle,radius))
-	var metals := {&"wedge":"646677",&"four_by_four":"545968",&"tourer":"b59a72",&"fastback":"8c97a5"}
+	var metals := {&"wedge":"646677",&"four_by_four":"545968",&"sport_coupe":"c79552",&"tourer":"b59a72",&"fastback":"8c97a5"}
 	rim.set_shader_parameter("metal",Color(metals.get(model,"c4cbd0")))
 	c.materials.rim = rim
 	match model:
+		&"panel_van": _van()
+		&"sport_coupe": _coupe()
 		&"wedge": _supercar()
 		&"four_by_four": _offroad()
 		&"saloon",&"estate": _classic()
@@ -95,7 +103,7 @@ func _shell(hip: float, hood: float, tail: float, clearance: float) -> void:
 	xs.append(length_x-.065)
 	xs.append(length_x)
 	var sections: Array[PackedVector3Array] = []
-	var modern := model in [&"wedge",&"tourer",&"fastback",&"crossover"]
+	var modern := model in [&"sport_coupe",&"ski_wagon",&"wedge",&"tourer",&"fastback",&"crossover"]
 	for x in xs:
 		var dx := absf(absf(x)-axle)
 		var low := ground
@@ -161,7 +169,7 @@ func _skin(sections: Array[PackedVector3Array]) -> void:
 func _wheel(x: float, s: float) -> void:
 	var home := Vector3(x,radius,s*(width-.126))
 	var face := Vector3(x,radius,s*(width-.009))
-	var classic := model in [&"saloon",&"estate"]
+	var classic := model in [&"saloon",&"estate",&"panel_van"]
 	var rim := radius*(.595 if classic else (.69 if model==&"four_by_four" else .765))
 	var axis := AXLE
 	# Rounded shoulder, inset wheel lip and raised sidewall bead.
@@ -437,18 +445,33 @@ func _classic() -> void:
 		_plate(s,.483,.066)
 
 func _modern() -> void:
+	var wagon := model==&"ski_wagon"
 	var lifted := model==&"crossover"
 	var gt := model==&"tourer"
-	var roof := 1.661 if lifted else (1.292 if gt else 1.437)
+	var roof := 1.516 if wagon else 1.661 if lifted else (1.292 if gt else 1.437)
 	var sill := .997 if lifted else (.813 if gt else .916)
 	_shell(sill,lens.y+.093,sill-.022,.226 if lifted else .151)
-	var a := -1.873 if lifted else -1.772
+	var a := -2.087 if wagon else -1.873 if lifted else -1.772
 	var b := .894 if gt else 1.304
-	var back := -1.58 if lifted else -1.01
+	var back := -1.804 if wagon else -1.58 if lifted else -1.01
 	var front := .211 if gt else .534
 	if lifted: c.box(car,Vector3(-1.61,roof,0),Vector3(.258,.064,1.427),"body",.026)
 	_cabin(Vector2(a,b),Vector2(back,front),Vector2(sill+.042,sill+.012),roof,.697,not gt)
 	c.box(car,Vector3((back+front)*.5,roof+.037,0),Vector3(front-back-.112,.016,1.25),"glass")
+	if wagon:
+		for x: float in [-1.183,.037]:
+			c.box(car,Vector3(x,roof+.119,0),Vector3(.093,.054,1.437),"trim",.018)
+			for side: int in [-1,1]:
+				c.box(car,Vector3(x,roof+.071,side*.579),Vector3(.16,.095,.122),"alloy",.03)
+		for side: int in [-1,1]:
+			c.rod(car,Vector3(-1.309,.962,side*.839),Vector3(-1.257,roof,.696*side),.035,"body",6)
+			c.box(car,Vector3(-length_x-.06,.772,.722*side),Vector3(.056,.209,.061),"red",.02)
+		c.box(car,Vector3(-.585,roof+.194,0),Vector3(2.131,.147,.812),"trim",.071,Basis.IDENTITY,2)
+		c.box(car,Vector3(-.624,roof+.283,0),Vector3(2.092,.235,.806),"brake",.117,Basis(Z,-.042),3)
+		for side: int in [-1,1]:
+			c.box(car,Vector3(-.584,roof+.242,.407*side),Vector3(1.903,.025,.014),"trim")
+			c.box(car,Vector3(-.995,roof+.239,.414*side),Vector3(.11,.043,.018),"alloy")
+		c.box(car,Vector3(-1.835,roof,0),Vector3(.244,.063,1.429),"body",.024)
 	var grille := Vector3(length_x+.024,lens.y-.145,0)
 	if gt:
 		c.egg(car,grille,Vector3(.065,.195,.592),"trim",24,10)
@@ -515,3 +538,80 @@ func _modern() -> void:
 		c.cyl(car,Vector3(-length_x-.019,ground+.084,s*.604),.069,.137,"alloy",10,END)
 		c.cyl(car,Vector3(-length_x-.089,ground+.084,s*.604),.047,.012,"trim",10,END)
 		_plate(s,ground+.213 if gt else ground+.269,.103)
+
+# Short-wheelbase courier van with an opaque load space and split back doors.
+func _van() -> void:
+	c.swatch("amber","d58830",.45)
+	_shell(1.039,.898,1.021,.211)
+	_cabin(Vector2(-.364,1.511),Vector2(-.416,.864),Vector2(1.069,1.003),1.902,.774,false)
+	c.box(car,Vector3(-1.32,1.402,0),Vector3(1.989,1.156,1.767),"body",.093,Basis.IDENTITY,2)
+	c.box(car,Vector3(length_x,.715,0),Vector3(.138,.304,1.651),"trim",.056)
+	c.box(car,Vector3(length_x+.068,.71,0),Vector3(.044,.156,.751),"brake",.021)
+	for i in 3:
+		c.box(car,Vector3(length_x+.092,.666+.047*i,0),Vector3(.011,.013,.686),"alloy")
+	c.box(car,Vector3(-length_x,.99,0),Vector3(.036,1.443,.019),"trim")
+	for s: float in [-1.,1.]:
+		c.box(car,Vector3(length_x*s,.371,0),Vector3(.181,.285,1.813),"trim",.053)
+		c.box(car,Vector3(length_x+.084,.784,s*.667),Vector3(.064,.112,.324),"light",.026)
+		c.box(car,Vector3(-length_x,.952,s*.779),Vector3(.063,.454,.102),"red",.022)
+		c.box(car,Vector3(-length_x,1.465,s*.39),Vector3(.043,.53,.694),"trim",.021)
+		c.box(car,Vector3(-length_x-.018,1.465,s*.39),Vector3(.025,.486,.658),"glass",.011)
+		c.box(car,Vector3(-1.29,1.393,.885*s),Vector3(1.663,.79,.023),"body",.011)
+		for j in 3:
+			c.box(car,Vector3(-1.698+j*.165,1.487,.905*s),Vector3(.117,.288,.016),"brake" if j<2 else "amber",0.,Basis(Z,-.372))
+		c.box(car,Vector3(-1.29,1.153,.903*s),Vector3(1.665,.09,.017),"brake")
+		c.box(car,Vector3(-.919,1.026,.916*s),Vector3(.776,.04,.031),"trim")
+		c.box(car,Vector3(-.096,.682,.921*s),Vector3(3.783,.085,.043),"trim",.017)
+		for x: float in [-.554,-.119]:
+			c.box(car,Vector3(x,.937,.906*s),Vector3(.133,.046,.057),"trim",.019)
+		c.box(car,Vector3(-.337,.596,.903*s),Vector3(.018,.751,.027),"trim")
+		c.rod(car,Vector3(.678,1.071,.856*s),Vector3(.446,1.896,.778*s),.026,"trim",6)
+		_plate(s,.408,.098)
+	for i in 5:
+		c.box(car,Vector3(-1.257,1.988,(i-2)*.302),Vector3(1.569,.019,.063),"body",.009)
+
+# Rear-engined two-door coupe. Loft the roof and the sloped backlight as
+# one curve so the side windows meet the C pillars at every section.
+func _coupe() -> void:
+	_shell(.814,.574,.807,.145)
+	var last: Array[Vector3] = []
+	var panels := [Vector3(-1.92,.848,.806),Vector3(-1.47,1.018,.757),
+		Vector3(-.957,1.212,.683),Vector3(-.638,1.284,.624),
+		Vector3(-.39,1.308,.604),Vector3(.014,1.296,.618),
+		Vector3(.261,1.248,.638),Vector3(.983,.842,.776)]
+	for i in panels.size():
+		var p: Vector3 = panels[i]
+		var row: Array[Vector3] = [
+			Vector3(p.x,.793,-.843),Vector3(p.x,p.y-.041,-p.z),
+			Vector3(p.x,p.y,-p.z+.068),Vector3(p.x,p.y+.043,0),
+			Vector3(p.x,p.y,p.z-.068),Vector3(p.x,p.y-.041,p.z),
+			Vector3(p.x,.793,.843)]
+		if last:
+			for j in 6:
+				var glazed := (i in [2,3,7] and j in [2,3]) or (i in [3,4,5,6,7] and j in [0,5])
+				c.quad(car,last[j],row[j],row[j+1],last[j+1],"glass" if glazed else "body")
+		last = row
+	c.box(car,Vector3(.962,.806,0),Vector3(.072,.093,1.523),"body",.022)
+	c.box(car,Vector3(-1.923,.831,0),Vector3(.083,.112,1.546),"body",.038)
+	c.box(car,Vector3(-2.127,.918,0),Vector3(.229,.065,1.644),"body",.025,Basis(Z,-.208))
+	c.box(car,Vector3(-length_x,.712,0),Vector3(.096,.109,1.604),"trim",.037)
+	c.box(car,Vector3(-length_x-.053,.716,0),Vector3(.021,.036,1.561),"red")
+	c.box(car,Vector3(length_x,.296,0),Vector3(.076,.224,1.584),"trim",.027)
+	for s: float in [-1.,1.]:
+		_door_seams(s,.831,true)
+		c.rod(car,Vector3(.263,1.202,.639*s),Vector3(.981,.816,.845*s),.026,"body",6)
+		c.rod(car,Vector3(-.392,1.273,.608*s),Vector3(-.507,.833,.846*s),.029,"trim",6)
+		c.rod(car,Vector3(.618,.84,.83*s),Vector3(.493,.941,1.011*s),.024,"trim",6)
+		c.egg(car,Vector3(.493,.941,1.011*s),Vector3(.098,.061,.137),"body",12,6)
+		c.box(car,Vector3(-.459,.738,.927*s),Vector3(.142,.028,.023),"trim")
+		c.egg(car,Vector3(1.637,.643,.668*s),Vector3(.568,.162,.204),"body",18,9,Basis(Z,-.116))
+		var p := Vector3(length_x-.065,.648,.663*s)
+		var aim := Basis(Z,.377-PI*.5)
+		c.cyl(car,p,.155,.137,"body",22,aim)
+		c.cyl(car,p+aim.y*.077,.132,.023,"trim",24,aim)
+		c.loop(car,p+aim.y*.097,Vector2.ONE*.104,Vector2.ONE*.014,"light",22,5,aim)
+		c.cyl(car,p+aim.y*.099,.057,.024,"glass",16,aim)
+		c.box(car,Vector3(length_x+.044,.347,s*.581),Vector3(.027,.027,.29),"light")
+		c.cyl(car,Vector3(-length_x,.248,s*.528),.089,.175,"alloy",14,END)
+		c.cyl(car,Vector3(-length_x-.087,.248,s*.528),.073,.022,"trim",14,END)
+		_plate(s,.423,.059)

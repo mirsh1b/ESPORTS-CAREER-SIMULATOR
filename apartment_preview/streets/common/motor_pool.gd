@@ -57,9 +57,10 @@ func set_evening(evening: bool) -> void:
 	for lamp in lamps:
 		lamp.emission_energy_multiplier = 3.2 if evening else .42
 
-func contact(parent: Node3D, size: Vector2, height: float) -> void:
+func contact(parent: Node3D, size: Vector2, height: float, pedestrian := false) -> void:
 	var shadow := ShaderMaterial.new()
 	shadow.shader = preload("res://apartment_preview/streets/common/contact.gdshader")
+	shadow.set_shader_parameter("pedestrian",pedestrian)
 	var floor_mesh := PlaneMesh.new()
 	floor_mesh.size = size
 	floor_mesh.material = shadow

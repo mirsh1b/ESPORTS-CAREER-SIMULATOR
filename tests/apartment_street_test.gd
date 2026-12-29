@@ -18,6 +18,11 @@ func _run() -> void:
 		var street := room.get_node("Lighting/Street") as Street
 		var winter := street.get_node("Winter")
 		var traffic := street.get_node("StreetTraffic")
+		if id==&"middle":
+			var figures := street.get_node("OutdoorArchitecture").find_children("M_pedestrian_*","MeshInstance3D",true,false)
+			assert(not figures.is_empty())
+			for figure in figures:
+				assert(not figure.visible)
 		var wet: Array = winter.get_node("Promenade")._puddles
 		assert(wet.size() == (3 if id == &"high" else 1))
 		var fall := winter.get_node("Light drifts 1")

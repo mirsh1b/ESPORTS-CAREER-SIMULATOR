@@ -1,10 +1,32 @@
 extends SceneTree
 ## Two complete signal cycles, including each pedestrian's return journey.
 const Traffic := preload("res://apartment_preview/streets/common/traffic.gd")
+const Walk := preload("res://apartment_preview/streets/common/walk_cycle.gd")
 const Avenue := preload("res://apartment_preview/streets/high/avenue.gd")
 
 func _initialize() -> void:
 	_run.call_deferred()
+
+func _stride(actor: Walk) -> void:
+	var lift := 0.
+	for frame in 120:
+		var phase := frame/120.
+		var distance := phase*Walk.STRIDE
+		actor.pose_on_route(distance*actor.scale.x,1.,phase)
+		for i in 2:
+			var foot := actor.shoe[i]
+			var ankle := actor.shin[i].transform*(Vector3.DOWN*Walk.LIMB)
+			assert(foot.position.distance_to(ankle)<.001)
+			var heel := foot.transform*Vector3(-.071,-.085,0)
+			var toe := foot.transform*Vector3(.177,-.085,0)
+			var clearance := minf(heel.y,toe.y)
+			assert(clearance>=-.0001)
+			lift = maxf(lift,clearance)
+			if fposmod(phase+i*.5,1.)<Walk.STANCE:
+				assert(clearance<.0001)
+			if i==0 and frame>=16 and frame<=52:
+				assert(absf(foot.position.x+distance-Walk.STRIDE*Walk.STANCE*.5)<.0001)
+	assert(lift>.1)
 
 func _local_route(tier: String) -> void:
 	var traffic := Traffic.new()
@@ -12,7 +34,11 @@ func _local_route(tier: String) -> void:
 	root.add_child(traffic)
 	traffic.set_process(false)
 	var second := traffic._local_car as MeshInstance3D
+	var third := traffic._third_car
+	assert(traffic._residents.size()==(4 if tier=="starter" else 6))
 	if tier=="starter":
+		_stride(traffic._residents[0])
+		assert(third.mesh.resource_name=="panel_van")
 		assert(second.mesh.resource_name=="saloon")
 		assert(traffic._body.has_node("ExteriorTrim"))
 		var parked := 0
@@ -23,6 +49,8 @@ func _local_route(tier: String) -> void:
 				parked+=1
 		assert(parked==3)
 	else:
+		assert(traffic._residents[1].pram)
+		assert(third.mesh.resource_name=="ski_wagon")
 		assert(traffic._car.mesh.resource_name=="crossover")
 		assert(second.mesh.resource_name=="fastback")
 		assert(traffic._oncoming.mesh.resource_name=="fastback")
@@ -30,12 +58,18 @@ func _local_route(tier: String) -> void:
 	for frame in 2400:
 		traffic._process(1./60.)
 		smallest = minf(smallest,absf(second.position.x-traffic._car.position.x))
+		smallest = minf(smallest,absf(third.position.x-traffic._car.position.x))
+		smallest = minf(smallest,absf(third.position.x-second.position.x))
 		if traffic._oncoming:
 			assert(absf(traffic._oncoming.position.z-second.position.z)>2.6)
 			assert(absf(traffic._oncoming.position.z-traffic._car.position.z)>2.6)
 	assert(smallest>5.)
 	traffic.set_traffic_active(false)
+	var actor := traffic._residents.back() as Walk
+	var location := actor.transform
+	var pose := actor.shoe[0].transform
 	traffic._process(.25)
+	assert(location==actor.transform and pose==actor.shoe[0].transform)
 	assert(traffic.debug_tick_count()==2400)
 	print("Traffic OK ",tier," 2400 frames, smallest centre spacing ",smallest)
 	traffic.free()
@@ -49,6 +83,8 @@ func _run() -> void:
 	traffic.set_process(false)
 	await process_frame
 	assert(traffic._walkers.size()==2)
+	assert(traffic._residents.size()==6)
+	assert(Avenue.MODELS.has(&"sport_coupe"))
 	var smallest := INF
 	assert(traffic._high_root_nodes[0].has_node("ExteriorTrim"))
 	var fleet := traffic._avenue
@@ -74,6 +110,8 @@ func _run() -> void:
 	for frame in range(int(120*Avenue.CYCLE)):
 		traffic._process(1./60.)
 		var t := fposmod(traffic._seconds,Avenue.CYCLE)
+		if frame==26*60:
+			assert(traffic._walkers[0].basis.x.normalized().z>.999)
 		var bus := traffic._high_root_nodes[0]
 		if traffic._car.visible and bus.visible:
 			assert(absf(bus.position.x-traffic._car.position.x)>8.5)

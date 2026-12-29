@@ -10,7 +10,6 @@ var _light: Node3D
 var _puddles: Array[ShaderMaterial] = []
 var _ground: float
 var _sites: Array[Vector3] = []
-const Pedestrian := preload("res://apartment_preview/streets/common/pedestrian.gd")
 
 func build(id: StringName, road_y: float) -> void:
 	_ground = road_y
@@ -130,9 +129,6 @@ func _courtyard() -> void:
 	_sites.assign([Vector3(-14.,9.2,-22.),Vector3(-6.3,10.6,-21.7),
 		Vector3(-4.2,4.6,-22.3),Vector3(4.2,7.7,-21.9),Vector3(10.,11.,-22.),
 		Vector3(13.4,6.5,-21.6),Vector3(17.,8.5,-22.5),Vector3(-18.,13.,-23.)])
-	# Reuse the apartment's original walk cycle on the pavement between
-	# the parked cars and the lamp columns, outside the player's physics.
-	_footpath(-18.03,.067,"bd6341")
 	var last := _lantern(-14.2,-18.96,4.37)
 	for x: float in [-7.85,-.03,8.95,17.4]:
 		var next := _lantern(x,-18.96,4.37)
@@ -150,14 +146,7 @@ func _courtyard() -> void:
 		_pool(Vector3(x,_ground+.16,-27.),Vector2(5.,6.))
 		_craft.card(_light,Vector3(x,-.30,-26.81),Vector2.ONE*2.1,"aureole")
 
-func _footpath(z: float, height: float, paint: String) -> void:
-	var path := _craft.part(self,"Pavement",Vector3(-3.7,_ground+6.011+height,z+19.58))
-	var walker := Pedestrian.create(paint,"612c2a",z> -20.)
-	path.add_child(walker)
-	walker.set_process(true)
-
 func _gardens() -> void:
-	_footpath(-25.78,.114,"256471")
 	for entry: Vector2 in [Vector2(-6.19,-43.66),Vector2(2.77,-37.49)]:
 		var step := Vector3(entry.x,_ground,entry.y)
 		_pool(step+Vector3(0,.19,1.12),Vector2(5.,4.7))

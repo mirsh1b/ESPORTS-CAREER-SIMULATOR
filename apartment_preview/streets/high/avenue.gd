@@ -5,8 +5,8 @@ const MotorPool := preload("res://apartment_preview/streets/common/motor_pool.gd
 const CYCLE:=36.
 const GREEN:=350./24.
 const LANES:=[-53.04,-61.03,-65.02]
-const MODELS := [&"wedge",&"tourer",&"wedge",&"four_by_four",&"four_by_four",&"tourer"]
-const PAINT := ["acea19","782c42","ff710d","f4f1e7","202632","547599"]
+const MODELS := [&"wedge",&"sport_coupe",&"wedge",&"four_by_four",&"four_by_four",&"tourer"]
+const PAINT := ["acea19","be2331","ff710d","f4f1e7","202632","547599"]
 const COUNT:=5
 var fleets:Array[MultiMesh]=[]
 

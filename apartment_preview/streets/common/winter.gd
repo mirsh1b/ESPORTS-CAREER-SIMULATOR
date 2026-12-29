@@ -29,6 +29,10 @@ func build(id: StringName, road_y: float, geometry: Node3D, world: WorldEnvironm
 	# Keep the pavement fixed when adapting the neighbouring storey height.
 	# The shared mesh resources themselves are never modified.
 	if id == &"middle":
+		# These material groups contain only the old frozen pedestrian trio
+		# and pram. The traffic clock now owns their articulated replacements.
+		for mannequin in geometry.find_children("M_pedestrian_*","MeshInstance3D",true,false):
+			mannequin.hide()
 		geometry.scale.y = Skyline.STOREY_RATIO
 		geometry.position.y = road_y*(1.-Skyline.STOREY_RATIO)
 	_skyline.build(id,road_y)

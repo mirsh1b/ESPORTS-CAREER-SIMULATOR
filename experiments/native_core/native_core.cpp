@@ -15,6 +15,10 @@
 #include <functional>
 #include "cpu_dispatch.inc"
 #include "cuda_driver_probe.inc"
+#if defined(_WIN32)
+#include <bcrypt.h>
+#include <mutex>
+#endif
 
 namespace {
 using V=GDExtensionVariantType;
@@ -491,6 +495,9 @@ void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVa
 #include "dm_scope_frontier.inc"
 #include "official_maps.inc"
 #include "archive_cold_section.inc"
+#if defined(_WIN32)
+#include "career_digest.inc"
+#endif
 #include "career_json.inc"
 #include "career_tables.inc"
 #include "age_noop.inc"
@@ -666,6 +673,9 @@ void init(void*,GDExtensionInitializationLevel level){
         register_method(library,class_name.ptr(),&record);
     }
     archive_cold_v1::register_method(register_method,builtin,empty,hint);
+#if defined(_WIN32)
+    career_digest::register_method(register_method,empty,hint);
+#endif
     career_json::register_method(register_method,builtin,empty,hint);
     career_tables::register_method(register_method,builtin,empty,hint);
     nr_batch::DispatchKey::initialize();

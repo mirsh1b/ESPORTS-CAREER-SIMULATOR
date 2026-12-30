@@ -335,6 +335,8 @@ func _unhandled_input(event:InputEvent) -> void:
 		_request = {KEY_F:"unpack",KEY_R:"next_item",KEY_X:"take_item",KEY_Q:"park",KEY_T:"move_item",KEY_SPACE:"consume"}[k]
 	elif k == KEY_F and mode == "desk":
 		_request = "work"
+	elif k==KEY_R and mode=="desk" and _stations.has("rgb_desk"):
+		_request="rgb_desk"
 	elif k == KEY_G and mode == "desk":
 		_request = "light_desk"
 	elif k == KEY_P and mode == "desk":
@@ -400,6 +402,10 @@ func perform(action:String) -> bool:
 		return false
 	if mode=="desk" and action in ["power_desk","light_desk","stand"] and (working or work_view_weight()>0.):
 		return _withdraw(action)
+	if action=="rgb_desk" and mode=="desk" and _stations.has(action):
+		if not _toggle_fitting(station(action)):return false
+		acted.emit(action)
+		return true
 	if action == "light_desk" and mode == "desk" and _stations.has(action):
 		_begin_lamp()
 		acted.emit(action)
@@ -1024,6 +1030,8 @@ func _show_controls() -> void:
 				note = "Компьютер запускается…"
 			if _stations.has("light_desk"):
 				row.append(["G",_stations["light_desk"].get("label","Лампа")])
+			if _stations.has("rgb_desk"):
+				row.append(["R",_stations.rgb_desk.label])
 			if _monitor.active and note.is_empty():
 				note = "Мышь  ·  курсор на экране       ЛКМ  ·  щелчок"
 			if _clock < 8. and note.is_empty():

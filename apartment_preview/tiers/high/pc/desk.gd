@@ -210,6 +210,9 @@ func _notes() -> void:
 	pop()
 
 func _wires() -> void:
+	if gear.get("desk")==4:
+		super._wires()
+		return
 	var landing := Vector3(.291,.756,.088)
 	cylinder(landing,landing+UP*.0025,.020,"pc_alloy",COOL_GREY,22)
 	ring(landing+UP*.002,UP,.019,.0014,"rubber",CORD,24,7)

@@ -19,6 +19,7 @@ func _check() -> void:
 		host.add_child(station)
 		var parts:=station._desk.moving_parts
 		assert(parts.has("EdgeLights")==(level>=2))
+		assert(parts.has("RGBRemote")==(level==4))
 		if level>=2:
 			assert(parts.EdgeLights.get_child_count()==2)
 			var edge:ShaderMaterial=station._desk.mats.circuits.edge_rgb

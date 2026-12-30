@@ -9,5 +9,7 @@ void fragment() {
 	float soft = smoothstep(.04,.44,streak)*(1.-smoothstep(.44,.49,streak));
 	float thin = 1. - smoothstep(.002,.014,abs(streak-.514));
 	ALBEDO = mix(vec3(.016,.022,.032),vec3(.62,.76,.87),clamp(.19*soft+.14*thin+bevel*.55+grazing,0.,1.));
-	ALPHA = .086 + .15*soft + .096*thin + .30*bevel + .17*grazing;
+	// Polished clear glass with a cool, thicker edge and a soft reflection.
+	ALBEDO += vec3(.16,.29,.34)*bevel;
+	ALPHA = .048 + .089*soft + .043*thin + .26*bevel + .32*grazing;
 }

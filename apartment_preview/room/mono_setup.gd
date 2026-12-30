@@ -267,7 +267,7 @@ static func keyboard(d,rows:Array,volt:=false) -> void:
 	d.shade(Vector3(-.0976,.7591,.5426),.374,.169,.71)
 	d.shade(Vector3(-.0976,.7592,.545),.342,.133,.66)
 	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
-	d.box(c,Vector3(.316,.016,.112),"case_powder",Color("eff2fa") if volt else BLACK,.004)
+	d.box(c,Vector3(.316,.016,.112),"eclipse_alloy" if volt else "case_powder",Color("eff2fa") if volt else BLACK,.004)
 	d.box(c+U*.008,Vector3(.307,.002,.104),"rubber",DARK,.001)
 	# One powered diffuser behind all 68 keycaps, including the moving WASD keys.
 	d.panel(c+U*.0091,R*.299,F*.096,"setup_rgb" if volt else "tournament_light",Color("cca3ff") if volt else Color("53768b"))

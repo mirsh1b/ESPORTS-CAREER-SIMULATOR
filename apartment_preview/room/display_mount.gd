@@ -63,8 +63,11 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	var light:=OmniLight3D.new()
 	light.position=d._place*(p-F*.16)
 	light.light_color=Color("e3e7fb") if lv==1 else Color("50d3ff")
-	if lv==4:light.light_color=Color("bc89ff")
-	light.light_energy=.45 if lv==4 else .65
+	if lv==4:
+		light.light_color=Color("b38cf4")
+		light.light_size=.13
+		light.omni_attenuation=1.08
+	light.light_energy=.165 if lv==4 else .65
 	light.omni_range=.94
 	light.light_specular=.05
 	d.root.add_child(light)
@@ -173,11 +176,11 @@ static func accessories(d) -> void:
 	d.root.add_child(d.desk_bounce)
 	if d.gear.get("desk")==4:
 		d.desk_light.light_color=Color("fff6ed")
-		d.desk_light.light_energy=.78
+		d.desk_light.light_energy=.42
 		d.desk_light.spot_angle=51.
 		d.desk_light.light_size=.072
 		d.desk_bounce.light_color=Color("eaefff")
-		d.desk_bounce.light_energy=.11
+		d.desk_bounce.light_energy=.07
 		d.desk_bounce.position=d._place*Vector3(-.59,1.10,.64)
 		d.panel(emitter+F*.0166-U*.004,R*.398,-U*.004,"bulb",Color("fcf6ef"))
 		d.set_lamp(true)

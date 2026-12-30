@@ -14,6 +14,13 @@ static func desk(d) -> void:
 	var top:=Vector3(0,.733,.348)
 	d.box(top,Vector3(1.72,.044,.696),"volt_carbon",Color.WHITE,.006)
 	d.collider("BattleDesk",top,Vector3(1.72,.044,.696))
+	var badge:=Vector3(.0,.733,.696)
+	d.box(badge,Vector3(.213,.030,.003),"eclipse_alloy",Color("a7a5b1"),.0014)
+	d.box(badge+F*.0016,Vector3(.207,.026,.0015),"eclipse_alloy",Color("33343c"),.00065)
+	for s:float in [-1.,1.]:
+		d.box(badge+Vector3(s*.091,0,.0025),Vector3(.011,.001,.001),"metal",PEARL)
+	var signature:Marker3D=d.marker("EclipseDeskName",badge+F*.0028)
+	signature.basis=d._place.basis
 	for s:float in [-1.,1.]:
 		var x:=s*.716
 		for z:float in [.115,.608]:
@@ -29,7 +36,6 @@ static func desk(d) -> void:
 	d.box(mat,Vector3(1.012,.0036,.476),"rubber",Color("9593a1"),.0016)
 	d.panel(mat+U*.00192,R*1.012,F*.476,"volt_mat")
 	d.shade(Vector3(.303,.7591,.531),.113,.155,.54,true)
-	d.shade(Vector3(-.506,.75912,.509),.11,.11,.62,true)
 	d.shade(Vector3(0,.7556,.128),.25,.182,.55)
 	d.box(Vector3(0,1.24,.013),Vector3(1.84,2.48,.025),"case_powder",PEARL,.005)
 	d.panel(Vector3(0,1.24,.027),R*1.84,-U*2.48,"volt_wall")
@@ -46,34 +52,48 @@ static func _lighting(d) -> void:
 	glow.name="EdgeLights"
 	d.root.add_child(glow)
 	d.moving_parts.EdgeLights=glow
-	for i in 48:
-		var tint:=BLUE.lerp(Color("ee8dff"),i/47.)
-		for y:float in [.084,.761]:
-			d.box(Vector3((i-23.5)*.035,y,.036),Vector3(.035,.005,.006),"edge_rgb",tint)
-	for s:float in [-1.,1.]:
+	d.mats.finish_material("edge_rgb").set_shader_parameter("diffuser",true)
+	# Back rail, underside diffuser and recessed plinth. Emitters face the wall.
+	for i in 40:
+		var tint:=BLUE.lerp(Color("da9df9"),i/39.)
+		var x:=(i-19.5)*.041
+		d.box(Vector3(x,.758,.038),Vector3(.041,.003,.006),"edge_rgb",tint)
+		d.box(Vector3(x,.706,.206),Vector3(.041,.004,.013),LED,tint)
+		d.box(Vector3(x,.082,.038),Vector3(.041,.003,.005),LED,tint)
+	d.box(Vector3(0,.071,.036),Vector3(1.65,.018,.018),"case_powder",PEARL,.002)
+	for side:float in [-1.,1.]:
 		var lamp:=OmniLight3D.new()
-		lamp.position=d._place*Vector3(.56*s,.836,.188)
-		lamp.light_color=BLUE if s<0. else Color("de85ff")
-		lamp.light_energy=.33
-		lamp.light_specular=.19
-		lamp.omni_range=.83
+		lamp.position=d._place*Vector3(.48*side,.803,.096)
+		lamp.light_color=BLUE if side<0. else Color("ce89f8")
+		lamp.light_energy=.069
+		lamp.light_size=.072
+		lamp.light_specular=.08
+		lamp.omni_range=.55
+		lamp.omni_attenuation=.9
 		glow.add_child(lamp)
-	var under:=OmniLight3D.new()
-	under.position=d._place*Vector3(0,.34,.26)
+	var under:=SpotLight3D.new()
+	var source:Vector3=d._place*Vector3(0,.693,.205)
+	var target:Vector3=d._place*Vector3(0,0,.07)
+	under.transform=Transform3D(Basis.looking_at(target-source,Vector3.BACK),source)
 	under.light_color=IRIS
-	under.light_energy=.36
-	under.omni_range=1.12
+	under.light_energy=.34
+	under.light_specular=.06
+	under.spot_angle=68.
+	under.spot_range=1.12
+	under.spot_attenuation=.72
 	d.root.add_child(under)
 	d.moving_parts.Underlight=under
-	# Keep the prints and shelf readable above the monitor's pool of light.
+	# Warm indirect spill from the upper shelf shares the lamp switch.
 	var wash:=OmniLight3D.new()
-	wash.position=d._place*Vector3(.0,2.035,.61)-under.position
-	wash.light_color=Color("fce5ff")
-	wash.light_energy=.55
-	wash.light_specular=.14
-	wash.omni_range=1.38
-	wash.omni_attenuation=.72
-	under.add_child(wash)
+	wash.position=d._place*Vector3(-.26,1.801,.338)
+	wash.light_color=Color("fff1e9")
+	wash.light_energy=.38
+	wash.light_specular=.08
+	wash.light_size=.19
+	wash.omni_range=1.14
+	wash.omni_attenuation=.55
+	d.root.add_child(wash)
+	d.moving_parts.ShelfLight=wash
 
 static func _gallery(d) -> void:
 	for i in 3:
@@ -81,7 +101,8 @@ static func _gallery(d) -> void:
 		d.box(p,Vector3(.289,.432,.026),"case_powder",PEARL,.004)
 		d.panel(p+F*.0132,R*.271,-U*.411,"eclipse_prints",Color.WHITE,Rect2((i+.005)/3.,.004,.33,.992))
 	d.box(Vector3(-.316,1.533,.134),Vector3(1.076,.03,.214),"case_powder",PEARL,.004)
-	d.box(Vector3(-.316,1.517,.123),Vector3(.975,.003,.014),LED,Color("ffe2c9"))
+	d.box(Vector3(-.316,1.549,.105),Vector3(.96,.002,.013),"bulb",Color("ffe1c1"))
+	d.box(Vector3(-.316,1.517,.123),Vector3(.975,.003,.014),"bulb",Color("ffe2c9"))
 	d._moving_begin("Blades")
 	for x:float in [-.516,-.125]:
 		d.box(Vector3(x,1.553,.139),Vector3(.093,.01,.095),"metal",BLACK,.004)
@@ -99,7 +120,7 @@ static func _gallery(d) -> void:
 			d.ring(guard+dir*(.016+.012*j),dir,.014,.0016,"enamel",Color("afa9b1"),12,4)
 	d._moving_end()
 	d.box(Vector3(.575,2.12,.128),Vector3(.58,.029,.202),"case_powder",PEARL,.005)
-	d.box(Vector3(.575,2.104,.146),Vector3(.506,.004,.013),LED,Color("ffe6d2"))
+	d.box(Vector3(.575,2.104,.146),Vector3(.506,.004,.013),"bulb",Color("ffe6d2"))
 	_vine(d,Vector3(.358,2.135,.145),.625)
 	_vine(d,Vector3(-.809,1.548,.147),.47)
 	d._moving_begin("Headsets")
@@ -135,12 +156,35 @@ static func _vine(d,p:Vector3,length:float) -> void:
 		d.tube(stem,.0026,"rubber",Color("293f2d"),5,2)
 
 static func accessories(d) -> void:
-	var knob:=Vector3(-.508,.76,.509)
-	d.cylinder(knob,knob+U*.007,.036,"metal",BLACK,40)
-	d.ring(knob+U*.007,U,.030,.002,LED,IRIS,40,7)
-	d.cylinder(knob+U*.006,knob+U*.034,.026,"volt_metal",Color("848789"),40)
-	d.ring(knob+U*.034,U,.025,.001,"metal",Color("acaeb0"),40,6)
-	for i in 44:
-		var p:=knob+.026*(R*cos(TAU*i/44.)+F*sin(TAU*i/44.))
-		d.cylinder(p+U*.009,p+U*.032,.00075,"metal",BLACK,5)
-	d.box(knob+Vector3(0,.034,-.018),Vector3(.002,.001,.012),"enamel",IRIS)
+	# Handheld remote, sitting on the mat to the left of the keyboard.
+	var base:=Vector3(-.406,.759,.523)
+	d.shade(base+U*.0004,.099,.156,.66,true)
+	d.push(base,Basis(U,-.19))
+	d.box(U*.005,Vector3(.069,.010,.125),"rubber",BLACK,.005)
+	d.box(U*.011,Vector3(.068,.008,.124),"eclipse_alloy",Color("a3a6bc"),.0038)
+	d.box(U*.015,Vector3(.065,.005,.121),"case_powder",Color("212331"),.0024)
+	var key:=U*.0175+F*.013
+	d.ring(key,U,.023,.0012,"eclipse_alloy",Color("c4cada"),40,6)
+	d.cylinder(key,key+U*.001,.022,"rubber",BLACK,40)
+	d._moving_begin("RGBButton")
+	d.cylinder(key,key+U*.0065,.020,"case_powder",Color("48495b"),40)
+	var symbol:=key+U*.0068
+	var arc:=PackedVector3Array()
+	for i in 29:
+		var a:=lerpf(.52,TAU-.52,i/28.)
+		arc.append(symbol+(R*sin(a)-F*cos(a))*.009)
+	d.tube(arc,.001,"enamel",PEARL,6)
+	d.tube([symbol-F*.011,symbol-F*.001],.001,"enamel",PEARL,6)
+	d._moving_end()
+	for i in 15:
+		var tint:=BLUE.lerp(Color("f099ed"),i/14.)
+		d.box(Vector3((i-7)*.003,.0179,-.033),Vector3(.003,.001,.005),LED,tint)
+	for i in 3:
+		d.box(Vector3(0,.0176,.043+i*.003),Vector3(.027,.0009,.001),"rubber",EDGE)
+	var remote:=preload("res://apartment_preview/room/rgb_remote.gd").new()
+	remote.name="RGBRemote"
+	remote.position=d._place*symbol
+	remote.button=d.moving_parts.RGBButton
+	d.root.add_child(remote)
+	d.moving_parts.RGBRemote=remote
+	d.pop()

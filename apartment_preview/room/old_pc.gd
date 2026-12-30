@@ -4,6 +4,7 @@ extends RefCounted
 ## game browser, login or data from the real computer is used. Sitting, turning
 ## the box on, waiting for the LCD and actually working are independent actions.
 const Desk := preload("res://apartment_preview/room/desk.gd")
+const Remote:=preload("res://apartment_preview/room/rgb_remote.gd")
 const BUTTON := Vector3(.611,.2615,.509)
 const BOOT_SECONDS := 2.45
 const PUSH := .060
@@ -24,11 +25,14 @@ var _press := RELEASE
 var _output := -1.0
 var _leds := {}
 var _parts := {}
+var remote:Remote
 
 func fit(host: Node3D, desk: Desk) -> void:
 	_room = host
 	_desk = desk
 	_parts = desk.moving_parts
+	remote=_parts.get("RGBRemote")
+	if remote:remote.changed.connect(_sync_rgb)
 	const SPEED:=[0.,1.,1.5,2.,3.]
 	boot_rate=1.+.21*SPEED[desk.gear.get("ssd",0)]+.09*SPEED[desk.gear.get("cpu",0)]
 	for id in POWER_LEDS+["display","post","start","meter_ink"]:
@@ -57,16 +61,20 @@ func _led(id: String, strength: float) -> void:
 		mat.emission_energy_multiplier=strength
 
 func _lighting(enabled:bool) -> void:
-	_desk.mats.power_lights(enabled)
-	if _parts.has("CaseGlow"):_parts.CaseGlow.visible=enabled
-	if _parts.has("CaseLight"):_parts.CaseLight.visible=enabled
-	if _parts.has("EdgeLights"):_parts.EdgeLights.visible=enabled
-	if _parts.has("DeskWash"):_parts.DeskWash.visible=enabled
+	if remote:remote.powered=enabled
+	_apply_rgb(enabled and (not remote or remote.enabled))
 	if _parts.has("Wallpaper"):_parts.Wallpaper.visible=false
 	_glass_reflection(false)
-	if _parts.has("Underlight"):_parts.Underlight.visible=enabled
-	if _parts.has("BiasLight"):_parts.BiasLight.visible=enabled
 	if _parts.has("Portrait"):_parts.Portrait.visible=false
+
+func _sync_rgb() -> void:
+	_apply_rgb(remote.powered and remote.enabled)
+
+# Never touch the LCD, desktop, fan motors or task lamp from the remote.
+func _apply_rgb(enabled:bool) -> void:
+	_desk.mats.power_lights(enabled)
+	for key in ["CaseGlow","CaseLight","EdgeLights","DeskWash","Underlight","BiasLight"]:
+		if _parts.has(key):_parts[key].visible=enabled
 
 func _off() -> void:
 	_lighting(false)

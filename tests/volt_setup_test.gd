@@ -8,7 +8,44 @@ const CareerRoom=preload("res://apartment_preview/career_room.gd")
 func _initialize() -> void:
 	call_deferred("_test")
 
+const BADGES:={"chair":["EclipseChairName",.099,.026],"desk":["EclipseDeskName",.158,.021],"case":["EclipseCaseName",.113,.023]}
+
+func _check_names(host:Node) -> void:
+	for value:String in ["i","Игрок_Тест", "W".repeat(48), "ДлинноеИмяИгрока_123456789"]:
+		Honors.refresh(host,{"player_name":value})
+		for spec:Array in BADGES.values():
+			var anchor:=host.find_child(spec[0],true,false)
+			assert(anchor and anchor.get_child_count()==1)
+			var label:=anchor.get_node("Signature") as Label3D
+			assert(label.text==value)
+			var rect:=label.font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,label.font_size)*label.pixel_size
+			assert(rect.x<=spec[1]+.00001 and rect.y<=spec[2]+.00001)
+	Honors.refresh(host,{"faceit_accounts":{"active":"main","own":{"main":{"name":"Игрок"}}}})
+	for spec:Array in BADGES.values():
+		assert(host.find_child(spec[0],true,false).get_node("Signature").text=="Игрок")
+	Honors.refresh(host,{})
+	for spec:Array in BADGES.values():
+		assert(host.find_child(spec[0],true,false).get_child_count()==0)
+
+func _check_separate_upgrades() -> void:
+	for item:String in BADGES:
+		var host:=Node3D.new()
+		root.add_child(host)
+		var gear:={"desk":1,"chair":1,"case":1,"monitor":1}
+		gear[item]=4
+		host.set_meta("pc_setup",gear)
+		var station:=Station.new()
+		host.add_child(station)
+		Honors.refresh(host,{"player_name":"Player"})
+		for key:String in BADGES:
+			var anchor:=host.find_child(BADGES[key][0],true,false)
+			assert(is_instance_valid(anchor)==(key==item))
+			if anchor:assert(anchor.get_node("Signature").text=="Player")
+		assert(is_instance_valid(station._pc.remote)==(item=="desk"))
+		host.free()
+
 func _test() -> void:
+	create_timer(45.).timeout.connect(func():quit(1))
 	var c:={"player_name":"Player","pro_career":{"contract":{"tag":"NVP"}},
 		"tournaments":{"player_titles":0,"archive":[
 			{"champion":"NVP","finished":true,"name":"Bench","matches":[{"player_tag":""}]},
@@ -33,6 +70,7 @@ func _test() -> void:
 	host.set_meta("pc_setup",gear)
 	var station:=Station.new()
 	host.add_child(station)
+	_check_names(host)
 	Honors.refresh(host,c)
 	var mount:=host.find_child("VoltHonors",true,false)
 	assert(mount.get_meta("record")==record)
@@ -45,6 +83,8 @@ func _test() -> void:
 	c.faceit_accounts={"active":"main","own":{"main":{"name":"Игрок"}}}
 	Honors.refresh(host,c)
 	assert(not is_instance_valid(initial))
+	for spec:Array in BADGES.values():
+		assert(host.find_child(spec[0],true,false).get_node("Signature").text=="Player")
 	assert(mount.get_meta("record").tag=="VRS005" and mount.get_meta("record").nick=="Игрок")
 	assert(mount.find_children("*","Sprite3D",true,false).size()==1)
 	c.pro_career.contract={}
@@ -81,5 +121,7 @@ func _test() -> void:
 	for key in ["volt_wall","volt_carbon","setup_rgb"]:
 		assert(is_zero_approx(station._mats.circuits[key].get_shader_parameter("circuit")))
 	host.free()
+	_check_separate_upgrades()
+	print("PASS: size, fallback and separate T4 engravings")
 	print("PASS: VOLT honors, club changes, device power, seating and inputs")
 	quit()

@@ -45,7 +45,11 @@ const LIGHT_SHADERS:={
 	"tournament_wall":preload("res://apartment_preview/room/tournament_wall.gdshader")
 }
 var circuits:Dictionary={}
+const Upholstery:=preload("res://apartment_preview/room/eclipse_upholstery.gdshader")
 const FINISH_SHADERS:={
+	"eclipse_alloy":preload("res://apartment_preview/room/eclipse_alloy.gdshader"),
+	"eclipse_nappa":Upholstery,
+	"eclipse_suede":Upholstery,
 	"mono_idle":preload("res://apartment_preview/room/mono_idle.gdshader"),
 	"volt_glass":preload("res://apartment_preview/room/volt_glass.gdshader"),
 	"volt_metal":preload("res://apartment_preview/room/volt_metal.gdshader"),
@@ -73,6 +77,9 @@ func finish_material(id:String) -> Material:
 		if not finishes.has(id):
 			var material:=ShaderMaterial.new()
 			material.shader=FINISH_SHADERS[id]
+			if material.shader==Upholstery:
+				material.set_shader_parameter("hide",_image("starter_grain"))
+				material.set_shader_parameter("suede",id=="eclipse_suede")
 			finishes[id]=material
 		return finishes[id]
 	if not LIGHT_SHADERS.has(id):return get_surface(id)
@@ -279,11 +286,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.rim_tint=.84
 			n="weave"
 			m.normal_scale=.42
-		"seat_nappa","eclipse_nappa":
-			if id=="eclipse_nappa":
-				m.rim_enabled=true
-				m.rim=.36
-				m.rim_tint=.5
+		"seat_nappa":
 			m.roughness=.56
 			m.metallic_specular=.32
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -392,6 +395,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.normal_scale = .552
 		"print", "books", "poster", "landscape", "workshop", "eclipse_prints":
 			m.albedo_texture = _image(id)
+			if id=="eclipse_prints":m.albedo_color=Color(1.48,1.48,1.48)
 			m.roughness = 0.72
 			m.metallic_specular = 0.22
 			m.texture_repeat = false

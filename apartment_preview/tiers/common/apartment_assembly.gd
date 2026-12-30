@@ -101,6 +101,8 @@ static func snapshot(n:Node3D) -> Dictionary:
 		var id:String=metadata.get("id","")
 		if id.begins_with("window_"):
 			states[id]=bool(metadata.get("open",false))
+		elif id=="rgb_desk":
+			states[id]=metadata.enabled
 		elif id=="bath_fold":
 			states[id]=bool(fixture.get("closed"))
 	return states

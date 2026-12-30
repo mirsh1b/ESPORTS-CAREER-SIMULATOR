@@ -49,7 +49,42 @@ static func snapshot(c:Dictionary) -> Dictionary:
 		wins.append({"name":"","pro":false})
 	return {"tag":tag,"nick":nick if not tag.is_empty() else "","wins":wins,"total":titles+amateur}
 
+# Mount each signature locally so it follows the swivel, desk or glass hinge.
+static func _signature(apartment:Node,id:String,value:String,width:float,height:float) -> void:
+	var anchor:=apartment.find_child(id,true,false) as Marker3D
+	if not anchor:return
+	var label:=anchor.get_node_or_null("Signature") as Label3D
+	if value.is_empty():
+		if label:label.free()
+		return
+	if label and label.text==value:return
+	if not label:
+		label=Label3D.new()
+		label.name="Signature"
+		label.font_size=96
+		label.outline_size=0
+		label.double_sided=false
+		label.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		label.modulate=Color("dfdce5")
+		label.autowrap_mode=TextServer.AUTOWRAP_OFF
+		anchor.add_child(label)
+	var typeface:=FontVariation.new()
+	typeface.base_font=BOLD
+	typeface.set_spacing(TextServer.SPACING_GLYPH,9 if value.length()<12 else 2)
+	label.font=typeface
+	label.text=value
+	var bounds:=typeface.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,96)
+	label.pixel_size=minf(width/maxf(1.,bounds.x+12.),height/maxf(1.,bounds.y))
+
 static func refresh(apartment:Node,career:Dictionary) -> void:
+	var name:=str(career.get("player_name","")).strip_edges()
+	if name.is_empty():
+		var accounts:Dictionary=career.get("faceit_accounts",{})
+		name=str(accounts.get("own",{}).get(accounts.get("active",""),{}).get("name","")).strip_edges()
+	name=name.replace("\n"," ").replace("\r"," ").replace("\t"," ")
+	_signature(apartment,"EclipseChairName",name,.099,.026)
+	_signature(apartment,"EclipseDeskName",name,.158,.021)
+	_signature(apartment,"EclipseCaseName",name,.113,.023)
 	var mount:=apartment.find_child("VoltHonors",true,false) as Node3D
 	if not mount:return
 	var data:=snapshot(career)

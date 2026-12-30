@@ -18,7 +18,7 @@ var height:float
 
 func build(d,lv:int) -> void:
 	level=lv
-	tone=[Color.WHITE,Color("292c35"),Color("333640"),Color("292632"),Color("383743")][lv]
+	tone=[Color.WHITE,Color("292c35"),Color("333640"),Color("292632"),Color("3a3b47")][lv]
 	fabric=["","starter_hide",Mono.HIDE,"seat_nappa","eclipse_nappa"][lv]
 	height=[0.,.774,.778,.728,.824][lv]
 	_cushion(d)
@@ -305,7 +305,14 @@ func _back(d) -> void:
 			for i in range(16,49):
 				join.append(_skin(i,row+3.*absf(i/32.-1.),false)-REAR*.0017)
 			Mono.stitch(d,join,Color("b1aac7"))
-		_eclipse_pads(d)
+		preload("res://apartment_preview/room/eclipse_cushions.gd").straps(d,self)
+		_rear_badge(d)
+		var crest:=Vector3(0,1.179,.241)
+		d.box(crest,Vector3(.119,.041,.013),fabric,Color("212229"),.006)
+		for side:float in [-1.,1.]:
+			d.box(crest+Vector3(side*.054,0,-.0068),Vector3(.0012,.012,.0012),"starter_thread",PEARL)
+		var mark:Marker3D=d.marker("EclipseChairName",crest-REAR*.0074)
+		mark.rotation.y=PI
 	if level==3:
 		d.box(Vector3(0,.427+height*.885,.222),Vector3(.226,.107,.068),fabric,tone,.032)
 		d.box(Vector3(0,.427+height*.86,.329),Vector3(.077,.024,.004),"rubber",TRIM,.0019)
@@ -435,32 +442,7 @@ func _mechanism(d) -> void:
 			d.box(Vector3(x+s*.033,.614,-.059),Vector3(.014,.013,.043),"rubber",TRIM,.004)
 			d.ring(hinge+SIDE*s*.027,SIDE,.029,.0018,"metal",PEARL,24,6)
 
-# Magnetic neck cushion and lumbar pad use the same seam paths as their covers.
-func _eclipse_pads(d) -> void:
-	for head:bool in [true,false]:
-		var origin:=_skin(32.,64. if head else 15.,false)-REAR*.018
-		d.push(origin,Basis(SIDE,.11 if head else -.095))
-		var points:=PackedVector3Array()
-		var colors:=PackedColorArray()
-		for j in 33:
-			var angle:=TAU*j/32.
-			for i in 49:
-				var u:=(i-24.)/24.
-				var p:=Mono._pad(u,angle,head)
-				points.append(p)
-				var inset:=smoothstep(.72,.79,absf(u))
-				colors.append(tone.lightened(.08).lerp(PEARL,inset).darkened(.25*pow(u,8.)))
-		d.drape(points,49,fabric,tone,Rect2(0,0,2.,2.),false,colors)
-		if head:
-			var face:=Mono._pad(0.,0.,true)-REAR*.001
-			d.ring(face,REAR,.017,.0015,"starter_thread",PEARL,36,6)
-			d.ring(face+SIDE*.005+UP*.003,REAR,.012,.0009,"starter_thread",Color("bba9e8"),28,5)
-		for edge in [6,42]:
-			var seam:=PackedVector3Array()
-			for j in 33:seam.append(points[j*49+edge])
-			d.tube(seam,.0016,fabric,TRIM,7)
-			Mono.stitch(d,seam,PEARL)
-		d.pop()
+func _rear_badge(d) -> void:
 	var badge:=_skin(32.,63.,true)+REAR*.002
 	d.ring(badge,REAR,.018,.0014,"metal",PEARL,32,5)
 	d.ring(badge+SIDE*.005+UP*.003,REAR,.013,.0008,"metal",PIPING,24,5)

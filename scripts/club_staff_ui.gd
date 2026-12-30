@@ -5,7 +5,7 @@ const K = preload("res://scripts/hltv_teams/kit.gd")
 
 # Separate from the table so sorting, search, pagination and player actions
 # never count or re-order a staff member. Also usable in fixed HLTV cards.
-static func bar(parent: Control,tag: String,compact: bool=false) -> HBoxContainer:
+static func bar(parent: Control,tag: String,compact: bool=false,talk: Callable=Callable()) -> HBoxContainer:
 	var strip:=HBoxContainer.new()
 	strip.name="ClubStaff_"+tag
 	strip.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -66,9 +66,17 @@ static func bar(parent: Control,tag: String,compact: bool=false) -> HBoxContaine
 			button.name="StaffProfile"
 			button.flat=true
 			button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+			button.add_theme_stylebox_override("hover",K.skin(Color(tint,0.12),tint,5))
+			if talk.is_valid():
+				button.name="SquadTalkScout" if scout else "SquadTalkCoach"
+				button.tooltip_text=cell.tooltip_text+(" · Запросить отчёт" if scout else " · Поговорить")
+				button.accessibility_name=button.tooltip_text
+				button.add_theme_stylebox_override("focus",K.skin(Color.TRANSPARENT,tint,5,2))
+				button.pressed.connect(talk.bind(slot))
+				cell.add_child(button)
+				continue
 			button.tooltip_text=cell.tooltip_text+" · Открыть FACEIT"
 			button.accessibility_name=button.tooltip_text
-			button.add_theme_stylebox_override("hover",K.skin(Color(tint,0.12),tint,5))
 			var target:=str(slot.get("profile",slot.id))
 			if target.is_empty():
 				button.tooltip_text="Открыть отдел скаутинга в LINK"

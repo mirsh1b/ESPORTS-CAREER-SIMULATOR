@@ -37,6 +37,10 @@ func _init(career: Dictionary) -> void:
 	var since := _human_start(career,str(human.team),day)
 	if since > 0: _current["you"] = {"tag":human.team,"start":since}
 
+func start_for(tag:String,id:String)->int:
+	var stint:=_dict(_current.get(id))
+	return int(stint.start) if stint.get("tag")==tag else 0
+
 static func _human_start(career: Dictionary,tag: String,day: int) -> int:
 	var pro := _dict(career.get("pro_career"))
 	var start := _number(_dict(pro.get("contract")).get("start"))
@@ -111,10 +115,10 @@ func annotate(cache: Dictionary,tag: String,lineup: Array) -> void:
 	var cutoff := maxi(int(index.cutoff),int(index.uncertain.get(tag,0)))
 	var seen := {}
 	for member in lineup:
-		var stint := _dict(_current.get(member.id))
-		if stint.get("tag") != tag: continue
-		member.stint_start = stint.start
-		if int(stint.start) > cutoff: seen[member.id] = {}
+		var start:=start_for(tag,member.id)
+		if start==0: continue
+		member.stint_start = start
+		if start > cutoff: seen[member.id] = {}
 	if seen.is_empty(): return
 	for m in index.clubs.get(tag,[]):
 		var side := 0 if m.a == tag else 1

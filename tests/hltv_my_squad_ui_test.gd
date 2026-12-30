@@ -75,6 +75,30 @@ func sample(k:int)->Array:
 		rows.append({"day":90+i,"map":["NUKE","MIRAGE","ANCIENT","INFERNO","ANUBIS"][i],"won":(i+k)%3!=0,"kills":12+(i*2+k)%9,"deaths":13+(i+k)%7,"rounds":23,"damage":1300+i*150+k*100,"score":"13:10","profile_match_id":"squad-qa-%d-%d"%[k,i]})
 	rows.append({"day":0,"generated_history":true,"won":true,"kills":100,"deaths":1})
 	return rows
+func official_sample(ids:Array,rival:String)->Dictionary:
+	var archive:={"serial":7,"discarded":0,"maps":[]}
+	for i in 7:
+		var rows:=[]
+		for j in 10:
+			var own:=j<5
+			var id:String=ids[j] if own else "npc_opponent_"+str(j)
+			rows.append([id,"Игрок "+str(j),i%2 if own else 1-i%2,15+j,10+j*2,5,1600-40*j,5,14,1.25-.09*j if i>0 else 4.0,"AWP"])
+		archive.maps.push_front({"id":i+1,"day":94+i if i>0 else 1,"a":"VRS001" if i%2==0 else rival,"b":rival if i%2==0 else "VRS001",
+			"map":"NUKE" if i%2==0 else "MIRAGE","event":"OFFICIAL","tier":"T1","score_a":13,"score_b":7,"rounds":20,"rows":rows})
+	return archive
+
+func practice_sample(ids:Array)->Array:
+	var history:=[]
+	for i in 8:
+		var board:=[]
+		for j in ids.size():
+			if j==4 or (j==3 and i%2==0):continue
+			board.append({"id":ids[j],"team":1,"rating":0.95+.12*j,"kills":12+j,"deaths":15,"damage":1200+100*j})
+		var result:={"map":"DUST2","our_score":13 if i==7 else 7,"enemy_score":7 if i==7 else 13,"won":i==7,"scoreboard":board}
+		var report:=Room.Life.scrim_report(result,1,"VRS042",{"key":"VRS001"},{},20)
+		history.push_front({"kind":"SCRIM" if i!=1 else "CUP","day":1 if i==0 else 93+i,"report":report})
+	return history
+
 func _run()->void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--squad-frames="):out=arg.trim_prefix("--squad-frames=")
@@ -141,6 +165,8 @@ func _run()->void:
 	if not await open_roster():return
 	var prev_ids:Array=room().members.map(func(x:Dictionary):return str(x.item.id))
 	if not check(prev_ids.size()==5 and "you" in prev_ids,"Нет полной пятёрки с игроком"):return
+	for deal in career.club_market.clubs.VRS001.roster:
+		deal.signed_day=2
 	for i in prev_ids.size():
 		var pid:String=prev_ids[i]
 		if pid=="you":career.faceit_history=sample(i)
@@ -148,14 +174,24 @@ func _run()->void:
 			var npc:=Accounts.owner(career,pid)
 			npc.history=sample(i);npc.matches=55+i*8
 	await refresh()
-	var before:=var_to_bytes([state.contract,career.faceit_history,career.day])
+	if not check(room().members.all(func(x):return x.stats.count==0 and x.stats.last_five.is_empty()),"Матчи FACEIT попали в пустой архив HLTV"):return
+	var rival:=str(room().fixture.get("opponent","VRS042"))
+	career.pro_stats=official_sample(prev_ids,rival)
+	var log:={"scrims":7,"history":practice_sample(prev_ids)}
+	Room.Life.state(career).teams.VRS001=log
+	await refresh()
+	var before:=var_to_bytes([state.contract,career.faceit_history,career.pro_stats,log,career.day])
 	for size_px:Vector2i in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1050,900),Vector2i(760,900)]:
 		var anchor:=room().find_child("HLTVRosterContract",true,false) as Button
 		anchor.grab_focus()
 		root.size=size_px;await frames(13)
 		if not check(root.gui_get_focus_owner()!=null and root.gui_get_focus_owner().name=="HLTVRosterContract","Фокус при перестроении"):return
 		if not check_layout():return
-		if not check(room().members.all(func(x:Dictionary):return x.stats.count==5 and x.stats.last_five.size()==5),"Глубина/предыстория"):return
+		for member in room().members:
+			var v:Dictionary=member.stats
+			var j:=int(member.index)-1
+			if not check(v.count==6 and is_equal_approx(v.rating,1.25-.09*j) and v.kd==float(15+j)/(10+2*j) and v.adr==80-2*j and v.winrate==50,"Статистика HLTV за период в клубе: "+str(v)):return
+			if not check(v.last_five.size()==5 and v.last_five[0].day==96 and v.last_five[-1].day==100 and v.last_five[-2].score=="7:13" and v.last_five.back().won,"Порядок карт и сторона команды"):return
 		if size_px.x==760:
 			if not check(room().band==0,"Компактные строки недоступны"):return
 			var metrics:=room().find_children("SquadCompactMetric*","Label",true,false)
@@ -165,8 +201,39 @@ func _run()->void:
 				if not check(l.size.x+1>=l.get_theme_font("font").get_string_size(l.text,HORIZONTAL_ALIGNMENT_LEFT,-1,l.get_theme_font_size("font_size")).x,"Обрезано значение "+l.text):return
 		if size_px.x==1050 and not check(room().band==1,"Узкое окно не перестроено"):return
 		await snap("squad-%d"%size_px.x)
+		if not await pointer("SquadScrims"):return
+		var practice:Dictionary=room().members[0].stats
+		if not check(room().scrims and practice.count==6 and is_equal_approx(practice.rating,.95) and practice.kd==.8 and practice.adr==60 and roundi(practice.winrate)==83,"Статистика праков за период в клубе"):return
+		if not check(practice.last_five.size()==5 and practice.last_five[0].day==96 and practice.last_five[-1].score=="7:13" and not practice.last_five[-1].won,"Форма на праках"):return
+		if not check(room().members[3].stats.count==3 and room().members[4].stats.count==0 and not room().members[4].stats.has("rating"),"Пропущенные праки"):return
+		if not check_layout():return
+		await snap("practice-%d"%size_px.x)
+		if not await pointer("SquadHLTV"):return
+		if not check(not room().scrims and room().members[0].stats.rating==1.25,"Возврат к официальной статистике"):return
 		print("SQUAD_SIZE ",size_px," band=",room().band," workspace=",room().size)
 	root.size=Vector2i(1920,1080);await frames(12)
+	for who in ["Coach","Scout"]:
+		if not await pointer("SquadTalk"+who):return
+		var dialog:=game.get_node_or_null("SquadStaffTalk")
+		if not check(dialog!=null and game.active_page=="ROSTER","Отдельное окно штаба "+who):return
+		var peer:=str(dialog.staff.id)
+		if not check(peer==("npc_staff_24267" if who=="Coach" else "npc_scout_VRS001"),"Контакт штаба"):return
+		for topic in [1,2,0]:
+			if not await pointer("StaffTopic"+str(topic)):return
+			if not check(dialog.answer.get_child_count()>0 and dialog.topics[topic].button_pressed,"Ответ штаба"):return
+			await snap("staff-%s-%d"%[who,topic])
+		if not await pointer("StaffLink"):return
+		if not check(game.active_page=="SOCIAL" and game.social_tab=="LINK_DM" and game.link_dm_peer==peer,"Маршрут LINK "+who):return
+		if not await open_roster():return
+	if not await pointer("SquadScrims"):return
+	if not await pointer("SquadTalkCoach"):return
+	var review:=game.get_node("SquadStaffTalk")
+	if not check(review.practice and review.personal.last_five.back().map=="DUST2","Разбор прака у тренера"):return
+	await snap("staff-practice")
+	if not await pointer("StaffTopic1"):return
+	if not await pointer("StaffClose"):return
+	if not await pointer("SquadHLTV"):return
+	if not check(game.get_node_or_null("SquadStaffTalk")==null and game.active_page=="ROSTER","Закрытие окна штаба"):return
 	if not await pointer("HLTVRosterHeroProfile_2"):return
 	var profile:=str(game.get("profile_id"))
 	var pending:Dictionary=game.get_meta("pending_faceit_profile",{})
@@ -182,9 +249,9 @@ func _run()->void:
 	if not await open_roster():return
 	if not await pointer("HLTVRosterContract"):return
 	if not check(game.get("active_page")=="CAREER" and game.get_meta("cyber_career_tab","")=="DYNAMICS" and game.get_meta("CareerDynamicsViews",-1)==0,"Маршрут к контракту"):return
-	if not check(before==var_to_bytes([state.contract,career.faceit_history,career.day]),"Изменилась карьера из-за просмотра"):return
+	if not check(before==var_to_bytes([state.contract,career.faceit_history,career.pro_stats,log,career.day]),"Изменилась карьера из-за просмотра"):return
 	state.bench_since=90
 	if not await open_roster():return
 	if not check(room().benched and not room().members.any(func(x:Dictionary):return x.item.id=="you"),"Запас ошибочно выдан за основу"):return
-	print("PASS: native browser → HLTV → My lineup; 5 sizes, focus retained; draft, locked/open recruitment, joined mix/private alias, starter/bench, five real stats snapshots, profile, schedule and contract routes, no clock/contract/history changes")
+	print("PASS: HLTV / scrims, five sizes, coach and scout topics, LINK routes, starter/bench, amateur privacy, no clock/contract/history changes")
 	game.queue_free();await frames();saves.call("leave_slot");saves.call("delete_slot",1);quit()

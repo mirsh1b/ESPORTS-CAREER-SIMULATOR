@@ -23,6 +23,9 @@ var kitchen
 var _presenting:=false
 var _bag_motion:Tween
 var _bag_hand:=false
+var _empty_bag:Node3D
+var _fold:Tween
+var _spacing:=.68
 var _transfers:Array[Dictionary]=[]
 var _guide:Tween
 var confirm_until:=0
@@ -90,7 +93,7 @@ func _pickup_after_step():
 		apt_interact(player)
 
 func _bag_target() -> Transform3D:
-	return chamber.global_transform*Transform3D(Basis(Vector3.UP,.13),Vector3(-.397,.646,.544))
+	return chamber.global_transform*Transform3D(Basis.from_euler(Vector3(-.74,.44,-.06)),Vector3(-.365,.926,.383))
 
 func _move_bag(target:Transform3D,seconds:float):
 	if _bag_motion and _bag_motion.is_valid(): _bag_motion.kill()
@@ -100,18 +103,24 @@ func _move_bag(target:Transform3D,seconds:float):
 # The door uses the right hand. The left supports the bag at the side of
 # the cabinet until control goes back to the full-body walking rig.
 func update_bag_pose():
-	if not is_instance_valid(bag): return
+	var held:=bag if is_instance_valid(bag) else _empty_bag
+	if not is_instance_valid(held): return
 	if serving and not _drink_parts.is_empty(): return
 	var at_fridge:bool=player.mode=="fridge" or player.phase in ["open","close"]
-	if at_fridge and carrying():
+	if at_fridge and (carrying() or is_instance_valid(_empty_bag)):
 		if not _presenting:
 			_presenting=true
 			_move_bag(_bag_target(),.28)
+			player.notice("F · Разложить покупки",1.4)
 		var left=kitchen.left
 		left.visible=true
 		_bag_hand=true
-		var frame:=bag.global_basis.orthonormalized()
-		var grip:=bag.to_global(Vector3(-.046,.381,0))
+		var frame:=held.global_basis.orthonormalized()
+		var grip:=held.to_global(Vector3(-.021,.384,0))
+		if not held.get_node("Seal").visible:
+			var handle:=held.get_node("HandleFront") as Node3D
+			var shift:=smoothstep(.0,1.3,handle.rotation.x)
+			grip=grip.lerp(held.to_global(Vector3(-.16,.254,.024)),shift)
 		left.global_transform=Transform3D(frame,grip-frame*Vector3(0,-.031,-.076))
 		left.set_grip_radius(.016)
 		left.grasp(.98,.04)
@@ -129,14 +138,20 @@ func _release_bag_hand():
 		_bag_hand=false
 
 func _open_bag():
-	bag.get_node("Seal").hide()
+	var seal:=bag.get_node("Seal") as Node3D
+	seal.hide()
 	for side in [-1,1]:
 		var handle:=bag.get_node("HandleFront" if side>0 else "HandleBack") as Node3D
-		var t:=handle.create_tween().set_trans(Tween.TRANS_SINE)
-		t.tween_property(handle,"rotation:x",side*1.52,.11)
-		if carrying():
-			t.tween_interval(.32)
-			t.tween_property(handle,"rotation:x",0.,.14)
+		if absf(handle.rotation.x)>2.: continue
+		var t:=handle.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		t.tween_property(handle,"rotation:x",side*2.85,.29)
+		t.tween_property(handle,"rotation:x",side*2.64,.12)
+
+func _discard_bag():
+	if not is_instance_valid(_empty_bag): return
+	_empty_bag.queue_free()
+	_empty_bag=null
+	_release_bag_hand()
 
 func finish_transfer():
 	# Input can interrupt a cosmetic slide. Inventory already owns the
@@ -146,10 +161,16 @@ func finish_transfer():
 		kitchen.right.hide()
 	for move in _transfers:
 		if move.tween.is_valid(): move.tween.kill()
+		if move.has("guide") and move.guide.is_valid(): move.guide.kill()
 		if is_instance_valid(move.model):
 			move.model.transform=move.home
 			move.model.show()
+		if is_instance_valid(move.get("packed")): move.packed.free()
+	if _fold and _fold.is_valid(): _fold.kill()
+	_discard_bag()
+	if not _transfers.is_empty(): kitchen.right.hide()
 	_transfers.clear()
+	if is_instance_valid(marker): marker.show()
 
 func _guide_item(model:Node3D,id:String,delay:float,duration:float):
 	_guide=create_tween()
@@ -161,12 +182,13 @@ func _guide_pose(u:float,model:Node3D,id:String):
 	if not is_instance_valid(model): return
 	var hand=kitchen.right
 	var eye:Transform3D=player.camera.global_transform
-	var reach:=smoothstep(.0,.21,u)*(1.-smoothstep(.74,1.,u))
+	var reach:=smoothstep(.0,.16,u)*(1.-smoothstep(.86,1.,u))
 	var can:=Orders.use_label(id)=="Выпить"
 	var depth:=.166 if Orders.shape(id).x==3 else .073
-	var frame:=chamber.global_basis
+	var frame:=chamber.global_basis if can else model.global_basis.orthonormalized()
 	var palm:=frame*Basis(Vector3.BACK,-PI*.5) if can else frame*Basis(Vector3.RIGHT,.16)
-	var side:=Vector3(0,.085,0) if can else Vector3(.028,.065,depth)
+	var height:=.023 if Orders.shape(id).x==3 else (.042 if Orders.shape(id).x==2 else .057)
+	var side:=Vector3(0,.085,0) if can else Vector3(.028,height,depth)
 	var target:=model.global_position+frame*side
 	var wrist:=target-palm*Vector3(0,-.048,-.076)
 	wrist=(eye*Vector3(.22,-.41,-.24)).lerp(wrist,reach)
@@ -174,8 +196,7 @@ func _guide_pose(u:float,model:Node3D,id:String):
 	hand.global_transform=Transform3D(palm,wrist)
 	hand.set_grip_radius(.033)
 	hand.grasp(reach*(.93 if can else .42),.2)
-	var pole:=eye*Vector3(.28,-.35,-.10)
-	hand.set_elbow(wrist+wrist.direction_to(pole)*.306)
+	hand.set_elbow(eye*Vector3(.22,-.43,-.10))
 
 func _holder(slot:int) -> Node3D:
 	return rack if Orders.on_door(slot) else shelf
@@ -185,21 +206,57 @@ func _approach(holder:Node3D,pos:Vector3,bottle:bool) -> Vector3:
 	if holder==rack: return pos+Vector3(0,.086,-.13)
 	return Vector3(pos.x,pos.y+(.004 if bottle else .019),.37)
 
-func _slide_in(model:Node3D,delay:float):
+func _slide_in(model:Node3D,id:String,delay:float):
 	var holder:=model.get_parent() as Node3D
 	var home:=model.transform
-	var source:=holder.to_local(bag.global_position)
-	var lift:=.004 if model.has_node("TwistOff") else .012
-	model.position=source+Vector3.UP*.13
+	var packed:Node3D
+	for piece in bag.get_node("Contents").get_children():
+		if piece.visible and piece.get_meta("product_id")==id and not piece.has_meta("reserved"):
+			packed=piece
+			break
+	if not packed: return
+	packed.set_meta("reserved",true)
+	model.transform=holder.global_transform.affine_inverse()*packed.get_child(0).global_transform
 	model.hide()
 	var t:=model.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_transfers.append({"model":model,"home":home,"tween":t})
+	_transfers.append({"model":model,"home":home,"tween":t,"packed":packed})
 	t.tween_interval(delay)
+	t.tween_callback(packed.hide)
 	t.tween_callback(model.show)
-	t.tween_property(model,"position",source+Vector3.UP*.34,.11)
-	t.tween_property(model,"position",_approach(holder,home.origin,model.has_node("TwistOff")),.14)
-	t.tween_property(model,"position",home.origin+Vector3.UP*(.086 if holder==rack else lift),.15)
-	t.tween_property(model,"position",home.origin,.09 if holder==rack else .055)
+	t.tween_callback(packed.queue_free)
+	var up:=holder.to_local(bag.to_global(Vector3(0,.312,.115)))
+	var upright:=holder.global_basis.inverse()*chamber.global_basis
+	var lift:=.004 if model.has_node("TwistOff") else .012
+	var approach:=_approach(holder,home.origin,model.has_node("TwistOff"))
+	var arc:=up.lerp(approach,.48)+Vector3.UP*.066
+	var duration:=_spacing*.96
+	var guide:=model.create_tween()
+	_transfers.back().guide=guide
+	guide.tween_interval(delay)
+	guide.tween_method(_guide_pose.bind(model,id),0.,1.,duration)
+	guide.tween_callback(kitchen.right.hide)
+	t.tween_interval(duration*.15)
+	t.tween_property(model,"transform",Transform3D(upright,up),duration*.25)
+	t.tween_property(model,"transform",Transform3D(upright*Basis(Vector3.BACK,-.075),arc),duration*.14)
+	t.tween_property(model,"transform",Transform3D(home.basis,approach),duration*.15)
+	t.tween_property(model,"position",home.origin+Vector3.UP*(.086 if holder==rack else lift),duration*.15)
+	t.tween_property(model,"position",home.origin,duration*.08)
+	t.tween_callback(_show_marker.bind(model))
+
+func _show_marker(model:Node3D):
+	if is_instance_valid(marker) and marker.get_parent()==model: marker.show()
+
+func _replace_consumed(index:int):
+	# Only rebuild the opened carton. Unrelated packages remain on their shelves.
+	if is_instance_valid(marker): marker.free()
+	var stock:Array=career.cold_stock
+	if models.size()>stock.size():
+		models[index].free()
+		models.remove_at(index)
+	else:
+		models[index].free()
+		models[index]=Parcels.product(_holder(int(stock[index].slot)),stock[index])
+	_select_model()
 
 func refresh(animate_from:=-1):
 	finish_transfer()
@@ -208,16 +265,17 @@ func refresh(animate_from:=-1):
 		for model in models: model.free()
 		models.clear()
 	var stock:Array=career.get("cold_stock",[])
-	selection=clampi(selection,0,maxi(0,stock.size()-1))
 	for i in range(models.size(),stock.size()):
 		var model:=Parcels.product(_holder(int(stock[i].slot)),stock[i])
 		models.append(model)
 		if animate_from>=0:
-			var delay:=.09+.095*(i-animate_from)
-			_slide_in(model,delay)
-			if i==stock.size()-1: _guide_item(model,stock[i].id,delay-.08,.59)
+			_slide_in(model,stock[i].id,.15+_spacing*(i-animate_from))
 
-	if not stock.is_empty():
+	_select_model()
+
+func _select_model():
+	selection=clampi(selection,0,maxi(0,models.size()-1))
+	if not models.is_empty():
 		marker=Label3D.new()
 		marker.text="━"
 		marker.modulate=Color("82ffdd")
@@ -234,6 +292,7 @@ func _mark_selected():
 	var home:=Parcels.placement(career.cold_stock[selection])
 	var offset:=Vector3(0,.006,-.047) if Orders.on_door(slot) else Vector3(0,-.006,.17-home.origin.z)
 	marker.position=home.basis.inverse()*offset
+	marker.visible=models[selection].transform.is_equal_approx(home)
 
 func parked() -> bool:
 	return career.get("delivery_order",{}).get("parked",false)
@@ -262,6 +321,7 @@ func interact(action:String):
 		await _wait_for_step()
 		if player.mode!="fridge": return
 	if action=="park":
+		finish_transfer()
 		_park()
 		return
 	if action=="unpack" and carrying():
@@ -270,19 +330,21 @@ func interact(action:String):
 		if count>0:
 			_open_bag()
 			player.sound_effect("cloth",bag.global_position,1.)
+			_spacing=clampf(3.6/count,.41,.82)
 			refresh(first)
 			var settle:=create_tween()
 			settle.tween_interval(.45)
 			settle.tween_callback(player.sound_effect.bind("fridge_tray",chamber.global_position,1.))
 		if not carrying():
 			player._actor.parcel=null
-			_release_bag_hand()
-			var fold:=bag.create_tween()
-			fold.tween_interval(.28+.095*(count-1))
-			fold.tween_property(bag,"scale",Vector3(.88,.09,.3),.24).set_trans(Tween.TRANS_QUAD)
-			fold.tween_callback(bag.queue_free)
+			player.notice("Раскладываю покупки",.54+_spacing*count)
+			_empty_bag=bag
+			_fold=bag.create_tween()
+			_fold.tween_interval(.15+_spacing*count)
+			_fold.tween_property(bag,"scale",Vector3(.88,.09,.3),.24).set_trans(Tween.TRANS_QUAD)
+			_fold.tween_callback(player.notice.bind("Заказ распакован"))
+			_fold.tween_callback(_discard_bag)
 			bag=null
-			player.notice("Заказ распакован")
 		else:
 			player.notice("Не помещается · T переставить · Q оставить пакет",3.)
 	elif not stock.is_empty():
@@ -306,7 +368,8 @@ func interact(action:String):
 				var item:Dictionary=stock.pop_at(selection)
 				player.sound_effect("cloth",chamber.global_position,-3.)
 				player.notice("Выброшено · "+str(item.title))
-				refresh()
+				finish_transfer()
+				_replace_consumed(selection)
 
 func _move_item(stock:Array,swap_door:bool):
 	var item:Dictionary=stock[selection]
@@ -331,6 +394,7 @@ func _move_item(stock:Array,swap_door:bool):
 	t.tween_property(model,"transform",Transform3D(home.basis,_approach(holder,home.origin,bottle)),.14)
 	if holder==rack: t.tween_property(model,"position",home.origin+Vector3.UP*.086,.1)
 	t.tween_property(model,"position",home.origin,.14)
+	t.tween_callback(_show_marker.bind(model))
 	_transfers.append({"model":model,"home":home,"tween":t})
 	_guide_item(model,item.id,0.,.48+(.09 if old==rack else 0.)+(.1 if holder==rack else 0.))
 	_mark_selected()
@@ -359,7 +423,8 @@ func _serve(item:Dictionary):
 	else:
 		portion=Parcels.portion(self,item.id)
 		portion.global_transform=Transform3D(chamber.global_basis,origin+Vector3.UP*.05)
-	refresh()
+	if drink: _select_model()
+	else: _replace_consumed(selection)
 	var t:=portion.create_tween()
 	var pickup:=portion.global_transform
 	var length:=2.08 if drink else (1.63 if Orders.shape(item.id).x==2 else 1.38)
@@ -479,7 +544,6 @@ func hint() -> String:
 		var bag_items:Dictionary=order.get("bag",order.contents)
 		var total:=0
 		for n in bag_items.values(): total+=int(n)
-		var id:String=bag_items.keys()[0]
-		return "В пакете %d шт. · %s × %d"%[total,Orders.receipt_title(order,id),bag_items[id]]
+		return "В пакете %d шт."%total
 	if parked(): return "Пакет у холодильника · Q поднять"
 	return ""

@@ -1007,7 +1007,9 @@ func _draw_player() -> void:
 		_footfall = Vector2.ZERO
 
 func _show_controls() -> void:
-	if delivery: delivery.panel.visible=_show_ui and mode=="fridge" and _mouse_lock and not delivery.serving
+	if delivery:
+		var show_bag:bool=mode=="walk" and delivery.carrying()
+		delivery.panel.visible=_show_ui and (mode=="fridge" or show_bag) and _mouse_lock and not delivery.serving
 	if not _show_ui:
 		return
 	var row := []

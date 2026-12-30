@@ -42,12 +42,28 @@ func _slot_rect(slot:int,shape:=Vector2i.ONE) -> Rect2:
 	var level:=Orders.SHELVES.find(slot/6*6)
 	return Rect2(19+86*(slot%3),86+94*level+33*(2-(slot/3)%2-shape.y),86*shape.x-4,33*shape.y-4)
 
+func _receipt(factor:float):
+	var order:Dictionary=courier.career.delivery_order
+	var amounts:Dictionary=order.get("bag",order.contents)
+	draw_set_transform(Vector2(22,58)*factor,0.,Vector2.ONE*factor)
+	panel(Rect2(0,0,292,52+27*amounts.size()),Color("0e1821ef"),13,Color("47545d"))
+	line(15,26,"В пакете",MINT,16)
+	line(112,25,order.get("place","Доставка"),MUTED,13,165)
+	draw_line(Vector2(15,36),Vector2(277,36),Color("354650"))
+	var y:=58
+	for id in amounts:
+		line(15,y,Orders.receipt_title(order,id),LIGHT,14,226)
+		line(248,y,"× %d"%int(amounts[id]),MINT,14,38)
+		y+=27
+
 func _draw():
 	if not is_instance_valid(courier): return
+	var factor:=minf(size.y/790.,size.x/1250.)
+	if courier.carrying(): _receipt(factor)
+	if courier.player.mode!="fridge": return
 	var stock:Array=courier.career.get("cold_stock",[])
 	var used:=Orders.occupied(stock)
 	var cans:=used.filter(func(slot):return Orders.on_door(slot)).size()
-	var factor:=minf(size.y/790.,size.x/1250.)
 	var bag:bool=courier.carrying() or courier.parked()
 	var h:=454 if stock.is_empty() else 594
 	if bag: h+=67 if courier.carrying() else 39

@@ -73,6 +73,11 @@ static func burger(c:Craft,n:Node3D,id:String):
 	c.cyl(n,top,.054,.005,"cream",32)
 	c.turned(n,top,[Vector2(0,0),Vector2(.052,0),Vector2(.057,.003),Vector2(.058,.008),
 		Vector2(.055,.016),Vector2(.045,.023),Vector2(.032,.028),Vector2(.015,.031),Vector2(0,.032)],"brioche",48)
+	# Sauce beads left by the last squeeze of the crown.
+	for i in 17:
+		var angle:=i*TAU/17.
+		var drop:=.003+.004*pow(sin(4.7*i),4.)
+		c.egg(n,top+Vector3(.053*sin(angle),-.002,.053*cos(angle)),Vector3(.007,drop,.006),"cream" if id!="special" else "glaze",10,6)
 	for i in 68:
 		var r:=.052*sqrt((i+.5)/68.)
 		var a:=i*2.39996
@@ -92,6 +97,14 @@ static func pizza(c:Craft,n:Node3D,id:String):
 			var edge:=a if j==0 else b
 			c.quad(n,tip,edge,edge+down,tip+down,"crumb")
 			c.rod(n,tip,edge,.0017,"tomato" if id!="cheese" else "cheddar")
+	# Blistered crust and toasted cheese bubbles.
+	for i in 18:
+		var angle:=(i-8.5)*PI/78.
+		var center:=tip+Basis(Vector3.UP,angle)*Vector3.FORWARD*.15
+		c.egg(n,center+Vector3.UP*(.009+.002*sin(i)),Vector3(.004,.0026,.004),"crumb" if i%4 else "glaze",8,5)
+	for i in 24:
+		var d:=.032+.1*sqrt(i/24.)
+		c.egg(n,tip+Vector3(.32*d*sin(i*2.39),.002,-d),Vector3(.003,.0015,.004),"cheddar" if i%5 else "crust",7,4)
 	for j in 30:
 		var d:=.033+.098*sqrt((j+.2)/30.)
 		var at:=tip+Vector3(.28*d*sin(j*2.4),.0008,-d)
@@ -127,6 +140,13 @@ static func roll(c:Craft,n:Node3D,at:Vector3,id:String,detail:bool):
 			c.box(n,at+Vector3(0,0,side*.022),Vector3(.041,.032,.004),"salmon",.002)
 			for k in 4:
 				c.box(n,at+Vector3(-.016+.009*k,0,side*.0241),Vector3(.001,.031,.0004),"cream",0.,Basis(Vector3.BACK,-.24))
+	if detail:
+		for j in 58:
+			var a:=j*2.39996
+			var edge:=.022/maxf(absf(sin(a)),absf(cos(a)))
+			if salmon and absf(cos(a))>.72: continue
+			var pos:=Vector3(edge*sin(a),.024*sin(j*5.2)*.5,edge*cos(a))
+			c.egg(n,at+pos,Vector3(.0017,.002,.0016),"roe" if id=="california" else ("nori" if id=="sesame" and j%2 else "rice"),6,4,Basis(Vector3.BACK,a))
 	if id=="baked":
 		c.egg(n,at+Vector3.UP*.019,Vector3(.022,.009,.022),"mozz",16,8)
 		for j in [-1,0,1]:

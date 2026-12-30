@@ -30,6 +30,9 @@ func _check_delivery(home:String) -> void:
 	var bell:=host.get_child(host.get_child_count()-1) as AudioStreamPlayer
 	assert(bell and bell.stream and bell.stream.get_length()>2.)
 	var original=courier.bag
+	assert(original.get_node("Contents").get_child_count()==4)
+	for pack in original.get_node("Contents").get_children():
+		assert(pack.get_meta("product_id")=="pizza" and pack.get_child(0).has_node("Slice7/Craft"))
 	host._delivery_tick()
 	assert(courier.bag==original and not player.perform("unpack"))
 	var door:Dictionary=player.station("tier_select")
@@ -62,12 +65,19 @@ func _check_delivery(home:String) -> void:
 	assert(not player.perform("flash") and not player.perform("garage") and not player.perform("ultra"))
 	await create_timer(.34).timeout
 	assert(courier.kitchen.right.visible and courier.kitchen.left.visible)
+	assert(not courier.marker.visible)
 	assert(player.perform("unpack") and game.career.delivery_order.bag=={"pizza":1})
 	assert(courier.shelf.get_child_count()==3)
 	assert(player.perform("park") and courier.parked() and not courier.carrying())
+	assert(courier.marker.visible)
 	assert(not player.station("parcel").is_empty())
+	assert(original.get_node("Contents").get_child_count()==1)
+	assert(original.get_node("Contents").get_child(0).visible)
 	var loaded:Dictionary=JSON.parse_string(JSON.stringify(game.career))
 	assert(loaded.delivery_order.parked and not Orders.carrying(loaded))
+	var reloaded:=host.Delivery.Parcels.bag(courier,loaded.delivery_order)
+	assert(reloaded.get_node("Contents").get_child_count()==1 and not reloaded.get_node("Seal").visible)
+	reloaded.free()
 	assert(Orders.pickup(loaded) and Orders.unpack(loaded)==0)
 	assert(loaded.delivery_order.bag=={"pizza":1})
 	assert(player.perform("park") and courier.carrying())
@@ -83,6 +93,20 @@ func _check_delivery(home:String) -> void:
 	assert(not courier.kitchen.right.visible)
 	assert(courier.selection==1 and game.career.cold_stock[1].portions==3)
 	assert(Orders.portions(game.career.cold_stock[0])==4 and Orders.portions(game.career.cold_stock[2])==4)
+	assert(courier.models[1].has_node("Slice5") and not courier.models[1].has_node("Slice6"))
+	if home=="starter":
+		var amounts:={"energy":9,"berry":9,"orange":9,"ultra":9}
+		var many:=host.Delivery.Parcels.bag(courier,{"contents":amounts,"place":"Разряд"})
+		var actual:Dictionary={}
+		var locations:=[]
+		for pack in many.get_node("Contents").get_children():
+			var id:String=pack.get_meta("product_id")
+			actual[id]=actual.get(id,0)+1
+			assert(pack.position not in locations and pack.scale.x>0.)
+			locations.append(pack.position)
+		assert(amounts==actual)
+		many.free()
+		print("PASS mixed order: 36 distinct positions")
 	game.career.cold_stock=[{"id":"energy","title":"Flash","slot":0}]
 	courier.refresh()
 	assert(player.perform("move_item") and game.career.cold_stock[0].slot==1)

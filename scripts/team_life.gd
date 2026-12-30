@@ -430,8 +430,9 @@ static func _book(p: Dictionary,kind: String,teams: Array,start: int,duration: i
 	p["sessions"].append({"kind":kind,"teams":teams,"start":start,"duration":duration,"focus":focus})
 
 static func _lineup_failure(failure: Dictionary,id: String,p: Dictionary,why: String) -> Array:
-	var nick:=str(p.get("name","Твой игрок" if id=="you" else id))
-	failure["reason"]="%s — %s."%[nick,why]
+	failure["id"]=id
+	failure["nick"]=str(p.get("name","")).strip_edges()
+	failure["reason"]=why
 	return []
 
 static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=TIME,failure: Dictionary={}) -> Array:

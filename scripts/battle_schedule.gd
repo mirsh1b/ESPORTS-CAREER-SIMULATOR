@@ -70,5 +70,5 @@ static func release_scrims(c:Dictionary,e:Dictionary)->void:
 		for slot in Slots.on_day(c,date_of(e,i)).duplicate():
 			for id in e.booked:
 				if Slots.has(slot,id):
-					Slots.close(c,slot,"CANCEL","В этот день участник состава играет в Streamers Battle.")
+					Slots.close(c,slot,"CANCEL",Slots.Notice.tournament(c,slot,id,"играет в Streamers Battle"))
 					break

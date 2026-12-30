@@ -2,6 +2,7 @@ extends RefCounted
 
 # A booking is owned by both fives. Its calendar index survives replacing the
 # one-day team plan, midnight and JSON save/load (including string day keys).
+const Notice=preload("res://scripts/scrim_notice.gd")
 const BUFFER:=100
 const LENGTH:=100
 const LEAD:=90
@@ -57,42 +58,43 @@ static func official(c: Dictionary,tag: String,day: int) -> bool:
 		if day in [int(e.start),int(e.start)+1] and (tag in e.get("direct",NONE) or tag in e.get("teams",NONE)): return true
 	return false
 
-static func participant_reason(c: Dictionary,day: int,ids: Array) -> String:
+static func participant_reason(c: Dictionary,day: int,ids: Array,slot: Dictionary=EMPTY) -> String:
 	var battle: Dictionary=c.get("streamers_battle",EMPTY)
 	if not battle.is_empty():
 		var schedule=load("res://scripts/battle_schedule.gd")
 		for id in ids:
-			if schedule.maps(c,day,id,true)>0: return "В этот день участник состава играет в Streamers Battle."
+			if schedule.maps(c,day,id,true)>0: return Notice.tournament(c,slot,id,"играет в Streamers Battle")
 		for row in battle.get("matches",NONE):
 			if int(row.day)!=day: continue
 			for lineup in row.get("lineups",NONE):
 				for id in ids:
-					if id in lineup: return "В этот день участник состава играл в Streamers Battle."
+					if id in lineup: return Notice.tournament(c,slot,id,"играл в Streamers Battle")
 	var amateur: Dictionary=c.get("pro_career",EMPTY).get("amateur_circuit",EMPTY)
 	var event: Dictionary=amateur.get("event",EMPTY)
 	if int(event.get("day",-1))==day:
 		if "you" in ids and preload("res://scripts/amateur_format.gd").player_reserve(event,day)>0:
 			return "В этот день команда играет в любительском кубке."
 		for id in ids:
-			if event.get("reserved",EMPTY).has(id): return "В этот день участник состава играет в любительском кубке."
+			if event.get("reserved",EMPTY).has(id): return Notice.tournament(c,slot,id,"играет в любительском кубке")
 	# After a semifinal the current event already points at the final.
 	var archive: Array=amateur.get("archive",NONE)
 	for cup in [event,archive[0] if not archive.is_empty() else EMPTY]:
 		for result in cup.get("results",NONE):
 			if int(result.get("day",-1))!=day: continue
 			for id in ids:
-				if id in result.get("participants",NONE): return "В этот день участник состава играл в любительском кубке."
+				if id in result.get("participants",NONE): return Notice.tournament(c,slot,id,"играл в любительском кубке")
 	for reg in c.get("aim_hub",EMPTY).get("daily_cups",NONE):
 		if reg.get("status","") in ["CANCELLED","CANCELED"] or int(reg.get("close",-1))/1440!=day-1: continue
 		for id in ids:
-			if id in reg.get("roster",NONE): return "В этот день участник состава играет в кубке AIM."
+			if id in reg.get("roster",NONE): return Notice.tournament(c,slot,id,"играет в кубке AIM")
 	return ""
 
-static func day_reason(c: Dictionary,day: int,teams: Array) -> String:
+static func day_reason(c: Dictionary,day: int,teams: Array,slot: Dictionary=EMPTY) -> String:
 	for team in teams:
 		if team.get("tier","")!="AMATEUR" and official(c,team.key,day):
-			return "В день официального матча команда не играет праки."
-		var reason:=participant_reason(c,day,team.ids)
+			if slot.is_empty(): return "В день официального матча команда не играет праки."
+			return Notice.official(slot,team.key==slot.club)
+		var reason:=participant_reason(c,day,team.ids,slot)
 		if not reason.is_empty(): return reason
 	return ""
 
@@ -100,7 +102,7 @@ static func release_conflicts(c: Dictionary) -> void:
 	var index: Dictionary=c.get("team_life",EMPTY).get("scrim_slots",EMPTY)
 	for slots in index.values():
 		for slot in slots.duplicate():
-			var reason:=day_reason(c,slot.day,slot.teams)
+			var reason:=day_reason(c,slot.day,slot.teams,slot)
 			if not reason.is_empty(): close(c,slot,"CANCEL",reason)
 
 static func has(slot: Dictionary,id: String) -> bool:
@@ -192,7 +194,7 @@ static func close(c: Dictionary,slot: Dictionary,state: String,detail: String) -
 		log_event(c,slot,state,detail)
 		if state in ["CANCEL","MISSED"] and slot.get("captain_id","") not in ["","you"]:
 			var subject:="SCRIM_CANCELLED" if state=="CANCEL" else "SCRIM_MISSED"
-			var message:="Прак с %s · %s в %02d:%02d · %s. %s"%[slot.name,Dates.date_text(slot.day),int(slot.start)/60,int(slot.start)%60,slot.map,detail]
+			var message:="Прак с %s · %s в %02d:%02d · %s\n\n%s"%[slot.name,Dates.date_text(slot.day),int(slot.start)/60,int(slot.start)%60,slot.map,detail]
 			var mail=load("res://scripts/player_mail.gd")
 			var key:="scrim-closed:"+str(slot.id)
 			mail.send(c,key,"CAREER","Команда",subject,message,slot.club)

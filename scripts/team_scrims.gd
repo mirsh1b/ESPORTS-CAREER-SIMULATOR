@@ -262,7 +262,7 @@ static func cancel(c: Dictionary,id: String) -> bool:
 
 static func ready(c: Dictionary,slot: Dictionary) -> String:
 	if key(c)!=slot.club: return "Ты больше не в этой команде."
-	var blocked:=Slots.day_reason(c,slot.day,slot.teams)
+	var blocked:=Slots.day_reason(c,slot.day,slot.teams,slot)
 	if blocked.is_empty(): blocked=reason(c)
 	if not blocked.is_empty(): return blocked
 	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
@@ -271,14 +271,17 @@ static func ready(c: Dictionary,slot: Dictionary) -> String:
 		if team.tier=="AMATEUR" and "you" in team.ids:
 			var ready_team:=Team.AmateurPlan.select(c,team,c.day,slot.start,Slots.LENGTH,live,true)
 			if ready_team.ids.size()!=5 or "you" not in ready_team.ids:
-				return "Нет свободной пятёрки. "+Team.AmateurPlan.reason(c,ready_team)
+				var missing:=Team.AmateurPlan.reason(c,ready_team)
+				if missing.is_empty():
+					if "you" not in ready_team.ids: return "Ты не попал в пятёрку на эту карту."
+					return Slots.Notice.lineup(slot,true,{},ready_team.ids.size())
+				return "Не получается собрать нашу пятёрку. %s."%missing
 			team=ready_team
 			slot.teams[i]=team
 		var failure: Dictionary={}
 		var players:=Team.lineup(c,team,c.day,live,slot.start,failure)
 		if players.size()!=5:
-			var side: String="Твоя команда" if i==0 else slot.name
-			return "%s · %s"%[side,failure.get("reason","В составе %d из 5 игроков."%players.size())]
+			return Slots.Notice.lineup(slot,i==0,failure,players.size())
 	return ""
 
 static func prepare(c: Dictionary,id: String) -> Dictionary:
@@ -335,9 +338,9 @@ static func finish(c: Dictionary,session: Dictionary) -> bool:
 # Never enter a second clock step or save a half-settled match from the popup.
 static func arrive(c: Dictionary,slot: Dictionary,prompt: Callable,busy: bool) -> void:
 	if slot.club!=key(c):
-		Slots.close(c,slot,"CANCEL","Смена команды")
+		Slots.close(c,slot,"CANCEL","Ты сменил команду и больше не играешь за этот состав.")
 		return
-	var blocked:=Slots.day_reason(c,slot.day,slot.teams)
+	var blocked:=Slots.day_reason(c,slot.day,slot.teams,slot)
 	if not blocked.is_empty():
 		Slots.close(c,slot,"CANCEL",blocked)
 		return
@@ -346,16 +349,17 @@ static func arrive(c: Dictionary,slot: Dictionary,prompt: Callable,busy: bool) -
 			var warning:="" if int(c.calendar.energy)>=Calendar.MATCH_ENERGY and float(Team.Form.ensure(c).fatigue)<48.0 else "До начала лучше отдохнуть. Проверь энергию и усталость."
 			await prompt.call("REMINDER",slot,warning,null)
 		return
-	var why:="Ты занят другой активностью." if busy else ready(c,slot)
+	var why:=Slots.Notice.missed(slot,true) if busy else ready(c,slot)
 	var joined:=false
 	if prompt.is_valid():
 		joined=await prompt.call("CHECKIN",slot,why,null)
 	if not why.is_empty() or not joined:
-		Slots.close(c,slot,"CANCEL" if not why.is_empty() and not busy else "MISSED",why if not why.is_empty() else "Участие не подтверждено")
+		Slots.close(c,slot,"CANCEL" if not why.is_empty() and not busy else "MISSED",why if not why.is_empty() else Slots.Notice.missed(slot,false))
 		return
 	var action=load("res://scripts/career/match_action.gd").new()
 	if action.execute(c,"scrim",slot.id)!=action.Outcome.LIVE:
-		Slots.close(c,slot,"CANCEL","Не удалось собрать обе пятёрки")
+		var latest:=ready(c,slot)
+		Slots.close(c,slot,"CANCEL",latest if not latest.is_empty() else "Не удалось запустить карту после подтверждения участия.")
 		return
 	var start:=Calendar.stamp(c)
 	await prompt.call("LIVE",slot,"",action)

@@ -166,16 +166,32 @@ static func has_boundary(c: Dictionary,day: int,minute: int) -> bool:
 # Real obligations and recovery still win; queue preference/limits do not
 # turn an otherwise free evening into an automatic cancellation.
 static func available(c: Dictionary,p: Dictionary,day: int,planning: bool=false,minute: int=TIME) -> bool:
+	return _availability_reason(c,p,day,planning,minute).is_empty()
+
+static func _activity_reason(status: String) -> String:
+	return {
+		"RETIRED":"завершил карьеру", "RECOVERING":"восстанавливается", "SLEEPING":"спит",
+		"IN MATCH":"играет матч FACEIT", "TRAINING":"на тренировке", "TEAM PRACTICE":"на командной тренировке",
+		"TEAM MATCH DAY":"командный матч", "STREAMING":"ведёт стрим", "DEATHMATCH":"играет DM",
+		"AIM DUEL":"играет дуэль AIM", "IN TOURNAMENT":"играет на турнире",
+		"PREPARING FOR TOURNAMENT":"готовится к турниру", "INJURED":"травма"
+	}.get(status,"занят другой активностью")
+
+static func _availability_reason(c: Dictionary,p: Dictionary,day: int,planning: bool,minute: int) -> String:
 	var activity=load("res://scripts/npc_activity.gd")
-	if p.is_empty() or p.has("retired_day") or Injuries.blocked(p,day): return false
-	if not activity.work_status(p,day,minute).is_empty(): return false
-	if minute>=activity.LifeTime.PREP_START and (not activity.pending_club_fixture(c,p,day).is_empty() or activity.pending_amateur_maps(c,p,day)>0 or activity.pending_mix_fixture(c,p,day)): return false
+	if p.is_empty(): return "профиль не найден"
+	if p.has("retired_day"): return "завершил карьеру"
+	if Injuries.blocked(p,day): return "травма"
+	if not activity.work_status(p,day,minute).is_empty(): return "работа или учёба"
+	if minute>=activity.LifeTime.PREP_START and (not activity.pending_club_fixture(c,p,day).is_empty() or activity.pending_amateur_maps(c,p,day)>0 or activity.pending_mix_fixture(c,p,day)): return "готовится к командному матчу"
 	# Midnight fatigue/queue occupancy cannot decide the evening lineup.
-	if planning: return true
-	if activity.personal_day_off(p,day) and activity.category(p) not in activity.PRO_KINDS: return false
-	if activity.fixture_unavailable(c,p,day,minute,[]): return false
+	if planning: return ""
+	if activity.personal_day_off(p,day) and activity.category(p) not in activity.PRO_KINDS: return "выходной"
+	var block: String=activity.Presence.fixture_block(c,p,day,minute,[])
+	if not block.is_empty(): return block
 	var status: String=activity.routine_status(c,p,day,minute,false,true,true)
-	return status in ["ONLINE","OFFLINE","ON BREAK"] and activity.available_fatigue(p,day,minute)<60.0
+	if status not in ["ONLINE","OFFLINE","ON BREAK"]: return _activity_reason(status)
+	return "" if activity.available_fatigue(p,day,minute)<60.0 else "слишком высокая усталость"
 
 # Resolve exactly as Accounts.owner, with a lazy first-slot index for the
 # noncanonical IDs that become common after generations replace the seed
@@ -413,7 +429,12 @@ static func _book(p: Dictionary,kind: String,teams: Array,start: int,duration: i
 			p["ends"][id]=maxi(int(p["ends"].get(id,0)),start+duration)
 	p["sessions"].append({"kind":kind,"teams":teams,"start":start,"duration":duration,"focus":focus})
 
-static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=TIME) -> Array:
+static func _lineup_failure(failure: Dictionary,id: String,p: Dictionary,why: String) -> Array:
+	var nick:=str(p.get("name","Твой игрок" if id=="you" else id))
+	failure["reason"]="%s — %s."%[nick,why]
+	return []
+
+static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=TIME,failure: Dictionary={}) -> Array:
 	var world=load("res://scripts/faceit_world.gd")
 	var activity=load("res://scripts/npc_activity.gd")
 	var result: Array=[]
@@ -422,25 +443,36 @@ static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=
 	for raw in t["ids"]:
 		var id:=str(raw)
 		var p: Dictionary=c if id=="you" else A.owner(c,id)
-		if p.is_empty() or Injuries.blocked(p,day) or p.has("retired_day") or (float(Form.ensure(p)["fatigue"]) if id=="you" else float(activity.available_fatigue(p,day,minute)))>=60.0: return []
+		if p.is_empty(): return _lineup_failure(failure,id,p,"профиль не найден")
+		if Injuries.blocked(p,day): return _lineup_failure(failure,id,p,"травма")
+		if p.has("retired_day"): return _lineup_failure(failure,id,p,"завершил карьеру")
+		var fatigue:=float(Form.ensure(p)["fatigue"]) if id=="you" else float(activity.available_fatigue(p,day,minute))
+		if fatigue>=60.0: return _lineup_failure(failure,id,p,"слишком высокая усталость")
 		if id=="you":
-			if own!=key or not LifeTime.status(c,day,minute).is_empty(): return []
-			if t["tier"]!="AMATEUR" and int(c.get("pro_career",{}).get("bench_since",0))>0: return []
-			if t["tier"]=="AMATEUR" and not t.has("expected") and not load("res://scripts/amateur_roster.gd").match_reason(c).is_empty(): return []
+			if own!=key: return _lineup_failure(failure,id,p,"больше не в команде")
+			var status:=LifeTime.status(c,day,minute)
+			if not status.is_empty(): return _lineup_failure(failure,id,p,_activity_reason(status))
+			if t["tier"]!="AMATEUR" and int(c.get("pro_career",{}).get("bench_since",0))>0: return _lineup_failure(failure,id,p,"в запасе")
+			if t["tier"]=="AMATEUR" and not t.has("expected"):
+				var issue: String=load("res://scripts/amateur_roster.gd").match_reason(c)
+				if not issue.is_empty(): return _lineup_failure(failure,id,p,"неполный состав" if issue=="INCOMPLETE" else "состав команды изменился")
 			p=world.player_profile(c)
 		else:
-			if id in live or activity.dm_busy(c,id,day,minute) or activity.aim_busy(p,day,minute): return []
-			if not available(c,p,day,false,minute): return []
+			if id in live: return _lineup_failure(failure,id,p,"матч FACEIT")
+			if activity.dm_busy(c,id,day,minute): return _lineup_failure(failure,id,p,"играет DM")
+			if activity.aim_busy(p,day,minute): return _lineup_failure(failure,id,p,"дуэль AIM")
+			var why:=_availability_reason(c,p,day,false,minute)
+			if not why.is_empty(): return _lineup_failure(failure,id,p,why)
 			var life: Dictionary=p.get("career_life",{})
 			if t["tier"]=="AMATEUR":
-				if not str(life.get("club","")).is_empty(): return []
+				if not str(life.get("club","")).is_empty(): return _lineup_failure(failure,id,p,"перешёл в профессиональный клуб")
 				if "you" in t["ids"]:
 					var amat: Dictionary=c.get("pro_career",{}).get("amateur",{})
-					if id not in amat.get("roster",[]) and id not in amat.get("reserves",[]): return []
-				elif str(life.get("mix",""))!=key: return []
+					if id not in amat.get("roster",[]) and id not in amat.get("reserves",[]): return _lineup_failure(failure,id,p,"больше не в составе команды")
+				elif str(life.get("mix",""))!=key: return _lineup_failure(failure,id,p,"покинул микс")
 			elif id==t.get("trial_id"):
-				if not Tryouts.valid(c,t,day): return []
-			elif str(life.get("club",""))!=key: return []
+				if not Tryouts.valid(c,t,day): return _lineup_failure(failure,id,p,"просмотр больше не действует")
+			elif str(life.get("club",""))!=key: return _lineup_failure(failure,id,p,"больше не в составе клуба")
 		var snapshot:=CombatInputSnapshot.profile(p)
 		if id=="you":
 			snapshot["elo"]=int(A.primary(c,"elo",650))

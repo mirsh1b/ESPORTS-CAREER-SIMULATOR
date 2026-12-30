@@ -274,17 +274,11 @@ static func ready(c: Dictionary,slot: Dictionary) -> String:
 				return "Нет свободной пятёрки. "+Team.AmateurPlan.reason(c,ready_team)
 			team=ready_team
 			slot.teams[i]=team
-		if Team.lineup(c,team,c.day,live,slot.start).size()!=5:
-			const Activity=preload("res://scripts/npc_activity.gd")
-			for id in team.ids:
-				if id=="you": continue
-				var player:=Team.A.owner(c,id)
-				var why:=Activity.Presence.fixture_block(c,player,c.day,slot.start,live)
-				if why.is_empty() and Activity.available_fatigue(player,c.day,slot.start)>=60.0:
-					why="слишком высокая усталость"
-				if not why.is_empty():
-					return "Прак отменён. %s недоступен (%s)."%[player.get("name",id),why]
-			return "Изменился состав или игрок недоступен. Прак отменён."
+		var failure: Dictionary={}
+		var players:=Team.lineup(c,team,c.day,live,slot.start,failure)
+		if players.size()!=5:
+			var side: String="Твоя команда" if i==0 else slot.name
+			return "%s · %s"%[side,failure.get("reason","В составе %d из 5 игроков."%players.size())]
 	return ""
 
 static func prepare(c: Dictionary,id: String) -> Dictionary:

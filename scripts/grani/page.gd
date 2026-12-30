@@ -15,6 +15,7 @@ var tab:=0
 var filter:=0
 var page:=0
 var selected:=""
+var expanded:=false
 var detail:=false
 var notice:=""
 var last_day:=0
@@ -42,6 +43,7 @@ func _goto(t: int,f: int=0,p: int=0,id: String="") -> void:
 	tab=t
 	filter=f
 	page=p
+	expanded=not id.is_empty()
 	selected=id
 	detail=false
 	notice=""
@@ -72,56 +74,48 @@ func _mark(a: Dictionary) -> void:
 			notice="Выбор снят" if m[key]=="" else ("Награда закреплена" if a.done else "Цель отслеживается")
 	draw_page()
 
-func _rail() -> void:
-	box(0,0,327,970,"#151323")
-	box(326,0,1,970,LINE)
-	icon("cube",38,35,42,WHITE)
-	label("ГРАНИ",93,30,208,50,27,WHITE,true)
-	box(27,108,272,1,LINE)
-	box(30,134,62,62,LILAC,31)
-	var face:=image(Portrait.texture(int(c.get("player_portrait",0))),32,136,58,58)
-	var mask:=ShaderMaterial.new()
-	mask.shader=Shader.new()
-	mask.shader.code="shader_type canvas_item;
-	void fragment(){ COLOR=texture(TEXTURE,UV); COLOR.a*=1.0-smoothstep(0.48,0.5,length(UV-vec2(0.5))); }"
-	face.material=mask
-	label(str(c.get("player_name","Игрок")),105,136,200,30,20,WHITE,true)
-	var role:=str(c.get("preferred_role",""))
-	label(Roles.title(role,true)+(" · AWP" if role=="AWP" else ""),105,162,200,27,16,MUTED)
+func _banner() -> void:
+	box(30,18,1860,182,"#202024",0,LINE)
+	image(art.banner(),1089,19,800,180)
+	label("ГРАНИ    /    КОЛЛЕКЦИЯ",65,35,600,26,16,MUTED,true)
+	label("ДОСТИЖЕНИЯ",63,62,860,58,46,WHITE,true)
 	var ratio:=float(data.opened)/data.cards.size()
-	label("Открыто %d / %d"%[data.opened,data.cards.size()],31,211,200,29,16,WHITE,true)
-	label("%d%%"%roundi(100*ratio),231,211,64,29,17,LILAC,true,RIGHT)
-	bar(31,248,264,7,ratio)
-	box(27,278,272,1,LINE)
-	label("К О Л Л Е К Ц И Я",39,289,250,27,12,"#9790ba",true)
+	label("%d из %d получено"%[data.opened,data.cards.size()],65,127,550,32,20,WHITE,true)
+	label("%d%%"%roundi(100*ratio),727,127,88,32,21,ACCENT,true,RIGHT)
+	bar(65,168,750,6,ratio)
+
+func _rail() -> void:
+	var top:=220 if tab<9 else 30
+	label("КАТЕГОРИИ",49,top,250,42,16,MUTED,true)
 	for i in 12:
-		var y:=320+i*43 if i<9 else 754+(i-9)*48
+		var y:=top+53+i*47+(17 if i>=9 else 0)
 		var title:=str(Data.GROUPS[i] if i<9 else EXTRA[i-9])
 		var col:=WHITE if tab==i else MUTED
+		if i==9: box(30,y-10,298,1,LINE)
 		if i==tab:
-			box(26,y,274,41,"#35294e",9)
-			box(26,y+3,3,35,LILAC,2)
-		icon(NAV[i],43,y+11,19,LILAC if tab==i else MUTED)
-		label(title,76,y,158,41,17,col,true)
+			box(30,y,298,44,"#27272c")
+			box(30,y,4,44,ACCENT)
+		icon(NAV[i],49,y+10,24,ACCENT if tab==i else MUTED)
+		label(title,91,y,184,44,19,col,true)
 		if i<9:
 			var total:=0
-			var done:=0
 			for a in data.cards:
-				if i==0 or a.group==i:
-					total+=1
-					done+=int(a.done)
-			label("%d / %d"%[done,total],225,y,60,41,15,col,true,RIGHT)
-		action("Tab"+str(i),title,26,y,274,41,_goto.bind(i))
-	label("К А Р Ь Е Р А",39,720,250,26,12,"#9790ba",true)
+				if i==0 or a.group==i: total+=1
+			label(str(total),266,y,43,44,17,MUTED,true,RIGHT)
+		action("Tab"+str(i),title,30,y,298,44,_goto.bind(i))
+	if tab>=9:
+		image(Portrait.texture(int(c.get("player_portrait",0))),43,690,66,66)
+		label(str(c.get("player_name","Игрок")),118,690,200,32,19,WHITE,true)
+		label(Roles.title(str(c.get("preferred_role","")),true),118,723,200,30,16,MUTED)
 	var pinned: String=c.get("career_museum",{}).get("grani_pin","")
 	var tracked: String=c.get("career_museum",{}).get("grani_track","")
 	for a in data.cards:
 		if a.id!=pinned and a.id!=tracked: continue
-		var y:=910 if a.id==tracked else 939
+		var y:=870 if a.id==tracked else 907
 		var info:=str(a.title)
 		if a.id==tracked: info+=("  ✓" if a.done else "   %d%%"%floori(a.ratio*100))
 		icon("target" if a.id==tracked else "pin",43,y+3,17)
-		label(info,76,y,232,24,15,LILAC,true)
+		label(info,76,y,232,24,15,ACCENT,true)
 		action("Link"+a.id,a.goal,28,y,278,24,_jump.bind(a))
 
 func _jump(a: Dictionary) -> void:
@@ -131,31 +125,41 @@ func _jump(a: Dictionary) -> void:
 		if candidate.group==a.group: index+=1
 	_goto(a.group,0,floori(index/float(PER_PAGE)),a.id)
 
-func _tabs() -> void:
-	box(1494,36,388,56,"#100e1e",13,LINE)
+func _tabs(total: int) -> void:
+	box(366,263,1515,1,LINE)
 	for i in 3:
-		var x:=int([1500,1576,1726][i])
-		var w:=int([72,146,150][i])
-		if filter==i: box(x,42,w,44,"#3e3358",9)
-		label(FILTERS[i],x,42,w,44,17,WHITE if filter==i else MUTED,true,CENTER)
-		action("Filter"+str(i),FILTERS[i],x,42,w,44,_goto.bind(tab,i))
+		var x:=int([366,455,634][i])
+		var w:=int([51,142,163][i])
+		if filter==i: box(x,261,w,4,ACCENT)
+		label(FILTERS[i].to_upper(),x,211,w,50,19,WHITE if filter==i else MUTED,true,CENTER)
+		action("Filter"+str(i),FILTERS[i],x,211,w,54,_goto.bind(tab,i))
+	if total>0:
+		var first:=page*PER_PAGE+1
+		label("%d–%d ИЗ %d"%[first,mini(first+PER_PAGE-1,total),total],1581,211,300,50,17,MUTED,true,RIGHT)
 
 func _card(a: Dictionary,i: int) -> void:
-	var x:=366+(i%3)*349
-	var y:=120+floori(i/3.0)*271
-	var active: bool=selected==a.id
-	var fill:="#2b2341" if active else ("#1c192c" if a.done else "#171524")
-	box(x,y,333,255,fill,17,"#b58aff" if active else "#332d48",3 if active else 1)
+	var step:=345 if expanded else 510
+	var w:=step-15
+	var x:=366+(i%3)*step
+	var y:=284+floori(i/3.0)*211
+	var active: bool=expanded and selected==a.id
+	box(x,y,w,195,"#242222" if a.done else "#1e1e22",0,ACCENT if active else LINE)
 	var m: Dictionary=c.get("career_museum",{})
 	var state:="check" if a.done else "lock"
 	if a.id==m.get("grani_pin"): state="pin"
 	if a.id==m.get("grani_track"): state="target"
-	icon(state,x+298,y+17,18)
-	gem(a,x+166,y+95,146)
-	label(a.title,x+6,y+171,321,32,20,WHITE,true,CENTER)
-	label(a.desc,x+12,y+203,309,29,16,MUTED,false,CENTER)
-	if not a.done: bar(x+67,y+233,199,4,a.ratio)
-	action("Card"+a.id,a.goal+"\n"+a.desc,x,y,333,255,_pick.bind(a.id),17)
+	var col:=ACCENT if a.done else MUTED
+	var left:=87 if expanded else 123
+	gem(a,x+left/2,y+71,69 if expanded else 94)
+	label(a.title,x+left,y+18,w-left-10,34,19 if expanded else 23,WHITE,true)
+	label(a.goal,x+left,y+53,w-left-14,79,16 if expanded else 18,MUTED,false,HORIZONTAL_ALIGNMENT_LEFT,true)
+	icon(state,x+19,y+146,19,col)
+	label("Получено" if a.done else "Не открыто",x+46,y+137,125,35,16,col,true)
+	var day:=int(a.stamp.get("day",0))
+	var value:=Calendar.date_text(day) if day>0 and a.done else str(a.progress)
+	label(value,x+169,y+137,w-188,35,16,MUTED if a.done else WHITE,true,RIGHT)
+	bar(x+19,y+175,w-38,4,a.ratio)
+	action("Card"+a.id,a.goal+"\n"+a.desc,x,y,w,195,_pick.bind(a.id))
 
 func _date(day: int) -> String:
 	var d:=Calendar.date_text(day).split(".")
@@ -180,16 +184,12 @@ func _rows(a: Dictionary) -> Array:
 	return rows
 
 func _feature(a: Dictionary) -> void:
-	box(1425,120,456,797,"#211b36",20,"#554271")
-	var sky:=Control.new()
-	place(sky,1426,122,454,333)
-	sky.clip_contents=true
-	sky.draw.connect(func():
-		for radius in [225,183,161]:
-			sky.draw_arc(Vector2(227,167),radius,0,TAU,160,Color("#443761"),1,true))
-	gem(a,1653,289,328)
+	box(1425,278,456,634,"#1e1e22",0,LINE)
+	gem(a,1653,363,150)
+	icon("x",1830,298,25,MUTED)
+	action("Close","К коллекции",1817,285,50,50,_goto.bind(tab,filter,page))
 	icon("check" if a.done else "lock",1456,458,17)
-	label(("ПОЛУЧЕНО" if a.done else "НЕ ОТКРЫТО")+"     /     "+str(Data.GROUPS[a.group]).to_upper(),1487,451,374,32,15,LILAC,true)
+	label(("ПОЛУЧЕНО" if a.done else "НЕ ОТКРЫТО")+"     /     "+str(Data.GROUPS[a.group]).to_upper(),1487,451,374,32,15,ACCENT,true)
 	label(a.title,1456,485,398,45,29,WHITE,true)
 	label(a.goal,1456,533,396,69,18,WHITE,false,HORIZONTAL_ALIGNMENT_LEFT,true)
 	if detail:
@@ -201,11 +201,11 @@ func _feature(a: Dictionary) -> void:
 		if a.id=="rating": note="Учитывается лучшая карта на FACEIT, в миксе, на просмотре или в клубе."
 		if a.id=="FIRST_PRO_WIN": note="Победи в матче основного аккаунта FACEIT против игрока с клубным тегом."
 		label(note,1456,605,393,109,17,MUTED,false,HORIZONTAL_ALIGNMENT_LEFT,true)
-		label(a.progress if notice=="" else notice,1456,719,393,33,18,LILAC,true)
+		label(a.progress if notice=="" else notice,1456,719,393,33,18,ACCENT,true)
 		bar(1456,760,393,6,a.ratio)
 		var on: bool=c.get("career_museum",{}).get("grani_pin" if a.done else "grani_track")==a.id
 		var title:=("Открепить" if on else "Закрепить награду") if a.done else ("Перестать отслеживать" if on else "Отслеживать цель")
-		box(1456,785,394,53,"#392d56",9,LINE)
+		box(1456,785,394,53,"#343438",0,LINE)
 		label("Назад",1456,785,394,53,18,WHITE,true,CENTER)
 		action("Back","К результатам",1456,785,394,53,_detail)
 		_primary(title,_mark.bind(a))
@@ -220,21 +220,31 @@ func _feature(a: Dictionary) -> void:
 		_primary("Подробнее о награде",_detail)
 
 func _primary(title: String,fn: Callable) -> void:
-	box(1456,819+int(detail)*27,394,53,"#c2a6ff",9)
+	box(1456,819+int(detail)*27,394,53,ACCENT,0)
 	var y:=819+int(detail)*27
-	label(title,1456,y,374,53,18,"#18132a",true,CENTER)
-	icon("arrow",1800,y+17,20,"#18132a")
+	label(title,1456,y,374,53,18,"#101012",true,CENTER)
+	icon("arrow",1800,y+17,20,"#101012")
 	action("Primary",title,1456,y,394,53,fn)
 
 
 func _pager(total: int) -> void:
 	var start:=page*PER_PAGE+1
-	label("Показано %d–%d из %d"%[start,mini(start+8,total),total],366,928,480,38,16,MUTED)
+	if tab>=9: label("Показано %d–%d из %d"%[start,mini(start+8,total),total],366,928,480,38,16,MUTED)
 	var pages:=ceili(total/float(PER_PAGE))
-	var end:=1397 if tab<9 else 1881
+	if pages<=1: return
+	var end:=1836
+	for direction: int in [-1,1]:
+		var next:=page+direction
+		var left:=direction<0
+		var x:=end-46*(pages+1) if left else end
+		box(x,928,38,38,"#222227")
+		var enabled:=next>=0 and next<pages
+		icon("arrowL" if left else "arrow",x+9,937,20,WHITE if enabled else "#606065")
+		if enabled:
+			action("Previous" if left else "Next","Назад" if left else "Далее",x,928,38,38,_goto.bind(tab,filter,next))
 	for i in pages:
 		var x:=end-46*(pages-i)
-		if page==i: box(x,931,32,31,"#503967",7)
+		box(x-3,928,38,38,"#434349" if page==i else "#222227")
 		label(str(i+1),x,931,32,31,16,WHITE if page==i else MUTED,true,CENTER)
 		action("Page"+str(i),"Страница "+str(i+1),x-3,928,38,38,_goto.bind(tab,filter,i))
 
@@ -256,10 +266,10 @@ func _history() -> void:
 	for i in mini(9,list.size()-page*9):
 		var row: Array=list[i+page*9]
 		var y:=120+i*89
-		box(366,y,1515,76,"#1c192c",14,LINE)
+		box(366,y,1515,76,"#1e1e22",0,LINE)
 		if tab==11: gem(row[5],412,y+38,68)
 		for j in 5:
-			label(str(row[j]),[462,790,1030,1430,1680][j],y,[320,230,390,242,196][j],76,19,LILAC if j==4 else WHITE,j==0 or j==4)
+			label(str(row[j]),[462,790,1030,1430,1680][j],y,[320,230,390,242,196][j],76,19,ACCENT if j==4 else WHITE,j==0 or j==4)
 		if tab==11: action("History"+str(i),row[5].goal,366,y,1515,76,_jump.bind(row[5]))
 	_pager(list.size())
 
@@ -280,14 +290,14 @@ func _statistics() -> void:
 			2:
 				for pair in [["AWP","AWP"],["RIFLE","Винтовки"],["SMG","Пистолеты-пулемёты"],["PISTOL","Пистолеты"],["pistol3","Три с пистолета"],["triple_hs","Три в голову"],["flash","Помощь флешкой"],["flawless","Раунды без потерь"]]:
 					rows.append([pair[1],t.get(pair[0],0)])
-		box(x,120,495,797,"#1c192c",17,LINE)
+		box(x,120,495,797,"#1e1e22",0,LINE)
 		label(["FACEIT","Раунды","Оружие и поддержка"][i],x+27,142,443,65,25,WHITE,true)
 		for j in rows.size():
 			var y:=222+j*73
 			box(x+27,y,441,1,LINE)
 			label(rows[j][0],x+27,y,299,73,19,MUTED)
 			var n=rows[j][1]
-			label(n if n is String else Data.num(n),x+322,y,144,73,21,LILAC,true,RIGHT)
+			label(n if n is String else Data.num(n),x+322,y,144,73,21,ACCENT,true,RIGHT)
 		label("Основной аккаунт" if i==0 else "С начала учёта раундов",x+27,831,442,44,16,MUTED)
 
 func draw_page() -> void:
@@ -296,25 +306,25 @@ func draw_page() -> void:
 	for node in stage.get_children():
 		stage.remove_child(node)
 		node.queue_free()
-	box(0,0,1920,970,"#0e0d19")
-	image(glow_texture,472,-540,1710,1060,Color("#714eac42"))
+	box(0,0,1920,970,"#101012")
 	_rail()
-	label(Data.GROUPS[tab] if tab<9 else EXTRA[tab-9],366,31,1076,65,42,WHITE,true)
+	if tab<9: _banner()
+	else: label(EXTRA[tab-9],366,31,1076,65,42,WHITE,true)
 	if tab==9: _statistics()
 	elif tab>=10: _history()
 	else:
-		_tabs()
 		var items: Array=data.cards.filter(func(a): return (tab==0 or tab==a.group) and (filter==0 or (filter==1)==a.done))
+		page=clampi(page,0,maxi(0,ceili(items.size()/float(PER_PAGE))-1))
+		_tabs(items.size())
 		if items.is_empty():
 			label("В этом разделе пока нет наград по выбранному фильтру",366,370,1515,90,25,MUTED,true,CENTER)
 		else:
-			page=mini(page,floori((items.size()-1)/9.0))
 			var batch:=items.slice(page*9,page*9+9)
 			var current: Dictionary=batch[0]
 			for a in batch:
 				if a.id==selected: current=a
 			selected=current.id
 			for i in batch.size(): _card(batch[i],i)
-			_feature(current)
+			if expanded: _feature(current)
 			_pager(items.size())
 	if key!=&"" and stage.has_node(NodePath(key)): stage.get_node(NodePath(key)).grab_focus.call_deferred()

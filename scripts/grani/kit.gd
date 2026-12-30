@@ -2,17 +2,14 @@ extends Control
 
 const Art=preload("res://scripts/grani/art.gd")
 const Fonts=preload("res://scripts/career_home_kit.gd")
-const WHITE:="#f9f8ff"
-const MUTED:="#bdb6d9"
-const LILAC:="#c5aaff"
-const LINE:="#39334e"
+const WHITE:="#f5f5f6"
+const MUTED:="#afafb8"
+const ACCENT:="#ff6000"
+const LINE:="#343438"
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT:=HORIZONTAL_ALIGNMENT_RIGHT
 var stage:=Control.new()
 var art:=Art.new()
-var glow_texture: GradientTexture2D
-var grey:=ShaderMaterial.new()
-
 func _init() -> void:
 	name="Grani"
 	size_flags_horizontal=SIZE_EXPAND_FILL
@@ -21,21 +18,6 @@ func _init() -> void:
 	stage.mouse_filter=MOUSE_FILTER_IGNORE
 	stage.size=Vector2(1920,970)
 	resized.connect(fit)
-	glow_texture=GradientTexture2D.new()
-	glow_texture.width=256
-	glow_texture.height=256
-	glow_texture.fill=GradientTexture2D.FILL_RADIAL
-	glow_texture.fill_from=Vector2(0.5,0.5)
-	glow_texture.fill_to=Vector2(1,0.5)
-	glow_texture.gradient=Gradient.new()
-	glow_texture.gradient.colors=PackedColorArray([Color.WHITE,Color(1,1,1,0)])
-	grey.shader=Shader.new()
-	grey.shader.code="shader_type canvas_item;
-	void fragment(){
-		vec4 t = texture(TEXTURE, UV);
-		float v = dot(t.rgb,vec3(0.30,0.59,0.11));
-		COLOR=vec4(vec3(v*0.52), t.a);
-	}"
 
 func fit() -> void:
 	var zoom:=size.x/1920.0
@@ -93,18 +75,18 @@ func image(tex: Texture2D,x: float,y: float,w: float,h: float,tint:=Color.WHITE)
 	place(rect,x,y,w,h)
 	return rect
 
-func icon(key: String,x: float,y: float,d: float,color:=LILAC) -> void:
+func icon(key: String,x: float,y: float,d: float,color:=ACCENT) -> void:
 	image(art.icon(key),x,y,d,d,Color(color))
 
-func action(id: String,hint: String,x: float,y: float,w: float,h: float,fn: Callable,r:=12) -> Button:
+func action(id: String,hint: String,x: float,y: float,w: float,h: float,fn: Callable,r:=0) -> Button:
 	var btn:=Button.new()
 	btn.name=id
 	btn.tooltip_text=hint
 	btn.mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	btn.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-	btn.add_theme_stylebox_override("hover",style("#d3beff13","#c4a8ff77",r))
-	btn.add_theme_stylebox_override("pressed",style("#c6a9ff30",LILAC,r))
-	btn.add_theme_stylebox_override("focus",style("#00000000",LILAC,r,2))
+	btn.add_theme_stylebox_override("hover",style("#ffffff09","#ff600099",r))
+	btn.add_theme_stylebox_override("pressed",style("#ff600024",ACCENT,r))
+	btn.add_theme_stylebox_override("focus",style("#00000000",ACCENT,r,2))
 	btn.pressed.connect(fn)
 	place(btn,x,y,w,h)
 	btn.mouse_filter=MOUSE_FILTER_STOP
@@ -112,13 +94,8 @@ func action(id: String,hint: String,x: float,y: float,w: float,h: float,fn: Call
 	return btn
 
 func bar(x: int,y: int,w: int,h: int,ratio: float) -> void:
-	box(x,y,w,h,"#3d3654",4)
-	if ratio>0: box(x,y,maxf(2,w*ratio),h,LILAC,4)
+	box(x,y,w,h,"#39393f")
+	if ratio>0: box(x,y,maxf(2,w*ratio),h,ACCENT)
 
 func gem(a: Dictionary,cx: int,cy: int,d: int) -> void:
-	var glow:=Color(Art.PALETTE[a.h][2])
-	glow.a=0.28 if d>200 else 0.21
-	if a.done: image(glow_texture,cx-d*0.8,cy-d*0.72,d*1.6,d*1.44,glow)
-	image(glow_texture,cx-d*0.62,cy-d*0.48,d*1.24,d*1.17,Color("#03020ad0"))
-	var medal:=image(art.badge(a.icon,a.h),cx-d*0.5,cy-d*0.5,d,d)
-	if not a.done: medal.material=grey
+	image(art.badge(a.icon),cx-d*0.5,cy-d*0.5,d,d,Color(ACCENT if a.done else "#858590"))

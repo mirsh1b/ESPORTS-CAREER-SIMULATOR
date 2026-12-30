@@ -105,6 +105,15 @@ func _run() -> void:
 			await create_timer(0.65).timeout
 			await RenderingServer.frame_post_draw
 			assert(root.get_texture().get_image().save_png("user://grani%d.png"%dims.x)==OK)
+	assert(not view.expanded and not view.stage.has_node("Primary"))
+	_press(view,"Next")
+	assert(view.page==1)
+	_press(view,"Previous")
+	assert(view.page==0)
+	_press(view,"Cardelo3000")
+	assert(view.expanded and view.stage.has_node("Primary"))
+	_press(view,"Close")
+	assert(not view.expanded and view.page==0 and view.stage.has_node("Cardelo3000"))
 	for i in 6: _press(view,"Page"+str(i))
 	for i in 12: _press(view,"Tab"+str(i))
 	_press(view,"History0")

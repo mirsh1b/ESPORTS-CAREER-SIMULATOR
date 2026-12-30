@@ -734,6 +734,7 @@ static func _open_qualifiers(c: Dictionary,s: Dictionary,day: int) -> void:
 		return
 	var draw := _rank_rows(s,Life.scene(c,"",true),_world_points(s.archive,day-1))
 	Schedule.create_circuit(s,day+1,draw)
+	preload("res://scripts/scrim_slots.gd").release_conflicts(c)
 	_draw_mail(c,s.events,day)
 
 static func _draw_mail(c: Dictionary,events: Array,day: int) -> void:

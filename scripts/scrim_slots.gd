@@ -6,13 +6,102 @@ const BUFFER:=100
 const LENGTH:=100
 const LEAD:=90
 const DAYS:=7
+const STARTS:=[855,990,1125,1260]
+const BREAK_MINUTES:=30
+const Phase=preload("res://scripts/npc_life_phase.gd")
+const Dates=preload("res://scripts/career_dates.gd")
 const EMPTY: Dictionary={}
 const NONE: Array=[]
+
+# A club keeps its rhythm across saves. Only the extra map varies by date.
+static func target(tag: String,day: int,bootcamp: bool=false) -> int:
+	var club:={"id":tag}
+	var style:=Phase.roll(club,"club-intensity",100)
+	if not bootcamp and style<85 and Dates.weekday(day)==Phase.roll(club,"club-rest",7): return 0
+	var extra:=Phase.roll(club,"club-day/%d"%day,100)
+	var count:=1
+	if style>=85: count=4 if extra<style-35 else 3
+	elif style>=50: count=3 if extra<style-45 else 2
+	elif extra<style: count=2
+	return maxi(2,count) if bootcamp else count
 
 static func on_day(c: Dictionary,day: int) -> Array:
 	var index: Dictionary=c.get("team_life",EMPTY).get("scrim_slots",EMPTY)
 	if index.is_empty(): return NONE
 	return index.get(str(day),NONE)
+
+static func daily_count(c: Dictionary,club: String,day: int) -> int:
+	var count:=on_day(c,day).size()
+	for event in c.get("team_life",EMPTY).get("scrim_log",NONE):
+		if event.club==club and event.day==day and event.state=="PLAYED": count+=1
+	return count
+
+# One day-wide gate for manual requests, invitations, automatic draws and
+# already saved slots. Keep official preparation and non-scrim activities separate.
+static func official(c: Dictionary,tag: String,day: int) -> bool:
+	if tag.is_empty(): return false
+	var fixtures=load("res://scripts/npc_activity/fixtures.gd")
+	var person:={"career_life":{"club":tag}}
+	if not fixtures.pending_club_fixture(c,person,day).is_empty(): return true
+	# Pending fixtures disappear at kick-off. A completed game still owns the date.
+	var cups: Dictionary=c.get("tournaments",EMPTY)
+	if day<=int(cups.get("last_day",-1)):
+		if not fixtures.regular_fixture(c,day,tag).is_empty(): return true
+		for e in cups.get("events",NONE)+cups.get("archive",NONE):
+			if day<int(e.get("start",0))-1 or day>int(e.get("end",day)): continue
+			for m in e.get("matches",NONE):
+				if int(m.get("day",-1))==day and tag in [m.get("a",""),m.get("b","")]: return true
+	# Before the draw resolves, every direct invite plays both opening days.
+	for e in cups.get("events",NONE):
+		if e.get("format","")!="GSL_16" or e.get("status","")=="CANCELLED": continue
+		if day in [int(e.start),int(e.start)+1] and (tag in e.get("direct",NONE) or tag in e.get("teams",NONE)): return true
+	return false
+
+static func participant_reason(c: Dictionary,day: int,ids: Array) -> String:
+	var battle: Dictionary=c.get("streamers_battle",EMPTY)
+	if not battle.is_empty():
+		var schedule=load("res://scripts/battle_schedule.gd")
+		for id in ids:
+			if schedule.maps(c,day,id,true)>0: return "В этот день участник состава играет в Streamers Battle."
+		for row in battle.get("matches",NONE):
+			if int(row.day)!=day: continue
+			for lineup in row.get("lineups",NONE):
+				for id in ids:
+					if id in lineup: return "В этот день участник состава играл в Streamers Battle."
+	var amateur: Dictionary=c.get("pro_career",EMPTY).get("amateur_circuit",EMPTY)
+	var event: Dictionary=amateur.get("event",EMPTY)
+	if int(event.get("day",-1))==day:
+		if "you" in ids and preload("res://scripts/amateur_format.gd").player_reserve(event,day)>0:
+			return "В этот день команда играет в любительском кубке."
+		for id in ids:
+			if event.get("reserved",EMPTY).has(id): return "В этот день участник состава играет в любительском кубке."
+	# After a semifinal the current event already points at the final.
+	var archive: Array=amateur.get("archive",NONE)
+	for cup in [event,archive[0] if not archive.is_empty() else EMPTY]:
+		for result in cup.get("results",NONE):
+			if int(result.get("day",-1))!=day: continue
+			for id in ids:
+				if id in result.get("participants",NONE): return "В этот день участник состава играл в любительском кубке."
+	for reg in c.get("aim_hub",EMPTY).get("daily_cups",NONE):
+		if reg.get("status","") in ["CANCELLED","CANCELED"] or int(reg.get("close",-1))/1440!=day-1: continue
+		for id in ids:
+			if id in reg.get("roster",NONE): return "В этот день участник состава играет в кубке AIM."
+	return ""
+
+static func day_reason(c: Dictionary,day: int,teams: Array) -> String:
+	for team in teams:
+		if team.get("tier","")!="AMATEUR" and official(c,team.key,day):
+			return "В день официального матча команда не играет праки."
+		var reason:=participant_reason(c,day,team.ids)
+		if not reason.is_empty(): return reason
+	return ""
+
+static func release_conflicts(c: Dictionary) -> void:
+	var index: Dictionary=c.get("team_life",EMPTY).get("scrim_slots",EMPTY)
+	for slots in index.values():
+		for slot in slots.duplicate():
+			var reason:=day_reason(c,slot.day,slot.teams)
+			if not reason.is_empty(): close(c,slot,"CANCEL",reason)
 
 static func has(slot: Dictionary,id: String) -> bool:
 	return slot.teams[0].roles.has(id) or slot.teams[1].roles.has(id)
@@ -43,9 +132,13 @@ static func boundary(c: Dictionary,day: int,minute: int,limit: int) -> int:
 		if minute<start: return mini(limit,start)
 	return limit
 
-static func conflicts(c: Dictionary,day: int,teams: Array,start: int,length: int) -> bool:
+# Keep the longer queue reservation, but leave the same recovery gap
+# between two scrims regardless of which one was booked first.
+static func conflicts(c: Dictionary,day: int,teams: Array,start: int,length: int,scrim: bool=false) -> bool:
+	var before:=BREAK_MINUTES if scrim else BUFFER
+	var after:=BREAK_MINUTES if scrim else 0
 	for slot in on_day(c,day):
-		if start+length<=slot.start-BUFFER or start>=slot.start+LENGTH: continue
+		if start+length<=slot.start-before or start>=slot.start+LENGTH+after: continue
 		for team in teams:
 			if team.key==slot.club or team.key==slot.rival: return true
 			for id in team.ids:
@@ -68,7 +161,13 @@ static func log_event(c: Dictionary,slot: Dictionary,state: String,detail: Strin
 	log.push_front({"id":slot.id,"club":slot.club,"rival":slot.rival,"name":slot.name,
 		"day":slot.day,"start":slot.start,"map":slot.map,"state":state,"detail":detail,
 		"at":int(c.day)*1440+int(c.calendar.minute)})
-	if log.size()>40: log.resize(40)
+	# Today's played maps still count after many negotiations. Retain them
+	# until midnight even when a run of declines fills the visible history.
+	if log.size()>40:
+		var oldest:=log.size()-1
+		while oldest>0 and log[oldest].day==c.day and log[oldest].state=="PLAYED":
+			oldest-=1
+		log.remove_at(oldest)
 
 static func close(c: Dictionary,slot: Dictionary,state: String,detail: String) -> void:
 	var list:=on_day(c,slot.day)
@@ -81,6 +180,7 @@ static func close(c: Dictionary,slot: Dictionary,state: String,detail: String) -
 		return
 
 static func reconcile(c: Dictionary,club: String) -> void:
+	release_conflicts(c)
 	var index: Dictionary=c.get("team_life",EMPTY).get("scrim_slots",EMPTY)
 	for day in index.keys():
 		for slot in index[day].duplicate():

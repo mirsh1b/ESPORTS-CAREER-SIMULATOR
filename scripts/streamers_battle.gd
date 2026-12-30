@@ -99,6 +99,7 @@ static func prepare(c:Dictionary,day:int)->void:
 	if not Schedule.schedule(c,e,start): return
 	Schedule.refresh(e)
 	c[KEY]=e
+	Schedule.release_scrims(c,e)
 	var calendar:="Четвертьфиналы %s · полуфиналы %s · финал %s. Начало в 18:00."%[Dates.date_text(e.dates[0]),Dates.date_text(e.dates[1]),Dates.date_text(e.dates[2])]
 	var captains:Array=e.teams.map(func(t):return t.name)
 	Mail.send(c,key+"/draw","INFO",TITLE,"BATTLE_DRAW",calendar+"\n\nКапитаны — "+", ".join(captains)+".\n\nОткрой турнир, чтобы посмотреть пятёрки, пары и результаты.",key,0,day)
@@ -140,6 +141,11 @@ static func _side(c:Dictionary,t:Dictionary,pool:Dictionary,used:Dictionary,live
 				if i>=2 and candidate not in pool.pros: continue
 				var p:Dictionary=pool.people.get(candidate,{})
 				if p.is_empty() or Activity.fixture_unavailable(c,p,c.day,1080,live): continue
+				# A late substitute may already have played a morning scrim.
+				if candidate!=id:
+					if Schedule.Slots.reserved(c,candidate,c.day,1080,true): continue
+					var usage:Dictionary=p.get("npc_activity",{}).get("calendar",{}).get(str(c.day),{})
+					if int(usage.get("pro_scrims",0))>0: continue
 				var tag:String=pool.clubs.get(candidate,"")
 				if tag!="" and not Activity.pending_club_fixture(c,{"career_life":{"club":tag}},c.day).is_empty(): continue
 				player=p

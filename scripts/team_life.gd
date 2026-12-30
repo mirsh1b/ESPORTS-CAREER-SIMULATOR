@@ -78,11 +78,12 @@ static func focus_label(session: Dictionary,ru: bool=false) -> String:
 	if focus=="BOOTCAMP" and session.get("kind","")=="SCRIM": label+=" · "+("прак" if ru else "scrim")
 	return label
 
-static func session_spans(c: Dictionary,id: String,day: int) -> Array:
+static func session_spans(c: Dictionary,id: String,day: int,for_scrim: bool=false) -> Array:
 	var p: Dictionary=c.get("team_life",{}).get("plan",{})
 	var spans: Array=[]
 	for slot in Slots.on_day(c,day):
-		if Slots.has(slot,id): spans.append(Slots.span(slot))
+		if Slots.has(slot,id):
+			spans.append(Vector2i(slot.start-Slots.BREAK_MINUTES,slot.start+Slots.LENGTH+Slots.BREAK_MINUTES) if for_scrim else Slots.span(slot))
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return spans
 	var sessions: Array=p.get("sessions",[])
 	var indices: Array=[]
@@ -108,7 +109,8 @@ static func session_spans(c: Dictionary,id: String,day: int) -> Array:
 		if bool(session.get("done",false)): continue
 		var start:=int(session.get("start",TIME))
 		var duration:=int(session.get("duration",100 if session["kind"]=="SCRIM" else 90))
-		spans.append(Vector2i(maxi(0,start-60),mini(1440,start+duration)))
+		if for_scrim: spans.append(Vector2i(start-Slots.BREAK_MINUTES,start+duration+Slots.BREAK_MINUTES))
+		else: spans.append(Vector2i(maxi(0,start-60),mini(1440,start+duration)))
 	return spans
 
 static func reserved(c: Dictionary,id: String,day: int,minute: int,background: bool=false) -> bool:
@@ -228,82 +230,37 @@ static func entry(c: Dictionary,key: String,tier: String,lineup: Array,day: int,
 		if not available(c,p,day,true,minute): return {}
 	return {"key":key,"tier":tier,"ids":ids,"roles":roles}
 
-# Tuesday/Thursday are preferred; Wednesday/Friday retry a missed session.
-# A retry never grants a second successful session of the same kind that week.
+# History query only. Prior sessions do not prevent today's booking.
 static func completed_this_week(c: Dictionary,key: String,day: int,kind: String) -> bool:
 	for event in summary(c,key).get("history",[]):
 		if Dates.week(int(event.get("day",0)))!=Dates.week(day): continue
 		if event.get("kind","")==kind: return true
 	return false
 
-static func plan(c: Dictionary,day: int,clocked: bool=false,tree: SceneTree=null) -> void:
+static func plan(c: Dictionary,day: int,_clocked: bool=false,tree: SceneTree=null) -> void:
 	var s:=state(c)
 	if int(s["plan"].get("day",0))==day: return
 	var p: Dictionary={"day":day,"sessions":[],"by_person":{},"reserved":{},"ends":{},"settled":false,"invites_checked":true}
 	s["plan"]=p
+	Slots.release_conflicts(c)
 	var activity=load("res://scripts/npc_activity.gd")
 	var weekday: int=activity.weekday(day)
-	if clocked:
-		if tree!=null: await _plan_pro_day(c,p,day,weekday,tree)
-		else: _plan_pro_day(c,p,day,weekday)
-	if tree!=null: await AmateurPlan.plan_day(c,p,day,weekday,tree)
-	else: AmateurPlan.plan_day(c,p,day,weekday)
-	if clocked or not weekday in [1,2,3,4]: return
-	var kind: String="TRAIN" if weekday<=2 else "SCRIM"
-	var market=load("res://scripts/club_market.gd")
-	var pro: Dictionary=c.get("pro_career",{})
-	var deal: Dictionary=pro.get("contract",{})
-	var buckets: Dictionary={"T3":[],"T2":[],"T1":[]}
-	var plan_budget:=Time.get_ticks_usec()
-	var lineup_context: Dictionary=market.lineup_context(c) if not clocked else {}
-	var owner_scope: Dictionary={}
-	if not clocked:
-		var players: Array=c.get("faceit_players",[])
-		owner_scope={"players":players,"size":players.size(),"first":lineup_context["first"]}
-	for tag in ([] if clocked else lineup_context["clubs"].keys()):
-		if tree!=null and Time.get_ticks_usec()-plan_budget>=4000:
-			await tree.process_frame
-			owner_scope.clear()
-			plan_budget=Time.get_ticks_usec()
-		var club: Dictionary=lineup_context["clubs"][tag]
-		var tier: String=["T3","T2","T1"][int(club["tier"])]
-		var human:=str(deal.get("tag",""))==str(tag) and int(pro.get("bench_since",0))==0
-		var e:=entry(c,str(tag),tier,market.lineup(c,str(tag),human,Callable(),lineup_context,true),day,TIME,owner_scope)
-		if not e.is_empty(): buckets[tier].append(e)
-	var used: Dictionary={}
-	for tier in buckets:
-		var teams: Array=buckets[tier].filter(func(t):return not completed_this_week(c,str(t["key"]),day,kind))
-		# Stable rotation prevents the same opponent each week.
-		teams.sort_custom(func(x,y): return str(x["key"])<str(y["key"]))
-		if not teams.is_empty():
-			var offset:=posmod(floori(float(day)/7.0),teams.size())
-			teams=teams.slice(offset)+teams.slice(0,offset)
-		var step:=2 if kind=="SCRIM" else 1
-		for i in range(0,teams.size(),step):
-			var pair: Array=teams.slice(i,mini(i+step,teams.size()))
-			if kind=="SCRIM" and pair.size()!=2: continue
-			if kind=="SCRIM" and tier!="AMATEUR":
-				for side in pair.size(): pair[side]=Tryouts.visiting(c,pair[side],day)
-			if _held(c,p,pair,kind,TIME,100): continue
-			var ids: Array=[]
-			for team in pair: ids.append_array(team["ids"])
-			if ids.any(func(id):return used.has(id)): continue
-			for id in ids:
-				used[id]=true
-				if id!="you":
-					p["reserved"][id]=true
-					p["ends"][id]=TIME+(60 if pair.size()==2 else 90)
-			_book(p,kind,pair,TIME,100 if kind=="SCRIM" else 90,kind)
+	# A day may be created by an instant skip before the live clock resumes.
+	# Settlement timing differs, but both paths need the same appointments.
+	if tree!=null:
+		await _plan_pro_day(c,p,day,weekday,tree)
+		await AmateurPlan.plan_day(c,p,day,weekday,tree)
+	else:
+		_plan_pro_day(c,p,day,weekday)
+		AmateurPlan.plan_day(c,p,day,weekday)
 
 # Both advance bookings and the daily plan must agree about days off.
 static func pro_schedule(c: Dictionary,tag: String,day: int) -> Dictionary:
 	var activity=load("res://scripts/npc_activity.gd")
-	var fixture: bool=not activity.pending_club_fixture(c,{"career_life":{"club":tag}},day).is_empty()
+	var fixture:=Slots.official(c,tag,day)
 	var bootcamp: bool=posmod(activity.week(day)+posmod(tag.hash(),6),6)==0 and activity.weekday(day) in [0,1,2]
-	var style:=float(activity.LifePhase.roll({"id":tag},"club-intensity",101))/100.0
-	var today:=float(activity.LifePhase.roll({"id":tag},"club-day/%d"%day,101))/100.0
-	return {"fixture":fixture,"bootcamp":bootcamp,"style":style,"today":today,
-		"rest_day":not fixture and not bootcamp and today<lerpf(0.16,0.04,style)}
+	var target:=0 if fixture or activity.LifePhase.offseason(day) else Slots.target(tag,day,bootcamp)
+	return {"fixture":fixture,"bootcamp":bootcamp,"target":target,"rest_day":not fixture and target==0}
 
 # Professional calendar: discrete slots, not a weekly hard cap. Each scrim
 # is a real separate map; the later slot is revalidated against overtime.
@@ -333,13 +290,15 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		var schedule:=pro_schedule(c,tag,day)
 		e["fixture"]=schedule.fixture
 		e["bootcamp"]=schedule.bootcamp
-		var team_interest:=0.0
-		for id in e["ids"]:
-			var person: Dictionary=c if id=="you" else _planning_owner(c,str(id),owner_scope)
-			team_interest+=1.0 if id=="you" else float(activity.LifePhase.factor(person,day,"TEAM"))
-		var appetite:=team_interest/5.0
 		e["rest_day"]=schedule.rest_day
-		e["second_scrim"]=bool(e["bootcamp"]) or appetite*0.60+schedule.style*0.25+schedule.today*0.15>=0.76
+		e["played"]=0
+		e["remaining"]=schedule.target if Slots.participant_reason(c,day,e.ids).is_empty() else 0
+		for slot in Slots.on_day(c,day):
+			if tag==slot.club or tag==slot.rival:
+				e.remaining-=1
+				e.played+=1
+		# Four maps already cost 80 energy. Avoid another 28 before the block.
+		e["full_block"]=maxi(schedule.target,e.played)>=Slots.STARTS.size()
 		e["training_start"]=675+15*activity.LifePhase.roll({"id":str(tag)},"club-training-start/%d"%day,5)
 		e["training_length"]=30+15*activity.LifePhase.roll({"id":str(tag)},"club-training-length/%d"%day,5)
 		e["prefer_demo"]=activity.LifePhase.roll({"id":str(tag)},"club-focus/%d"%day,100)<45
@@ -349,44 +308,87 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		teams.sort_custom(func(a,b):return str(a["key"])<str(b["key"]))
 		for team in teams:
 			var fixture:=bool(team["fixture"])
-			if fixture or (not bool(team["rest_day"]) and (weekday in [0,1,3,4] or bool(team["bootcamp"]))):
+			if fixture or (not team.full_block and not bool(team["rest_day"]) and (weekday in [0,1,3,4] or bool(team["bootcamp"]))):
 				var focus: String="OPPONENT" if fixture else ("BOOTCAMP" if bool(team["bootcamp"]) else ("DEMO" if bool(team["prefer_demo"]) else "TACTICS"))
 				var duration:=int(team["training_length"])
 				if focus=="BOOTCAMP": duration=90
 				if not _held(c,p,[team],"TRAIN",team.training_start,duration):
 					_book(p,"TRAIN",[team],int(team["training_start"]),duration,focus)
-		# Midweek and weekend league matches take precedence. Pro teams have
-		# two practice maps on free Tuesday/Thursday/Friday, spaced 3.5h apart.
-		if not weekday in [1,3,4] and not teams.any(func(t):return bool(t["bootcamp"])): continue
-		var free: Array=teams.filter(func(t):return not bool(t["fixture"]) and not bool(t["rest_day"]) and (weekday in [1,3,4] or bool(t["bootcamp"])))
-		if free.size()<2: continue
-		for at in [870,1080]:
-			var rotated: Array=free.filter(func(t):return bool(t["second_scrim"])) if at==1080 else free.duplicate()
-			if rotated.size()<2: continue
-			var offset:=posmod(day+(0 if at==870 else 1),rotated.size())
-			rotated=rotated.slice(offset)+rotated.slice(0,offset)
-			for i in range(0,rotated.size()-1,2):
-				var pair:=rotated.slice(i,i+2)
-				var pair_id:=str(pair[0]["key"])+"/"+str(pair[1]["key"])
-				var jitter: int=15*(int(activity.LifePhase.roll({"id":pair_id},"scrim-time/%d/%d"%[day,at],3))-1)
-				for side in pair.size(): pair[side]=Tryouts.visiting(c,pair[side],day)
-				if _held(c,p,pair,"SCRIM",at+jitter,100): continue
-				_book(p,"SCRIM",pair,at+jitter,100,"BOOTCAMP" if bool(pair[0]["bootcamp"]) and bool(pair[1]["bootcamp"]) else "SCRIM")
+		_plan_scrims(c,p,teams)
+
+static func _plan_scrims(c: Dictionary,p: Dictionary,teams: Array) -> void:
+	var opponents: Dictionary={}
+	for team in teams: opponents[team.key]=[]
+	for slot in Slots.on_day(c,p.day):
+		if opponents.has(slot.club): opponents[slot.club].append(slot.rival)
+		if opponents.has(slot.rival): opponents[slot.rival].append(slot.club)
+	for index in Slots.STARTS.size():
+		var at: int=Slots.STARTS[index]
+		var left:=Slots.STARTS.size()-index
+		var free: Array=[]
+		for t in teams:
+			if t.remaining<=0 or Slots.conflicts(c,p.day,[t],at,Slots.LENGTH,true): continue
+			t.order=Slots.Phase.roll({"id":t.key},"pair/%d/%d"%[p.day,at],1000000)
+			free.append(t)
+		# Give a team left unmatched in an odd pool priority next round.
+		free.sort_custom(func(a,b):
+			if a.played!=b.played: return a.played<b.played
+			if (a.remaining>=left)!=(b.remaining>=left): return a.remaining>=left
+			return a.order<b.order)
+		# A lone high-volume club should not lose two windows waiting for
+		# the last round. Each willing NPC can add at most one extra map.
+		if free.size()%2==1 and (free.size()==1 or free.back().remaining>=left or free.back().played==0):
+			var spare: Dictionary={}
+			for i in teams.size():
+				var t: Dictionary=teams[posmod(p.day+index+i,teams.size())]
+				if t.played<=0 or t.played>=Slots.STARTS.size() or t.remaining!=0: continue
+				if t.fixture or t.rest_day or "you" in t.ids or Slots.conflicts(c,p.day,[t],at,Slots.LENGTH,true): continue
+				if spare.is_empty(): spare=t
+				if t.key not in opponents[free.back().key]:
+					spare=t
+					break
+			if not spare.is_empty(): free.append(spare)
+		# Keep the priority order for byes, then pair within the even pool.
+		var limit:=free.size()-free.size()%2
+		for i in range(0,limit,2):
+			var home: Dictionary=free[i]
+			var seen: Array=opponents[home.key]
+			var choice:=i+1
+			for j in range(i+1,limit):
+				if free[j].key not in seen:
+					choice=j
+					break
+				if seen.back()!=free[j].key: choice=j
+			var away: Dictionary=free[choice]
+			free[choice]=free[i+1]
+			seen.append(away.key)
+			opponents[away.key].append(home.key)
+			var pair:=[home,away]
+			for side in pair.size():
+				pair[side].remaining-=1
+				pair[side].played+=1
+				pair[side]=Tryouts.visiting(c,pair[side],p.day)
+			if _held(c,p,pair,"SCRIM",at,Slots.LENGTH): continue
+			_book(p,"SCRIM",pair,at,Slots.LENGTH,"BOOTCAMP" if pair[0].bootcamp and pair[1].bootcamp else "SCRIM")
 
 # A proposed human pairing is an invitation only. A confirmed booking
 # takes precedence over routine practice generated at midnight.
 static func _held(c: Dictionary,p: Dictionary,teams: Array,kind: String,start: int,length: int) -> bool:
-	if start+length>LifeTime.PREP_START:
+	if kind=="SCRIM":
+		for team in teams:
+			if not Slots.participant_reason(c,p.day,team.ids).is_empty(): return true
+	elif start+length>LifeTime.PREP_START:
 		for team in teams:
 			for id in team.ids:
 				if preload("res://scripts/battle_schedule.gd").maps(c,p.day,id)>0: return true
-	if Slots.conflicts(c,p.day,teams,start,length): return true
+	if Slots.conflicts(c,p.day,teams,start,length,kind=="SCRIM"): return true
 	if kind!="SCRIM" or not teams.any(func(t):return "you" in t.ids): return false
 	var ours: int=0 if "you" in teams[0].ids else 1
 	var opponent: Dictionary=teams[1-ours]
 	if not p.has("invites"): p["invites"]=[]
 	p.invites.append({"club":teams[ours].key,"rival":opponent.key,"day":p.day,
 		"name":team_snapshot(c,opponent).name,"start":start,
+		"teams":[{"key":opponent.key,"tier":opponent.tier,"ids":opponent.ids}],
 		"map":Attr.MAPS[posmod(("%s/%d/%d"%[opponent.key,p.day,start]).hash(),Attr.MAPS.size())]})
 	return true
 
@@ -762,6 +764,18 @@ static func _flush_scrims(c: Dictionary,p: Dictionary,pending: Array,queued: Arr
 		_publish_scrim(c,p,pending,entry["teams"],entry["engine"].result,day,minute,true)
 	queued.clear()
 
+# Readiness checks only project recovery. Commit it once both fives are
+# confirmed, before the match takes its snapshots. Never change a UI probe.
+static func recover_lineups(c: Dictionary,lineups: Array,day: int,minute: int) -> void:
+	var activity=load("res://scripts/npc_activity.gd")
+	for members in lineups:
+		for snapshot in members:
+			var id:=str(snapshot["id"])
+			if id=="you": continue
+			var person:=A.owner(c,id)
+			activity.recover_break(person,day,minute)
+			snapshot["condition"]=CombatInputSnapshot.field("condition",Form.ensure(person))
+
 static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=null,defer_settlement: bool=false,minute: int=TIME) -> Dictionary:
 	var p: Dictionary=state(c)["plan"]
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return {}
@@ -786,6 +800,10 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 		var session: Dictionary=scheduled[cursor]
 		cursor+=1
 		if bool(session.get("done",false)) or int(session.get("start",TIME))!=minute: continue
+		if session.kind=="SCRIM" and not Slots.day_reason(c,day,session.teams).is_empty():
+			session["done"]=true
+			session["cancelled"]=true
+			continue
 		var candidate:=_parallel_scrim_ids(session) if parallel else []
 		# Never batch malformed owner references or repeated team identities.
 		for id in candidate:
@@ -822,6 +840,7 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 				if p.sessions[i].start==minute: scheduled.append(p.sessions[i])
 			if teams.is_empty(): continue
 			session["teams"]=teams
+		if session.kind=="SCRIM" and session.get("flexible",false) and not Slots.day_reason(c,day,teams).is_empty(): continue
 		var lineups: Array=[]
 		var blocked:=false
 		var human:=false
@@ -836,6 +855,7 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 			if members.size()!=5 and t.has("fallback") and (not includes or allow_human):
 				teams[lineups.size()]=t.fallback
 				members=lineup(c,t.fallback,day,live,minute)
+				if session.kind=="SCRIM" and not Slots.day_reason(c,day,[t.fallback]).is_empty(): blocked=true
 			if members.size()!=5: blocked=true
 			lineups.append(members)
 		# A malformed roster or alias must not occupy two seats. Check actual
@@ -853,14 +873,7 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 				remember(c,t,day,"MISSED","Roster unavailable")
 				for id in t["ids"]: p["reserved"].erase(id)
 			continue
-		# Apply the elapsed rest before freezing the lineup condition; never credit it twice.
-		for members in lineups:
-			for snapshot in members:
-				var id:=str(snapshot["id"])
-				if id=="you": continue
-				var person:=A.owner(c,id)
-				activity.recover_break(person,day,minute)
-				snapshot["condition"]=CombatInputSnapshot.field("condition",Form.ensure(person))
+		recover_lineups(c,lineups,day,minute)
 		if session["kind"]=="TRAIN":
 			var length:=int(session.get("duration",90))
 			var focus:=str(session.get("focus","TRAIN"))

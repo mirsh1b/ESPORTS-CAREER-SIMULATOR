@@ -68,6 +68,7 @@ static func schedule(c:Dictionary,e:Dictionary,first:int)->bool:
 static func release_scrims(c:Dictionary,e:Dictionary)->void:
 	for i in range(int(e.round),3):
 		for slot in Slots.on_day(c,date_of(e,i)).duplicate():
-			if int(slot.start)+Slots.LENGTH<=PREP: continue
-			if e.booked.has("you") and Slots.has(slot,"you"):
-				Slots.close(c,slot,"CANCEL","Освобождено время для Streamers Battle")
+			for id in e.booked:
+				if Slots.has(slot,id):
+					Slots.close(c,slot,"CANCEL","В этот день участник состава играет в Streamers Battle.")
+					break

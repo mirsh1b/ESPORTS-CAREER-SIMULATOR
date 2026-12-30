@@ -296,7 +296,7 @@ func _schedule(c: Dictionary) -> void:
 		U.note(timeline,"  /  ".join(roster))
 	if not any: U.note(timeline,"Командных сборов на эту дату нет.")
 	if leader=="you" and list.is_empty(): Week.windows(left,self,c)
-	Week.tail(U.card(left,U.DARK,U.EDGE,9),"Бронирование за 90 минут    /    До двух карт в день    /    Напоминание за 30 минут")
+	Week.tail(U.card(left,U.DARK,U.EDGE,9),"Бронирование за 90 минут    /    До четырёх карт в день    /    Напоминание за 30 минут")
 	var inbox:=U.card(right,U.TILE,U.EDGE)
 	var offers:=Room.invitations(c) if leader=="you" else []
 	if leader=="you":
@@ -376,8 +376,8 @@ func _search(c: Dictionary) -> void:
 		b.name="ScrimTime%d"%at
 		b.disabled=not at in available
 		b.tooltip_text=options[at]
-	U.note(times,"Бронь минимум за 90 минут. До двух карт в день. Время местное, как на игровых часах.")
-	if start==0 or Slots.on_day(c,day).size()>=2:
+	U.note(times,"Бронь минимум за 90 минут. До четырёх карт в день. Время местное, как на игровых часах.")
+	if start==0:
 		U.note(times,"На эту дату свободных окон нет. Выбери другую дату.",U.GOLD)
 		start=0
 		if day<c.day+Slots.DAYS-1: U.button(times,"Следующий день   ›",_date.bind(day+1),true)

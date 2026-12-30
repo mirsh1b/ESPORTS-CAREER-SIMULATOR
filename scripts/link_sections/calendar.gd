@@ -58,13 +58,14 @@ static func _calendar_faceit_matches(c: Dictionary,id: String,p: Dictionary,firs
 		# stored in faceit_history, not in the public-account history field.
 		var profile_history: Variant=p.get("history",[])
 		if profile_history is Array: histories.append(profile_history)
-		var active_slot:=Accounts.active_id(c)
+		# Reading the calendar must not initialise or migrate the account ledger.
+		var active_slot:=str(c.get("faceit_accounts",{}).get("active","main"))
 		if not active_slot.is_empty():
 			var own_accounts: Variant=c.get("faceit_accounts",{}).get("own",{})
 			var account: Variant=own_accounts.get(active_slot,{}) if own_accounts is Dictionary else {}
 			var legacy_data: Variant=account.get("data",{}) if account is Dictionary else {}
 			for key in ["faceit_history","history","match_archive"]:
-				var rows: Variant=Accounts.value(c,active_slot,key,[])
+				var rows: Variant=c.get(key,[])
 				if rows is Array and not rows.is_empty():
 					histories.append(rows)
 				elif legacy_data is Dictionary:

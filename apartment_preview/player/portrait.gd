@@ -13,7 +13,7 @@ var hold := 0.
 var grip := Transform3D.IDENTITY
 var neck:MeshInstance3D
 var eyes:Array[MeshInstance3D]=[]
-var irises:Array[MeshInstance3D]=[]
+
 var turn:=0.0
 var pitch:=0.0
 var first:=true
@@ -23,27 +23,25 @@ func _ready() -> void:
 	add_child(head)
 	for part:MeshInstance3D in head.find_children("*","MeshInstance3D",true,false):
 		part.layers=LAYER
-		if part.name=="Face": face=part
+		if part.name=="Neck":
+			neck=part
+			neck.top_level=true
+			if RenderingServer.get_current_rendering_method()=="forward_plus":
+				var throat := part.get_active_material(0).duplicate() as StandardMaterial3D
+				throat.albedo_color=Color("f8e6db")
+				neck.material_override=throat
+		if part.name=="Face":
+			face=part
+			if RenderingServer.get_current_rendering_method()=="forward_plus":
+				var skin_mat := part.get_active_material(0).duplicate() as StandardMaterial3D
+				skin_mat.albedo_color=Color("e5c4b0")
+				face.material_override=skin_mat
 		if part.name=="Headset":
 			headset=part
 			headset.top_level=true
 			headset.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if part.name.begins_with("Eye"): eyes.append(part)
-		if part.name.begins_with("Iris"):
+		if part.name.begins_with("Eye") or part.name.begins_with("Iris"):
 			eyes.append(part)
-			irises.append(part)
-	var skin:=StandardMaterial3D.new()
-	skin.albedo_color=Color("c88e72")
-	skin.roughness=.68
-	var tube:=CylinderMesh.new()
-	tube.top_radius=.056
-	tube.bottom_radius=.064
-	tube.height=1.
-	tube.material=skin
-	neck=MeshInstance3D.new()
-	neck.mesh=tube
-	neck.layers=LAYER
-	add_child(neck)
 
 func follow(collar:Vector3, spine:Vector3, angles:Vector3, time:float, delta:float, recline:float=0., body_yaw:float=0.) -> void:
 	# Eyes lead a turn. Damp the skull independently of the view so the
@@ -61,27 +59,33 @@ func follow(collar:Vector3, spine:Vector3, angles:Vector3, time:float, delta:flo
 	orientation=orientation.slerp(supported,recline)
 	# Anchor the skull to the spine instead of stretching the neck to
 	# follow the first-person camera during a deep forward lean.
-	var origin:=collar+spine*.095+orientation.y*.056-orientation.z*.023
-	origin=origin.lerp(collar+Vector3.UP*.096+Basis(Vector3.UP,body_yaw).z*.132,recline)
+	var origin:=collar+spine*.085+orientation.y*.049-orientation.z*.030
+	origin=origin.lerp(collar+Vector3.UP*.078+Basis(Vector3.UP,body_yaw).z*.107,recline)
 	head.transform=Transform3D(orientation*Basis(Vector3.UP,PI)*1.17,origin)
-	var base:=collar-spine*.016
+	var base:=collar-spine*.024
 	var top:=origin+orientation*Vector3(0,-.039,.017)
 	var axis:=top-base
 	var right:=axis.cross(orientation.z).normalized()
 	if right.length_squared()>.5:
-		neck.transform=Transform3D(Basis(right,axis,right.cross(axis).normalized()),(top+base)*.5)
+		# The neck mesh spans 10 cm in bind space.
+		neck.global_transform=global_transform*Transform3D(Basis(right,axis*10.,right.cross(axis).normalized()),(top+base)*.5)
 	var phase:=fposmod(time,7.3)
 	var blink:=minf(absf(phase-3.1),absf(phase-6.94))
 	var openness:=smoothstep(.012,.098,blink)*(1.-smoothstep(.86,1.,recline))
 	face.set_blend_shape_value(0,1.-openness)
-	var glance:=.0009*sin(time*1.72)+.00045*sin(time*3.13)
-	var dx:=clampf(.012*wrapf(angles.y-turn,-PI,PI)+glance,-.003,.003)
-	var dy:=clampf(.009*(angles.x-pitch),-.0017,.0017)
+	# Hold a fixation between short glances. Keep the pupils behind the lids.
+	var glance:=.00085*(smoothstep(1.48,1.56,phase)-smoothstep(2.18,2.25,phase))
+	glance-=.00068*(smoothstep(4.66,4.74,phase)-smoothstep(5.23,5.30,phase))
+	var dx:=clampf(.012*wrapf(angles.y-turn,-PI,PI)+glance,-.00125,.00125)
+	var dy:=clampf(.009*(angles.x-pitch),-.00061,.00061)
 	for part in eyes:
 		part.visible=openness>.13
-		part.scale.y=lerpf(.04,1.,openness)
-	for iris in irises:
-		iris.position=Vector3(dx,dy*openness,.0)
+		# Rotate the white and iris together around the centre of each eye.
+		# The eyelid morph supplies the blink without flattening the eyeball.
+		var side := -1. if part.name.ends_with("Left") else 1.
+		var pivot := Vector3(.02795*side,-.00020,.05180)
+		var gaze := Basis.from_euler(Vector3(-dy,dx,0.)/.014)
+		part.transform=Transform3D(gaze,pivot-gaze*pivot)
 
 # Play the same contact path in reverse when sitting down. The cups
 # clear the hair before the band rotates flat against the desktop.

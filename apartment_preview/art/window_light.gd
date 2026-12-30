@@ -2,8 +2,8 @@ extends RefCounted
 
 const Atmosphere = preload("res://scripts/daylight.gdshader")
 
-const POWER := {&"day":1.0, &"dawn":0.60, &"sunset":0.51, &"evening":0.11, &"night":0.063}
-const TINT := {&"day":"ffffff", &"dawn":"ffd9e2", &"sunset":"ffb681", &"evening":"a1bdeb", &"night":"8199d3"}
+const POWER := {&"day":1.0, &"dawn":0.60, &"sunset":0.51, &"evening":0.26, &"night":0.165}
+const TINT := {&"day":"ffffff", &"dawn":"ffd9e2", &"sunset":"ffb681", &"evening":"b7d4ff", &"night":"abc9ff"}
 
 static func install(env: Environment, panoramic: bool) -> void:
 	var mat := ShaderMaterial.new()
@@ -19,7 +19,7 @@ static func install(env: Environment, panoramic: bool) -> void:
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_white = 5.0
 	env.fog_sky_affect = 0.0
 
@@ -34,9 +34,9 @@ static func phase(env: Environment, sun: DirectionalLight3D, tier: StringName, m
 		mat.set_shader_parameter("solar_axis",sun.basis.z)
 		env.fog_light_color = Color("182944" if evening else "a4b9cf")
 	env.background_energy_multiplier = 1.0 if evening else (1.04 if panoramic else 1.18)
-	env.ambient_light_color = Color("8ba3da" if evening else "c3d6ec")
-	env.ambient_light_energy = 0.112 if evening else 0.20
-	env.tonemap_exposure = 1.07 if evening else 0.99
+	env.ambient_light_color = Color("9bb8e8" if evening else "c3d6ec")
+	env.ambient_light_energy = 0.157 if evening else 0.218
+	env.tonemap_exposure = 1.26 if evening else 1.07
 	sun.light_cull_mask = 1
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	sun.light_color = Color("ffe1b3") * Color(TINT[mode])

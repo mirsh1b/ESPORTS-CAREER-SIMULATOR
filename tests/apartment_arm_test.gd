@@ -54,6 +54,16 @@ func _run() -> void:
 	quit()
 
 func _check_arms(actor) -> void:
+	var portrait = actor.portrait
+	assert(portrait.head.global_position.distance_to(actor._collar)<.15)
+	assert(portrait.neck.global_basis.is_finite())
+	assert(portrait.eyes.size()==4)
+	for side in ["Left","Right"]:
+		var eye:Node3D = portrait.head.get_node("Eye"+side)
+		var iris:Node3D = portrait.head.get_node("Iris"+side)
+		assert(eye.transform.is_equal_approx(iris.transform))
+		assert(eye.visible==iris.visible)
+		assert(is_equal_approx(eye.basis.determinant(),1.))
 	for piece in actor._sides:
 		var hand = piece.hand
 		var forearm:Vector3 = hand.global_basis*hand._sweatshirt.basis.z*hand.SLEEVE_LENGTH
@@ -75,7 +85,7 @@ func _check_rest(actor, take:int) -> void:
 	var bed = actor.bed_motion
 	assert(actor.portrait.face.get_blend_shape_value(0)>.99)
 	var head:Transform3D = actor.portrait.head.global_transform
-	assert(head.origin.distance_to(actor._collar)<.21)
+	assert(head.origin.distance_to(actor._collar)<.14)
 	assert(head.basis.z.normalized().dot(Vector3.UP)>.85)
 	assert(actor._cloth.get_bone_count()==11)
 	for index in 11:

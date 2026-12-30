@@ -75,11 +75,16 @@ func _ready() -> void:
 	# The original sun and fill were balanced in gamma space. Recover
 	# daylight contrast in linear light without lifting the fog or sky.
 	if RenderingServer.get_current_rendering_method() == "forward_plus":
-		sun.light_energy = 1.97
-		env.ambient_light_energy = 0.36
+		sun.light_energy = 2.14
+		env.ambient_light_energy = 0.28
+		env.ambient_light_color = env.ambient_light_color.lerp(Color("#93bcf9"), 0.57)
+		env.adjustment_enabled = true
+		env.adjustment_contrast = 1.065
+		env.adjustment_saturation = 1.09
+		sun.shadow_blur = 1.45
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 1.02
-		env.tonemap_white = 5.0
+		env.tonemap_exposure = 0.94
+		env.tonemap_white = 6.0
 		env.fog_sky_affect = 0.075
 		var clouds := ShaderMaterial.new()
 		clouds.shader = preload("res://scripts/daylight.gdshader")
@@ -95,7 +100,7 @@ func _ready() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 36.0
 	sun.shadow_bias = 0.043
-	sun.shadow_normal_bias = 0.457
+	sun.shadow_normal_bias = 0.36
 	add_child(sun)
 	var back := DirectionalLight3D.new()
 	back.rotation_degrees = Vector3(-34,163,0)

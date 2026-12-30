@@ -69,7 +69,7 @@ func _environment() -> void:
 	env.fog_depth_end=568. if night else 188.
 	env.fog_depth_curve=.94 if night else 1.09
 	env.adjustment_enabled=true
-	env.adjustment_saturation=.94
+	env.adjustment_saturation=1.04
 	env.adjustment_contrast=1.037
 	if advanced:
 		env.ssao_enabled=true
@@ -79,15 +79,15 @@ func _environment() -> void:
 		env.ssao_detail=.51
 		env.ssao_horizon=.072
 		env.ssao_sharpness=.947
-		env.ssao_light_affect=.29
+		env.ssao_light_affect=.42
 		env.ssil_enabled=true
 		env.ssil_radius=.775 if night else .62
-		env.ssil_intensity=.69 if night else .58
+		env.ssil_intensity=.83 if night else .74
 		env.ssil_sharpness=.962
 		env.ssil_normal_rejection=.968
 		env.glow_enabled=true
 		env.glow_normalized=true
-		env.glow_intensity=.48 if night else .33
+		env.glow_intensity=.62 if night else .46
 		env.glow_strength=.84
 		env.glow_hdr_threshold=1.14 if night else 1.22
 		env.glow_hdr_scale=1.21

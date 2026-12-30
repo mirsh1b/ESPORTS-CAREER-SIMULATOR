@@ -70,11 +70,15 @@ func _camera(viewport: SubViewport, ambient: float) -> Camera3D:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		env.tonemap_exposure = 1.04
 		env.tonemap_white = 4.5
-		env.ambient_light_energy = 0.32
+		env.ambient_light_energy = 0.29
+		env.ambient_light_color = Color("#adcdfa")
+		env.adjustment_enabled = true
+		env.adjustment_saturation = 1.075
+		env.adjustment_contrast = 1.045
 		env.fog_enabled = true
 		env.fog_light_color = Color("#b2ccdf")
 		env.fog_mode = Environment.FOG_MODE_DEPTH
-		env.fog_depth_begin = 9.0
+		env.fog_depth_begin = 11.0
 		env.fog_depth_end = 42.0
 		env.fog_depth_curve = 1.65
 	var lens := Camera3D.new()
@@ -99,7 +103,8 @@ func _light(viewport: SubViewport, angles: Vector3, color: Color, strength: floa
 		light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		light.directional_shadow_max_distance = 17.0
 		light.shadow_bias = 0.045
-		light.shadow_normal_bias = 0.45
+		light.shadow_normal_bias = 0.36
+		light.shadow_blur = 1.4
 		light.shadow_enabled = true
 	viewport.add_child(light)
 

@@ -6,7 +6,7 @@ const Summary = preload("res://scripts/start_page_summary.gd")
 const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const SITES := [
-	"messages", "faceit", "scene", "aim", "cybershoke", "scrims",
+	"my-career", "messages", "faceit", "scene", "aim", "cybershoke", "scrims",
 	"mail", "achievements", "cs-updates", "skins", "case-rush", "darknet", "housing", "pc-store", "delivery"
 ]
 

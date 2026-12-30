@@ -15,6 +15,7 @@ const PRIMARY := [
 ]
 const SECONDARY := [
 	["scrims","ПРАКИ","Командные матчи"],
+	["my-career","МОЯ КАРЬЕРА","Навыки, FACEIT и HLTV"],
 	["mail","ПОЧТА","Письма и уведомления"],
 	["achievements","ГРАНИ","Достижения и медали"],
 	["cs-updates","CS 2","Обновления игры"],

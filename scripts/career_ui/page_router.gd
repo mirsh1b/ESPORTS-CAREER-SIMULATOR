@@ -20,6 +20,11 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 		"FACEIT":
 			ui.top_title.text = "FACEIT MATCHMAKING"
 			ui._build_faceit()
+		"MY_CAREER":
+			ui.top_title.text = "Моя карьера"
+			var profile := preload("res://scripts/my_career/page.gd").new()
+			ui.page_container.add_child(profile)
+			profile.build(ui)
 		"ACHIEVEMENTS":
 			ui.top_title.text = "Грани · Достижения"
 			var collection: Control = Views.GraniPage.new()

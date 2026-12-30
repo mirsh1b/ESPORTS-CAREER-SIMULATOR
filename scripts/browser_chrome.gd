@@ -13,6 +13,7 @@ const WideClock = preload("res://scripts/career_home_clock.gd")
 # [canvas, panel, raised, accent]. Keep the full page controllers out of the
 # shell's preload graph: opening Home must not load the markets or the inbox.
 const PALETTES := {
+	"my-career": [Kit.BG, Kit.PANEL, Kit.RAISED, Kit.ACCENT],
 	"home": [Kit.BG, Kit.PANEL, Kit.RAISED, Kit.ACCENT],
 	"calendar": [Kit.BG, Kit.PANEL, Kit.RAISED, Kit.ACCENT],
 	"faceit": [Faceit.FACEIT_BG, Faceit.FACEIT_PANEL, Faceit.FACEIT_RAISED, Faceit.FACEIT_ORANGE],
@@ -114,7 +115,7 @@ func _buttons(kind: StringName, current: bool = false, tab: bool = false, close:
 	var primary := kind == &"BrowserToggle"
 	var tool := kind in [&"BrowserTool",&"BrowserActiveTool"]
 	var clock := primary or kind == &"BrowserClock"
-	var x := (0 if site == "faceit" else 5) if clock else 8
+	var x := (0 if site in ["faceit","my-career"] else 5) if clock else 8
 	if tab: x = 2 if close else 6
 	if tool: x = 6
 	var y := 0 if clock and site == "faceit" else 3

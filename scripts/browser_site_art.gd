@@ -11,8 +11,9 @@ static func cache_metrics() -> Dictionary:
 static func clear_cache() -> void:
 	_cache.clear()
 
-const COLORS := {"delivery":"#ffab61","achievements":"#c1a8ff","scrims":"#50e7c2","pc-store":"#b59aff","housing":"#f5ba78","twitch":"#bb91ff","home":"#56f5c5","faceit":"#ff792f","aim":"#d390ff","cybershoke":"#39e3c2","cs-updates":"#ffc05b","messages":"#b897ff","mail":"#ff926d","team":"#ffd073","market":"#51d9a5","case-rush":"#ff8b45","skins":"#bbeb56","darknet":"#ff82a4","scene":"#74a8ff","settings":"#a5b8ce"}
+const COLORS := {"my-career":"#56f5c5","delivery":"#ffab61","achievements":"#c1a8ff","scrims":"#50e7c2","pc-store":"#b59aff","housing":"#f5ba78","twitch":"#bb91ff","home":"#56f5c5","faceit":"#ff792f","aim":"#d390ff","cybershoke":"#39e3c2","cs-updates":"#ffc05b","messages":"#b897ff","mail":"#ff926d","team":"#ffd073","market":"#51d9a5","case-rush":"#ff8b45","skins":"#bbeb56","darknet":"#ff82a4","scene":"#74a8ff","settings":"#a5b8ce"}
 const SHAPES := {
+	"my-career":"<path fill='currentColor' stroke='none' d='M2 19 10 5h5L7 19z M10 19l8-14h5l-8 14z M18 19l4-7v7z'/>",
 	"delivery":"<path d='M4 10a8 6 0 0 1 16 0ZM3 13h7l3 2 3-2h5M4 16q0 4 4 4h8q4 0 4-4M10 7h.2m4 0h.2'/>",
 	"achievements":"<path d='M2 6.5 12 1l10 5.5V18l-10 5L2 18zM2 6.5l10 6 10-6M12 12.5V23'/>",
 	"scrims":"<path d='M3 4h18v16H3zM12 4v16M3 9h3v6H3m18-6h-3v6h3'/><circle cx='12' cy='12' r='3'/>",

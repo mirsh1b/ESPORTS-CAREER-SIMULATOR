@@ -294,7 +294,7 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 	compact_margin.add_theme_constant_override("margin_top",12 if season_page else (14 if history or ladder_page else (4 if short_screen or ui.room_open else 8)))
 	compact_margin.add_theme_constant_override("margin_bottom",20 if history or season_page or ladder_page else (4 if short_screen or ui.room_open else 6))
 	ui.page_container.add_theme_constant_override("separation",12 if history else (5 if short_screen or ui.room_open else 7))
-	if page_id=="ACHIEVEMENTS":
+	if page_id in ["MY_CAREER","ACHIEVEMENTS"]:
 		for edge in ["left","right","top","bottom"]: compact_margin.add_theme_constant_override("margin_"+edge,0)
 	ui.fixed_page_bar.add_theme_constant_override("separation",3 if short_screen or ui.room_open else 5)
 	# Fill the available height only for the records workspace. Reset when
@@ -314,7 +314,7 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		site_brand.visible=not ui.faceit_workspace and not local_pages.is_empty()
 	if is_instance_valid(old_brand): old_brand.hide()
 	ui.shell_sidebar.visible = (FaceitAccounts.signed_in(ui.career) and not ui.faceit_login_required) if ui.faceit_workspace else not local_pages.is_empty()
-	ui.shell_topbar.visible = page_id not in ["ACHIEVEMENTS","OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET","HOUSING","PC_STORE","DELIVERY","CASE_RUSH","SKIN_MARKET"]
+	ui.shell_topbar.visible = page_id not in ["MY_CAREER","ACHIEVEMENTS","OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET","HOUSING","PC_STORE","DELIVERY","CASE_RUSH","SKIN_MARKET"]
 	# Avoid two full sidebars on the dossier. All site navigation/search
 	# remains available via the mast, and restores normally on other pages.
 	if ui.faceit_workspace and page_id=="PROFILE" and not ui.faceit_login_required:
@@ -333,6 +333,8 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 			_set_background(ui, site.BG, site.platform_theme())
 		"HOUSING","PC_STORE","DELIVERY":
 			_set_background(ui, Color("#101722"))
+		"MY_CAREER":
+			_set_background(ui, Color("#090e19"))
 		"ACHIEVEMENTS":
 			_set_background(ui, Color("#0e0d19"))
 		"CASE_RUSH":

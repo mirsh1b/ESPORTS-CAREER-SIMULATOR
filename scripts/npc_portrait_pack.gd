@@ -1,37 +1,10 @@
 extends RefCounted
 
-## Original generated stills. Only confirmed fictional roster entries get a face.
-## The two arena sheets are unidentified players seen from behind: no attempt to
-## pass off someone else's photo as a real player, or to identify an alias.
-const STAGE := "res://assets/characters/stage_identity.webp"
-const ARENA := "res://assets/characters/arena_identity.webp"
+## Use a front-facing studio portrait when a named asset is missing.
 const STUDIO := "res://assets/characters/roster_studio.webp"
 
-# Explicit, stable cells: do not derive identity from display name or list order.
-# 0..48 on STAGE, 49..84 on ARENA. Each retired ink portrait gets its own tile.
-const ARENA_CELLS := {
-	"npc_0299": 15,
-	"npc_0325": 40,
-	"npc_0333": 48,
-	"npc_0826": 71,
-}
-const STUDIO_CELLS := {
-	"npc_0815": 16, "npc_0816": 8, "npc_0818": 19, "npc_0820": 12,
-	"npc_0821": 24, "npc_0823": 33, "npc_0824": 27, "npc_0825": 13,
-	"npc_0827": 25, "npc_900255": 30, "npc_900256": 7, "npc_900257": 10,
-	"npc_900258": 17, "npc_900259": 20, "npc_900260": 21, "npc_900261": 31,
-	"npc_900262": 23, "npc_900263": 35, "npc_900234": 1,
-}
-# Missing bespoke WebPs: preserve the priority of a future named asset.
-const RESERVE_CELLS := {
-	"npc_900151": 78, "npc_900152": 80, "npc_900153": 81, "npc_900154": 83,
-	"npc_900353": 84, "npc_900354": 52,
-}
-const STAGE_X := [91, 274, 455, 631, 807, 985, 1164]
-const STAGE_Y := [92, 276, 456, 635, 811, 983, 1163]
+const STUDIO_CELLS := {"npc_900234": 1}
 
-# Three lazy RGB8 sources at most (~13.5 MiB combined). No atlas UV leakage in
-# LINK's rounded mask. The caller caches individual mipmapped Texture2Ds.
 static var _sheets: Dictionary = {}
 const SHEET_IDLE_SECONDS := 60.0
 static var _expiry_ref: WeakRef
@@ -69,26 +42,17 @@ static func _expire_sheets(identity: int) -> void:
 		if _sheets[path] != null: _sheets.erase(path)
 
 static func replaces_illustration(id: String) -> bool:
-	return ARENA_CELLS.has(id) or STUDIO_CELLS.has(id)
+	return STUDIO_CELLS.has(id)
 
 static func replacement(id: String) -> Texture2D:
 	if STUDIO_CELLS.has(id):
-		var side := 176 if id == "npc_900234" else 160
-		return _tile(STUDIO, int(STUDIO_CELLS[id]), side)
-	if ARENA_CELLS.has(id):
-		return _anonymous(int(ARENA_CELLS[id]))
+		return _tile(STUDIO, int(STUDIO_CELLS[id]), 176)
 	return null
 
 static func fallback(id: String) -> Texture2D:
-	var cell := int(RESERVE_CELLS.get(id, posmod(id.hash(), 85)))
-	var result := _anonymous(cell)
-	if result != null:
-		return result
-	# If one sheet was omitted at import, never substitute a named character.
-	return _tile(ARENA, cell % 36, 160) if cell < 49 else _tile(STAGE, cell % 49, 160)
-
-static func _anonymous(cell: int) -> Texture2D:
-	return _tile(STAGE, cell, 160) if cell < 49 else _tile(ARENA, cell - 49, 160)
+	# Reserve cell 1 for the fixed portrait above.
+	var cell := posmod(id.hash(), 35)
+	return _tile(STUDIO, cell if cell == 0 else cell + 1, 160)
 
 static func _sheet(path: String) -> Image:
 	if _sheets.has(path):
@@ -128,13 +92,7 @@ static func _tile(path: String, cell: int, side: int) -> Texture2D:
 	var source := _sheet(path)
 	if source == null:
 		return null
-	var area: Rect2i
-	if path == STAGE:
-		var col := int(STAGE_X[cell % 7])
-		var row := int(STAGE_Y[floori(float(cell) / 7.0)])
-		area = Rect2i(col - 80, row - 80, 160, 160)
-	else:
-		area = Rect2i((cell % 6) * 209 + 6, floori(float(cell) / 6.0) * 209 + 6, 196, 196)
+	var area := Rect2i((cell % 6) * 209 + 6, floori(float(cell) / 6.0) * 209 + 6, 196, 196)
 	var tile := source.get_region(area)
 	if tile.get_width() != side:
 		tile.resize(side, side, Image.INTERPOLATE_LANCZOS)

@@ -34,7 +34,7 @@ func _queue(day: int) -> void:
 		people.append(p)
 	var c:={"day":day,"faceit_players":people,"world_seed":"test","clock_faceit_v2":true,
 		"living_world":{"personal_clock_day":day},"npc_generations":{"newcomers":0},
-		"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v1":true}
+		"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v2":true}
 	var index:=Clock.DispatchIndex.new()
 	index.idle_dm=true
 	index.max_profile={"trace_max":true}
@@ -164,7 +164,7 @@ func _dm_route_order() -> void:
 		players.append(p)
 	var world:={"day":2,"faceit_players":players,"world_seed":"test","clock_faceit_v2":true,
 		"living_world":{"personal_clock_day":2},"npc_generations":{"newcomers":0},
-		"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v1":true}
+		"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v2":true}
 	var index:=Clock.DispatchIndex.new()
 	index.idle_dm=true
 	var admissions:=Batch.receipts[Batch.ADMISSION]+Batch.receipts[Batch.DM_ROUTE]

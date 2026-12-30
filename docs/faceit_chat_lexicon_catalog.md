@@ -498,7 +498,6 @@ Roster snapshot: 6538d3374b3a58c96380fc4490d652f6cf5afee1. 517 catalog entries i
 | npc_900324 | Даня Милохин | STREAMER | Fixed lexical profile |
 | npc_900325 | Сатир | STREAMER | Fixed lexical profile |
 | npc_900326 | Джарахов | STREAMER | Fixed lexical profile |
-| npc_900327 | Big Russian Boss | STREAMER | Fixed lexical profile |
 | npc_900328 | Данила Поперечный | STREAMER | Fixed lexical profile |
 | npc_900329 | Николай Соболев | STREAMER | Fixed lexical profile |
 | npc_900330 | MrBeast | STREAMER | Fixed lexical profile |

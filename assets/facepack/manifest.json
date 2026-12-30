@@ -5,7 +5,7 @@
     256,
     256
   ],
-  "count": 1486,
+  "count": 1485,
   "notes": "AI-generated portraits. Public-figure images are artistic interpretations, not verified photographic likenesses. Fictional NPCs are invented characters. The final 36 FACEIT NPC portraits use a photorealistic human style; previous artwork is preserved in the repository archive.",
   "portraits": [
     {
@@ -60,13 +60,13 @@
       "id": "npc_0008",
       "name": "FL1T",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "6ededf0be78ea77d975f142986b5f17f24dcf304"
+      "git_blob": "cb910c44e3523839c599bffec976edf3439ffc50"
     },
     {
       "id": "npc_0009",
       "name": "n0rb3r7",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "caf1790480139cf67d1c1b7732e4df9349da73ba"
+      "git_blob": "102e4c7ad371e24cba6b8826e1544615acaee0b8"
     },
     {
       "id": "npc_0010",
@@ -282,7 +282,7 @@
       "id": "npc_0045",
       "name": "jcobbb",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "aadb1adfa4239bdc4937cbce46dc5cc91ba1b338"
+      "git_blob": "301d2d12f2f472a1bf4cb984e9214d9285e41e3e"
     },
     {
       "id": "npc_0046",
@@ -450,7 +450,7 @@
       "id": "npc_0073",
       "name": "bodyy",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "0e77bb37bed2998c1145515403e9827abc51b0ba"
+      "git_blob": "a944a40e31ac699be6e620cadafdd1775fbebc48"
     },
     {
       "id": "npc_0074",
@@ -2316,7 +2316,7 @@
       "id": "npc_0299",
       "name": "mason",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "7ade89a7cb83eee9ad53be21bc7dd98551dd6754",
+      "git_blob": "1b936510d76e6e535a14441024d89705812e1da4",
       "size": [
         160,
         160
@@ -2572,7 +2572,7 @@
       "id": "npc_0325",
       "name": "Anomaly",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "51b4269a65bfdcfda9d71c42eee5c243c57dbef8",
+      "git_blob": "f0d607098c192caf747dc3a762dc2df1bf2531da",
       "size": [
         160,
         160
@@ -2652,7 +2652,7 @@
       "id": "npc_0333",
       "name": "joispoi24",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "93750e1186b6478a94c6b2ce1228018971025b29",
+      "git_blob": "ec0e6a081fdc9dde36ce3a42fac9cdc2bdbd780b",
       "size": [
         160,
         160
@@ -2832,7 +2832,7 @@
       "id": "npc_0361",
       "name": "notCePbIu",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "6b734fd9a239db5d3d8eaad7bafb0c8647be7a70"
+      "git_blob": "133c9991ad4f81a6741a5e4da6bd31f933ac0361"
     },
     {
       "id": "npc_0362",
@@ -3040,7 +3040,7 @@
       "id": "npc_0395",
       "name": "sourcekid",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "2ca8bdb1dddb33ca032b571ee57d413b1384337d"
+      "git_blob": "c298e4352d52a870d0334be60f4faeda810dffbc"
     },
     {
       "id": "npc_0396",
@@ -3740,7 +3740,7 @@
       "id": "npc_0507",
       "name": "ded_v_kedah",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "bf982a993973ff8f062eda3821144bbba82d5832"
+      "git_blob": "8c60eddb0849bfef1a05dd05cdafb666a5d3a4dd"
     },
     {
       "id": "npc_0508",
@@ -3864,7 +3864,7 @@
       "id": "npc_0527",
       "name": "snegir.r0maN",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "ae42a5c810ddc9ae9b039d6140a71fbf78e0bfde"
+      "git_blob": "29017a3c814c013ef85374538db1094edfbbf2e7"
     },
     {
       "id": "npc_0528",
@@ -3924,7 +3924,7 @@
       "id": "npc_0537",
       "name": "Pasha.exe",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "32ccfb17fd4b6128cd4fb94a3c22b753f1a7adfb"
+      "git_blob": "21dfe459136f4060f09404c8c151a19a832ac70d"
     },
     {
       "id": "npc_0538",
@@ -4326,7 +4326,7 @@
       "id": "npc_0604",
       "name": "vityainho",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "4d94caf9b91edafc837b21c7f76c50ddbf608cd4"
+      "git_blob": "a3a37d19ab7350fb4770f122d1c89189f412eda9"
     },
     {
       "id": "npc_0605",
@@ -4566,7 +4566,7 @@
       "id": "npc_0642",
       "name": "nothaze",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "41320ad4571f97b9c45388415d95fd46bb637f9c"
+      "git_blob": "ba9ccf3880b3f2bb8d1fdce0016692b76b95e7a1"
     },
     {
       "id": "npc_0643",
@@ -5612,7 +5612,7 @@
       "id": "npc_0815",
       "name": "ryzhiy.exe",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "050c519b851efd547f724f7cb879435c00188c94",
+      "git_blob": "674bf8e10e71aeeced8d1b27b1e3987d7fdc0228",
       "size": [
         160,
         160
@@ -5622,7 +5622,7 @@
       "id": "npc_0816",
       "name": "CePbIu.nerpa",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "e0abe719b5aedee5208c84a3934741d605593f22",
+      "git_blob": "446e6afae7d045f6176c97a78c713118c874545c",
       "size": [
         160,
         160
@@ -5638,7 +5638,7 @@
       "id": "npc_0818",
       "name": "-1337skill-",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "2ec04e9bc79e0b27bb79a32e02bce160134fb209",
+      "git_blob": "97c7b86b42d71b01e704ea8133c9243108b6c5ee",
       "size": [
         160,
         160
@@ -5654,7 +5654,7 @@
       "id": "npc_0820",
       "name": "vsegdaodin_43",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "41b9b89845e0cf659b99d1f20bd2278527f7b988",
+      "git_blob": "f2a212d2c5232dc17be55cc184b1211b91723cfb",
       "size": [
         160,
         160
@@ -5664,7 +5664,7 @@
       "id": "npc_0821",
       "name": "notnerpa",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "d8a9c9278c452d380a7dc36a3946f97596912d70",
+      "git_blob": "5e8d808a1dd4d3241aa4a27d3e2ac19e20e07a42",
       "size": [
         160,
         160
@@ -5680,7 +5680,7 @@
       "id": "npc_0823",
       "name": "MrNobody_20",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "09ecd69d594c82f71f61e8c360b8cd6789a6aa0f",
+      "git_blob": "0cdc6f8bb955308f885ce39b9cf25961b4f40deb",
       "size": [
         160,
         160
@@ -5690,7 +5690,7 @@
       "id": "npc_0824",
       "name": "danya_ZloyKot",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "c4a6308f4c0e6c8a4c4c1a4d2b8fd268cbf182a4",
+      "git_blob": "f6366690eff535cab9e475430cf500f2d5d29081",
       "size": [
         160,
         160
@@ -5700,7 +5700,7 @@
       "id": "npc_0825",
       "name": "l3ftal0n3",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "383bb23fa09d461da08732d6755d58a603df5929",
+      "git_blob": "3117450bcdd97a8a9e1add78575c10f4c4d9b850",
       "size": [
         160,
         160
@@ -5710,7 +5710,7 @@
       "id": "npc_0826",
       "name": "PainOrbit",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "c2239e5f30d37284be8ba86ba3d6f3dbe4392db0",
+      "git_blob": "55b27ba595218dc2ea5edb583c980a5ade819b54",
       "size": [
         160,
         160
@@ -5720,7 +5720,7 @@
       "id": "npc_0827",
       "name": "r0maNik",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "d1cd005df3462d77025c204cf229d52c7a976683",
+      "git_blob": "fec898012a1b09f1a11681c68846ade23d0b0229",
       "size": [
         160,
         160
@@ -5984,7 +5984,7 @@
       "id": "npc_0869",
       "name": "holloweyesq",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "42ce4188fee3aa5d5d37848c3c4288bfaacfe6a3"
+      "git_blob": "65aa8bcac11498991fdb63e4db5ac5bd2512d5c3"
     },
     {
       "id": "npc_0870",
@@ -8928,7 +8928,7 @@
       "id": "npc_900255",
       "name": "FrostGauge",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "270f3d43a6bb055e9d997b5d0534418926653fac",
+      "git_blob": "cb479db3c7b833a4099940115fa53605f2b7bbf7",
       "size": [
         160,
         160
@@ -8938,7 +8938,7 @@
       "id": "npc_900256",
       "name": "WheatGlide",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "5e38d71bc2b4cffd6c79c3d4f70f7c620381d144",
+      "git_blob": "c46400ea35f5f61d7df4ffbc44dee3f206f40c90",
       "size": [
         160,
         160
@@ -8948,7 +8948,7 @@
       "id": "npc_900257",
       "name": "ThistleTempo",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "e6cc1fb19dda110829d718a6bbfd05469b4f6e7f",
+      "git_blob": "b1590799fe2281c5300c58c5f46238502813e684",
       "size": [
         160,
         160
@@ -8958,7 +8958,7 @@
       "id": "npc_900258",
       "name": "SableTakt",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "1c551d42be14a5f779fba4ac7fc427fb63b4d68d",
+      "git_blob": "44c8c11b1eac81143637c9dcf7df4071a7d580d7",
       "size": [
         160,
         160
@@ -8968,7 +8968,7 @@
       "id": "npc_900259",
       "name": "MossVane",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "6fd0fa273defbccc244a782d5b3642259296432a",
+      "git_blob": "40371555c3b151eca2f1106a8a1fe036f8ec02fc",
       "size": [
         160,
         160
@@ -8978,7 +8978,7 @@
       "id": "npc_900260",
       "name": "CobaltKnot",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "cf89bc41ca2fa95353ae9b4d5d29e7c61d0e7fb5",
+      "git_blob": "2895d21a69a0b6651476fc36760e90da56ea20fd",
       "size": [
         160,
         160
@@ -8988,7 +8988,7 @@
       "id": "npc_900261",
       "name": "JuniperChalk",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "d8709894f2d7bd91480d9c5aaa9f39e8f8967732",
+      "git_blob": "07a4d2319db7283d754dd640b83cb602bdac147d",
       "size": [
         160,
         160
@@ -8998,7 +8998,7 @@
       "id": "npc_900262",
       "name": "SatinScope",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "caf185176bd8d5e5f4e4fcb0f09335e9e1559a9e",
+      "git_blob": "f505307ba64b10feda2fbb454bff06fac28949e6",
       "size": [
         160,
         160
@@ -9008,7 +9008,7 @@
       "id": "npc_900263",
       "name": "FjordSway",
       "kind": "AI_FICTIONAL_CHARACTER",
-      "git_blob": "674b1fa867f527113865b7adb377e74764926e23",
+      "git_blob": "6c9ded27e2ebe1ea45d660e34bb577907514a7f3",
       "size": [
         160,
         160
@@ -9762,17 +9762,6 @@
       "name": "Джарахов",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
       "git_blob": "8eb59ed6cf21f1331f5b425891f2ec44029feb86",
-      "size": [
-        160,
-        160
-      ],
-      "source_commit": "f625350c3a94ad4ac7f903d11893123f2ffa3854"
-    },
-    {
-      "id": "npc_900327",
-      "name": "Big Russian Boss",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "e556a608bbb319c0ef415290cae305c987896a14",
       "size": [
         160,
         160

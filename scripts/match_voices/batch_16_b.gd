@@ -779,25 +779,6 @@ const PACK_91 := [
     ]
   ]
 
-# "big russian boss"
-const PACK_92 := [
-    "AUTHORED",
-    "",
-    "Original fictional game register; no behavioral evidence",
-    [
-      "{name}, ладно, этот раунд в отчёт, работаем дальше",
-      "{name}, alright, that round goes in the report, keep working"
-    ],
-    [
-      "{name}, размен зачёт, уважаю",
-      "{name}, solid trade, respect"
-    ],
-    [
-      "{name}, принято, продолжаем",
-      "{name}, got it, keep playing"
-    ]
-  ]
-
 # "данила поперечный"
 const PACK_93 := [
     "AUTHORED",

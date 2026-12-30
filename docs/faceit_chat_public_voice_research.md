@@ -498,7 +498,6 @@ Roster snapshot: 54b3bdcc07e3cd40aa6397923c8e0d2f2fe9074d. 1350 total seed entri
 | npc_900324 | Даня Милохин | STREAMER | ROSTER_ONLY | — | V16 (fiction) |
 | npc_900325 | Сатир | STREAMER | ROSTER_ONLY | — | V16 (fiction) |
 | npc_900326 | Джарахов | STREAMER | ROSTER_ONLY | — | V16 (fiction) |
-| npc_900327 | Big Russian Boss | STREAMER | ROSTER_ONLY | — | V16 (fiction) |
 | npc_900328 | Данила Поперечный | STREAMER | ROSTER_ONLY | — | V16 (fiction) |
 | npc_900329 | Николай Соболев | STREAMER | ROSTER_ONLY | — | V16 (fiction) |
 | npc_900330 | MrBeast | STREAMER | ROSTER_ONLY | — | V15 (fiction) |

@@ -97,7 +97,6 @@ const PACKS := {
 	"даня милохин": Batch16B.PACK_89,
 	"сатир": Batch16B.PACK_90,
 	"джарахов": Batch16B.PACK_91,
-	"big russian boss": Batch16B.PACK_92,
 	"данила поперечный": Batch16B.PACK_93,
 	"николай соболев": Batch16B.PACK_94,
 	"logan paul": Batch16B.PACK_95,

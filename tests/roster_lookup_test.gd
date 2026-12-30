@@ -47,7 +47,7 @@ func _initialize() -> void:
 	assert(World.profile(fixture,"npc_5000")==replaced[1000])
 	var dispatch:=Calendar.DispatchIndex.new()
 	var live: Array=[{"id":"npc_5000"},{"id":"npc_coach_test"}]
-	var clock:={"faceit_players":live,"npc_generations":{"newcomers":1},"population_schema_v4":true,"catalog_media_removed_v1":true,"_calendar_checkpoint_inflight":true,"day":223}
+	var clock:={"faceit_players":live,"npc_generations":{"newcomers":1},"population_schema_v4":true,"catalog_media_removed_v2":true,"_calendar_checkpoint_inflight":true,"day":223}
 	assert(dispatch.prepare(clock))
 	assert(dispatch.roster_slot(live,"npc_coach_test")==1)
 	assert(dispatch.roster_slot(live.duplicate(),"npc_coach_test")==-1)

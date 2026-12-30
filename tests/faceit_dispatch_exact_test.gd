@@ -154,7 +154,7 @@ func worker_arrivals() -> void:
 	var day:=223
 	var minute:=1215
 	var c:={"day":day,"clock_faceit_v2":true,"living_world":{"personal_clock_day":day},
-		"faceit_players":[],"population_schema_v4":true,"catalog_media_removed_v1":true,
+		"faceit_players":[],"population_schema_v4":true,"catalog_media_removed_v2":true,
 		"npc_generations":{"newcomers":1},"_world_generation_active":true}
 	var workers: Array=[]
 	for i in 160:

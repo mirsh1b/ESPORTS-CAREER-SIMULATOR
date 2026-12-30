@@ -35,7 +35,6 @@ Each profile supplies a starting Elo calibration input (not a guaranteed rating:
 | npc_900324 | Даня Милохин |
 | npc_900325 | Сатир |
 | npc_900326 | Джарахов |
-| npc_900327 | Big Russian Boss |
 | npc_900328 | Данила Поперечный |
 | npc_900329 | Николай Соболев |
 | npc_900330 | MrBeast |

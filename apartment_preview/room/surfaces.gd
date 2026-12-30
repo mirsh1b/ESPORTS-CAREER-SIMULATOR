@@ -35,6 +35,7 @@ var _textures: Dictionary = {}
 var _early: Dictionary = {}
 
 const LIGHT_SHADERS:={
+	"volt_carbon":preload("res://apartment_preview/room/volt_carbon.gdshader"),
 	"starter_vent":preload("res://apartment_preview/room/starter_vent.gdshader"),
 	"starter_keys":preload("res://apartment_preview/room/starter_keys.gdshader"),
 	"edge_rgb":preload("res://apartment_preview/room/edge_rgb.gdshader"),
@@ -44,9 +45,12 @@ const LIGHT_SHADERS:={
 	"tournament_wall":preload("res://apartment_preview/room/tournament_wall.gdshader")
 }
 var circuits:Dictionary={}
+const Upholstery:=preload("res://apartment_preview/room/eclipse_upholstery.gdshader")
 const FINISH_SHADERS:={
+	"eclipse_alloy":preload("res://apartment_preview/room/eclipse_alloy.gdshader"),
+	"eclipse_nappa":Upholstery,
+	"eclipse_suede":Upholstery,
 	"mono_idle":preload("res://apartment_preview/room/mono_idle.gdshader"),
-	"volt_carbon":preload("res://apartment_preview/room/volt_carbon.gdshader"),
 	"volt_glass":preload("res://apartment_preview/room/volt_glass.gdshader"),
 	"volt_metal":preload("res://apartment_preview/room/volt_metal.gdshader"),
 	"volt_fabric":preload("res://apartment_preview/room/volt_fabric.gdshader"),
@@ -73,6 +77,9 @@ func finish_material(id:String) -> Material:
 		if not finishes.has(id):
 			var material:=ShaderMaterial.new()
 			material.shader=FINISH_SHADERS[id]
+			if material.shader==Upholstery:
+				material.set_shader_parameter("hide",_image("starter_grain"))
+				material.set_shader_parameter("suede",id=="eclipse_suede")
 			finishes[id]=material
 		return finishes[id]
 	if not LIGHT_SHADERS.has(id):return get_surface(id)
@@ -386,8 +393,9 @@ func get_surface(id: String) -> StandardMaterial3D:
 			n = "key_detail"
 			satin = "key_satin"
 			m.normal_scale = .552
-		"print", "books", "poster", "landscape", "workshop":
+		"print", "books", "poster", "landscape", "workshop", "eclipse_prints":
 			m.albedo_texture = _image(id)
+			if id=="eclipse_prints":m.albedo_color=Color(1.48,1.48,1.48)
 			m.roughness = 0.72
 			m.metallic_specular = 0.22
 			m.texture_repeat = false
@@ -398,7 +406,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"tournament_sunset","starter_courtyard","volt_radar","volt_panther":
+		"tournament_sunset","starter_courtyard","eclipse_side","eclipse_main":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)
 			m.texture_repeat=false

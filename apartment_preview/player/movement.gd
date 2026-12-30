@@ -420,6 +420,9 @@ func _candidate() -> String:
 				var minimum:=.984 if kind=="window" else (.994 if s.get("panel_profile","")=="premium_hinge" else .988)
 				if alignment < minimum:
 					continue
+			elif id=="rgb_desk":
+				# The remote and lamp switch share a narrow corner of the desk.
+				if alignment<.996:continue
 			elif id == "light_bed":
 				# The pull cord shares the field of view with the bed. The
 				# whole pillow remains a "lie down" target, not a light switch.

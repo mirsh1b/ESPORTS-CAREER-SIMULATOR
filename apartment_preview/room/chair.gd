@@ -15,6 +15,8 @@ var _starter:=false
 var _volt:=false
 var _swivel: Node3D
 var _foam: Node3D
+var _neck:Node3D
+var _lumbar:Node3D
 var _wheels: Array[Node3D] = []
 var _wheel_origins: Array[Transform3D] = []
 const ROLL_R := .026
@@ -45,6 +47,10 @@ func populate() -> void:
 	collider("Backrest",Vector3(0,.644,.228),Vector3(.405,.473,.064))
 	marker("Seat_centre",Vector3(0,.463,0))
 	_flush("Upholstery")
+	if _volt:
+		var cushions:=preload("res://apartment_preview/room/eclipse_cushions.gd")
+		_neck=cushions.build(self,true)
+		_lumbar=cushions.build(self,false)
 	root = undercarriage
 	pose(0.0)
 
@@ -66,6 +72,10 @@ func pose(weight: float) -> void:
 	var collapse := .076*smoothstep(.17,.95,1.-free)
 	_foam.scale.y = 1.-collapse
 	_foam.position.y = .4109*collapse
+	if _volt:
+		var load_back:=smoothstep(.55,1.,1.-free)
+		_lumbar.scale=Vector3(1.+.018*load_back,1.+.01*load_back,1.-.16*load_back)
+		_neck.scale=Vector3(1.+.009*load_back,1.,1.-.09*load_back)
 	var angle := _travel.length()*free/ROLL_R
 	for i in _wheels.size():
 		var wheel := _wheels[i]
@@ -102,6 +112,11 @@ func _caster(index: int,leg_yaw: float) -> void:
 			ring(c+RIGHT*sign_x*.007,RIGHT,.015,.0014,"starter_satin",SportSeat.CRIMSON,28,6)
 			cylinder(c+RIGHT*sign_x*.007,c+RIGHT*sign_x*.009,.011,"starter_satin",DARK,20)
 			continue
+		if _volt:
+			var hub:=c+RIGHT*sign_x*.008
+			ring(hub,RIGHT,.017,.0018,"volt_metal",SportSeat.PEARL,28,6)
+			ring(hub,RIGHT,.023,.0023,"rubber",SportSeat.TRIM,28,6)
+			continue
 		if _mono:
 			ring(c+RIGHT*sign_x*.007,RIGHT,.0145,.0014,"metal",SportSeat.Mono.SILVER,20,6)
 			continue
@@ -130,6 +145,14 @@ func _spider() -> void:
 			pop()
 			cylinder(b-UP*.024,b+UP*.017,.019,"starter_satin",DARK,24)
 			ring(b+UP*.013,UP,.019,.0014,"metal",Color("777b86"),24,6)
+		elif _volt:
+			push((a+b)*.5,Basis.looking_at(b-a,UP))
+			box(Vector3.ZERO,Vector3(.048,.031,.262),"case_powder",SportSeat.TRIM,.009)
+			box(UP*.015,Vector3(.028,.004,.229),"volt_metal",Color("a6a8b8"),.0016)
+			box(UP*.017,Vector3(.015,.002,.212),"rubber",SportSeat.TRIM,.0009)
+			pop()
+			cylinder(b-UP*.024,b+UP*.017,.022,"metal",SportSeat.TRIM,24)
+			ring(b+UP*.014,UP,.021,.0017,"volt_metal",SportSeat.PEARL,28,6)
 		elif _mono:
 			SportSeat.Mono.spoke(self)
 		else:
@@ -138,7 +161,7 @@ func _spider() -> void:
 			cylinder(Vector3(0,.055,.26),Vector3(0,.091,.26),.018,"plastic",DARK,12)
 		_caster(j,leg_yaw)
 		pop()
-	if _mono:
+	if _mono or _volt:
 		for h in [.146,.236,.302]:
 			ring(UP*h,UP,.046 if h<.3 else .031,.002,"metal",SportSeat.Mono.SILVER,32,6)
 	cylinder(UP*.076,UP*.246,.048,"plastic",SHELL,20,.039)

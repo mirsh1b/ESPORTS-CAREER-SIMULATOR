@@ -1,26 +1,29 @@
 shader_type spatial;
 render_mode cull_back;
 uniform float circuit = 0.0;
+uniform float shelf = 1.0;
 
+// Local metres from the floor. Integrate the long diffusers on their receiving
+// wall only. A narrow bright contact fades into a much wider, dimmer penumbra.
+float spill(float distance_m, float radius) {
+	float t = distance_m / radius;
+	return 1.0 / (1.0 + t*t);
+}
 void fragment() {
 	vec2 p = (UV - vec2(.5, 1.)) * vec2(1.84, -2.48);
-	float x = p.x - (p.y-1.42)*1.24;
-	float u = fract((x+.0875)/.175);
-	float bevel = smoothstep(.0,.032,u)*(1.-smoothstep(.97,1.,u));
-	float v = .027 + .059*pow(1.-u,2.);
 	float grain = fract(52.982 * fract(dot(floor(p*860.),vec2(.067,.00584))));
-	float ao = smoothstep(.60,.84,p.y)*(.75+.25*smoothstep(.03,.16,abs(p.x)));
-	float feet = smoothstep(.0,.14,p.y);
-	float section = .24+.76*smoothstep(.713,.763,p.y);
-	float facet = .38+.62*bevel;
-	ALBEDO = vec3(v,v,v*1.06) * facet * section * (.9+.18*grain) * feet;
-	ROUGHNESS = .65;
-	float dist = abs(u-.12);
-	float channel = (1.-smoothstep(.060,.080,dist))*step(-.26,x)*step(x,.26);
-	float wash = exp(-5.*dist)*step(-.26,x)*step(x,.26);
-	float spill = exp(-5.*abs(x)) * (.5+.5*bevel);
-	float backlight = exp(-length((p-vec2(0.,1.05))*vec2(3.2,5.)));
-	float led = 1.95*channel+.27*wash+.036*spill+.12*backlight;
-	led *= smoothstep(.79,.94,p.y) * (1.-smoothstep(.75,.80,abs(p.x)));
-	EMISSION = vec3(.52,1.,.0003)*led*(1.+.085*sin(TIME*1.35+x*9.))*circuit + vec3(.005,.006,.008)*facet*ao;
+	ALBEDO = vec3(.55,.54,.56) * (.974+.04*grain) * (.68+.32*smoothstep(.0,.32,p.y));
+	ROUGHNESS = .83;
+	vec3 rgb = mix(vec3(.067,.32,.94),vec3(.62,.085,.91),smoothstep(-.78,.57,p.x));
+	float ends = 1.-smoothstep(.75,.876,abs(p.x));
+	float rear = max(p.y-.758,0.);
+	float base = max(p.y-.082,0.);
+	float edge = (.34*spill(rear,.011)+.14*spill(rear,.10))*smoothstep(.747,.759,p.y);
+	edge += (.19*spill(base,.013)+.097*spill(base,.109))*smoothstep(.073,.083,p.y);
+	edge += .049*spill(p.y-.631,.22)*(1.-smoothstep(.67,.72,p.y));
+	float left = 1.-smoothstep(.445,.567,abs(p.x+.316));
+	float right = 1.-smoothstep(.225,.335,abs(p.x-.575));
+	float led = left*(.135*spill(p.y-1.517,.083) + .048*spill(p.y-1.55,.235));
+	led += .14*right*spill(p.y-2.104,.102);
+	EMISSION = rgb*edge*circuit*ends + vec3(1.,.72,.51)*led*shelf;
 }

@@ -823,7 +823,11 @@ func set_lamp(on: bool) -> void:
 	desk_light.visible = on
 	desk_bounce.visible = on
 	if gear.get("desk")==2:mats.get_surface("mono_led").emission_energy_multiplier=1.35 if on else 0.
-	mats.get_surface("bulb").emission_energy_multiplier = 2.4 if on else 0.0
+	if moving_parts.has("ShelfLight"):
+		moving_parts.ShelfLight.visible=on
+		mats.finish_material("volt_wall").set_shader_parameter("shelf",float(on))
+	var bulb:=.64 if gear.get("desk")==4 else 2.4
+	mats.get_surface("bulb").emission_energy_multiplier = bulb if on else 0.0
 	mats.get_surface("lamp_lining").emission_energy_multiplier = .42 if on else 0.0
 	# A latching push switch sinks to its second stable position when toggled.
 	moving_parts["Rocker"].position = Vector3.ZERO if on else Vector3.DOWN*.003
@@ -929,8 +933,15 @@ func _wires() -> void:
 		tube([Vector3(.112,.773,.452),Vector3(.115,.762 if starter else .759,.416),Vector3(.124,.762 if starter else .758,.368),
 			Vector3(.262,.758,.328),Vector3(.337,.763,.296),Vector3(.385,.764,.205),
 			Vector3(.386,.773,.109),grommet],.0021,"rubber",WIRE if starter else Color("6d665d"),6,4)
-	if gear.get("monitor")==1:
+	if gear.get("monitor")==4 and gear.get("desk")==4:
+		# The white pedestal and flush slot feed a hidden tray under the rear edge.
+		box(Vector3(.203,.759,.057),Vector3(.428,.009,.040),"case_powder",Upgrades.Volt.PEARL,.004)
+		box(Vector3(.203,.764,.052),Vector3(.385,.001,.002),"metal",Color("a5a9b5"))
+	elif gear.get("monitor")==1:
 		tube([Vector3(-.044,.976,.26),Vector3(-.055,.938,.208),Vector3(-.038,.78,.142),Vector3(.046,.76,.10),grommet],.003,"rubber",WIRE,8,6)
+	elif gear.get("monitor")==4:
+		# Route the cable inside the pedestal, then through the rear channel.
+		tube([Vector3(0,.766,.091),Vector3(.057,.761,.053),Vector3(.283,.762,.048),grommet],.003,"rubber",WIRE,7,5)
 	elif gear.get("desk")==2 and gear.get("monitor")==2:
 		tube([Vector3(-.045,.92,.122),Vector3(-.045,.788,.117),Vector3(-.007,.763,.069),
 			Vector3(.134,.761,.046),Vector3(.344,.761,.047),grommet],.005,"pc_cable",WIRE,10,4)
@@ -941,7 +952,7 @@ func _wires() -> void:
 			tube([strain,Vector3(x,.891,.097),Vector3(x,.858,.087),Vector3(x+.071,.795,.057),
 				Vector3(.194,.762,.048+i*.017),Vector3(.311,.758,.059+i*.013),
 				Vector3(.37,.765,.068),grommet],.0032,"rubber",WIRE,7,5)
-	if gear.get("desk") not in [1,2]:
+	if gear.get("desk") not in [1,2,4]:
 		tube([Vector3(-.598,.769,.092),Vector3(-.532,.758,.064),Vector3(-.359,.758,.044),
 			Vector3(.069,.759,.034),Vector3(.338,.759,.023),grommet],.0024,"rubber",WIRE,6,4)
 		for x in [-.303,.303]:
@@ -954,7 +965,7 @@ func _wires() -> void:
 			Vector3(.424,.699,-.003),Vector3(1.075-z-.074,.693,-.012),
 			Vector3(1.075-z,.689,-.012),Vector3(1.075-z,.665,-.012)],
 			.00321 if i==1 else .00218,"rubber",WIRE,7,4)
-	if gear.get("desk")==2:
+	if gear.get("desk") in [2,4]:
 		Upgrades.Mono.cable_box(self)
 		return
 	tube([Vector3(.401,.718,.072),Vector3(.362,.577,.116),

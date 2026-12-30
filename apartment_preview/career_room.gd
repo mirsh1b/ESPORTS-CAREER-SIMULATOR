@@ -87,7 +87,7 @@ func _desktop() -> Node:
 	return actor.call("station","desk").get("_owner")
 
 func _refresh_honors() -> void:
-	if installed.get("desk")!=4:return
+	if installed.get("desk")!=4 and installed.get("chair")!=4 and installed.get("case")!=4:return
 	if not _honors:_honors=load("res://apartment_preview/room/volt_honors.gd")
 	_honors.refresh(apartment,game.career)
 

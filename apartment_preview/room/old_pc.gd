@@ -1,8 +1,6 @@
 extends RefCounted
 
-## A separate power circuit, entirely local to this apartment mock-up. No shell,
-## game browser, login or data from the real computer is used. Sitting, turning
-## the box on, waiting for the LCD and actually working are independent actions.
+## Power, boot and cursor control for the physical workstation.
 const Desk := preload("res://apartment_preview/room/desk.gd")
 const Remote:=preload("res://apartment_preview/room/rgb_remote.gd")
 const BUTTON := Vector3(.611,.2615,.509)
@@ -63,7 +61,6 @@ func _led(id: String, strength: float) -> void:
 func _lighting(enabled:bool) -> void:
 	if remote:remote.powered=enabled
 	_apply_rgb(enabled and (not remote or remote.enabled))
-	if _parts.has("Wallpaper"):_parts.Wallpaper.visible=false
 	_glass_reflection(false)
 	if _parts.has("Portrait"):_parts.Portrait.visible=false
 
@@ -87,17 +84,17 @@ func _off() -> void:
 		_led(id,0.)
 	_output_level(0.)
 
-var seated:=false
+func set_browser_texture(texture:Texture2D) -> void:
+	var lcd:=_leds.display as StandardMaterial3D
+	lcd.albedo_texture=texture
+	lcd.emission_texture=texture
+	if _desk.gear.get("case")==1 and _desk.gear.get("monitor")==1:
+		var pane:=_desk.mats.finish_material("starter_smoke") as ShaderMaterial
+		pane.set_shader_parameter("browser",texture)
 
-func set_seated(weight:float) -> void:
-	seated=weight>.45
-	_refresh_desktop()
-
-func _refresh_desktop() -> void:
-	if not _parts.has("Wallpaper") or state!="on":return
-	_parts.Wallpaper.visible=not (seated or working or overlay)
-	_parts.Desktop.visible=not _parts.Wallpaper.visible
-	_glass_reflection(_parts.Wallpaper.visible)
+func set_side_texture(texture:Texture2D) -> void:
+	if _parts.has("Portrait"):
+		_desk.mats.get_surface("browser_side").albedo_texture=texture
 
 func _glass_reflection(visible:bool) -> void:
 	if _desk.gear.get("case")!=1 or _desk.gear.get("monitor")!=1:return
@@ -106,7 +103,6 @@ func _glass_reflection(visible:bool) -> void:
 
 func set_working(value: bool) -> void:
 	working = value and state=="on"
-	_refresh_desktop()
 	_parts["Cursor"].visible=working and not overlay
 	if not working and state=="on": _led("hdd",.0)
 
@@ -114,7 +110,6 @@ func set_overlay(active: bool) -> void:
 	# A work overlay owns its own pointer. Never leave a second arrow
 	# on the physical LCD beneath it or after an interrupted return.
 	overlay = active and state=="on"
-	_refresh_desktop()
 	_parts["Cursor"].visible = working and not overlay
 
 func activity(value: float) -> void:
@@ -156,7 +151,7 @@ func advance(delta: float) -> void:
 		_parts["Starting"].visible=false
 		_parts["Meter"].visible=false
 		_parts["Desktop"].visible=true
-		_refresh_desktop()
+		_glass_reflection(true)
 		if _parts.has("Portrait"):_parts.Portrait.visible=true
 		_parts["Cursor"].visible=false
 		_screen("display",1.13,1.,Color.WHITE)
@@ -174,7 +169,7 @@ func advance(delta: float) -> void:
 func _screen(id: String,energy: float,coverage: float,temperature:Color) -> void:
 	# Gradual rise of the cold-cathode backlight: the printed diffuse
 	# desktop must not pop into view just because its layer becomes visible.
-	# In steady state the old wallpaper remains unchanged for WORK handoff.
+	# Use the same browser image through the WORK handoff.
 	var mat := _leds[id] as StandardMaterial3D
 	var tint := .220*coverage
 	mat.albedo_color = Color(tint,tint,tint)

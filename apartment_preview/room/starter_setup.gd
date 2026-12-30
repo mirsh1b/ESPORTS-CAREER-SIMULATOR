@@ -49,9 +49,6 @@ static func _stroke(d,p:Vector3,x:Vector3,y:Vector3,path:Array,tint:Color,unit:f
 			d.panel((last+pos)*.5,pos-last+dir*unit*.65,dir.cross(normal)*unit*width,"starter_thread",tint)
 		last=pos
 
-static func wallpaper(d,p:Vector3,size:Vector2) -> void:
-	d.panel(p,X*size.x,-Y*size.y,"starter_photo")
-
 # Soft occlusion baked into the stationary furniture vertices. Material and
 # room lighting stay live, with no additional shadow maps or per-frame updates.
 static func _shade_top(d,x:float,z:float) -> float:

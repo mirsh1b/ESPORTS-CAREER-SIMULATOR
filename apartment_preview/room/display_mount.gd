@@ -114,18 +114,11 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	d.cylinder(-F*.08,-F*.056,.023,"metal",FRAME,20)
 	# A separate powered layer leaves the browser and its pointer on display one.
 	d._moving_begin("Portrait")
-	if lv==4:
-		d.panel(Vector3.ZERO,R*w,-U*h,"eclipse_side")
-		d._moving_end()
-		d.pop()
-		return
 	var panel:=MeshInstance3D.new()
 	var quad:=QuadMesh.new()
 	quad.size=Vector2(w,h)
 	panel.mesh=quad
-	var material:=ShaderMaterial.new()
-	material.shader=preload("res://apartment_preview/room/side_display.gdshader")
-	panel.material_override=material
+	panel.material_override=d.mats.get_surface("browser_side")
 	panel.transform=d._place
 	panel.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	d.root.add_child(panel)
@@ -133,9 +126,9 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	clock.name="SideClock"
 	clock.font=preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 	clock.font_size=96
-	clock.pixel_size=h*.00093
+	clock.pixel_size=h*.00050
 	clock.outline_size=0
-	clock.position=Vector3(0,h*.292,.001)
+	clock.position=Vector3(0,-h*.441,.001)
 	clock.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	panel.add_child(clock)
 	d._moving_end()

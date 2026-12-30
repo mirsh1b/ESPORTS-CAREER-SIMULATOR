@@ -3,7 +3,7 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 // The LCD and hinge share the station coordinate system. Reflect only the
 // panel-sized emitter, without rendering the apartment from another camera.
-uniform sampler2D wallpaper : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D browser : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec3 screen_center;
 uniform vec2 screen_size = vec2(1.);
 uniform float hinge = 0.;
@@ -33,7 +33,7 @@ void fragment() {
 	vec2 edge = min(UV,1.-UV);
 	float gasket = 1. - smoothstep(.01,.05,min(edge.x,edge.y));
 	float fresnel = pow(1. - clamp(abs(incident.z),0.,1.),4.);
-	vec3 image = textureLod(wallpaper,vec2(.36,.38) + (panel-.5)*vec2(.22,.19),3.).rgb;
+	vec3 image = textureLod(browser,panel,3.).rgb;
 	ALBEDO = vec3(.009,.013,.019) * (1.-.72*gasket);
 	ROUGHNESS = .18 + .16*gasket;
 	SPECULAR = .33;

@@ -33,7 +33,6 @@ static func anchor(node:Node3D,lv:int) -> Dictionary:
 	if lv in [2,3]:
 		var p:=Curved.MONO_P if lv==2 else Curved.WIDE_P
 		center=Vector3(p.z+.04,p.y,1.075-p.x)
-		size.x=size.y*16./9.
 	return {"center":node.to_global(center),"size":size,"normal":node.global_basis.x,
 		"right":-node.global_basis.z,"up":node.global_basis.y}
 
@@ -48,11 +47,6 @@ static func screen(d,lv:int) -> void:
 	var width:=size.x
 	var height:=size.y
 	Mount.primary(d,p,size,lv)
-	if lv in [1,4]:
-		d._moving_begin("Wallpaper")
-		if lv==1:Starter.wallpaper(d,p,size)
-		else:d.panel(p,R*width,-U*height,"eclipse_main")
-		d._moving_end()
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])
 		d.panel(p,R*(width if layer[0]=="Desktop" else height*1.25),-U*height,layer[1])

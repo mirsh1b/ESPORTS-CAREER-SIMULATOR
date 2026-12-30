@@ -95,9 +95,10 @@ func set_monitor_overlay(active: bool) -> void:
 	_pc.set_overlay(active)
 
 func set_browser_texture(texture:Texture2D) -> void:
-	var lcd:StandardMaterial3D=_mats.get_surface("display")
-	lcd.albedo_texture=texture
-	lcd.emission_texture=texture
+	_pc.set_browser_texture(texture)
+
+func set_side_texture(texture:Texture2D) -> void:
+	_pc.set_side_texture(texture)
 
 func get_desktop_texture() -> Texture2D:
 	return _mats.get_surface("display").albedo_texture
@@ -175,7 +176,6 @@ func set_sconce(enabled: bool) -> void:
 	_mats.get_surface("opal").emission_energy_multiplier = 1.15 if enabled else 0.
 
 func set_seated_weight(value: float) -> void:
-	_pc.set_seated(value)
 	_seated = clampf(value,0,1)
 	if not is_instance_valid(_chair):
 		return

@@ -500,7 +500,7 @@ func _moving_panel() -> void:
 			var pane:=mats.finish_material("starter_smoke") as ShaderMaterial
 			pane.set_shader_parameter("screen_center",Gear.STARTER_CENTER-HINGE)
 			pane.set_shader_parameter("screen_size",Gear.SIZES[1])
-			pane.set_shader_parameter("wallpaper",mats._image("starter_photo"))
+			pane.set_shader_parameter("browser",mats.get_surface("display").albedo_texture)
 		panel(glass,RIGHT*.380,-UP*.403,"starter_smoke")
 		# Thin bright bevel only along the exposed top and latch edges.
 		box(glass+Vector3(.183,0,.001),Vector3(.0011,.384,.0014),EDGE,RAIL,.0005)

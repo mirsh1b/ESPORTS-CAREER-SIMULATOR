@@ -21,14 +21,42 @@ var events: Array=[]
 func _answer(mode: String) -> void:
 	await process_frame
 	await process_frame
+	if mode=="LIVE":
+		assert(game.active_page=="SCRIMS" and not game.faceit_workspace)
+		assert(game.get_node_or_null("ScrimCheckIn")==null)
+		assert(game.page_container.has_node("ScrimLive"))
+		assert(game.browser_shell.state.active=="scrims")
+		game._show_page("CAREER")
+		assert(game.active_page=="SCRIMS")
+		assert(not game.shell_topbar.visible and game.fixed_page_bar.visible)
+		var skip=game.fixed_page_bar.find_child("ScrimSkip",true,false)
+		skip.pressed.emit()
+		await create_timer(0.65).timeout
+		assert(not skip.visible and game.page_container.find_child("ProLiveMVP",true,false)!=null)
+		assert(game.page_container.get_combined_minimum_size().x<=1280)
+		var back=game.fixed_page_bar.find_child("ScrimBack",true,false)
+		assert(back.shortcut.events[0].keycode==KEY_ESCAPE)
+		root.content_scale_size=Vector2i(2133,1200)
+		for resolution in [Vector2i(1280,720),Vector2i(1920,1080),Vector2i(2560,1440)]:
+			root.size=resolution
+			await process_frame
+			await process_frame
+			assert(game.page_container.get_combined_minimum_size().x<=game.page_scroll.size.x)
+			assert(back.is_visible_in_tree() and back.get_global_rect().end.x<=root.get_visible_rect().size.x)
+			print("PASS scrim board ",resolution," ",game.page_container.size)
+		root.content_scale_size=Vector2i.ZERO
+		root.size=Vector2i(1364,768)
+		var event:=InputEventKey.new()
+		event.keycode=KEY_ESCAPE
+		event.pressed=true
+		root.push_input(event)
+		await process_frame
+		assert(game.scrim_live==null)
+		return
 	var popup=game.get_node("ScrimCheckIn")
 	assert(popup.size.x>=500 and popup.size.y>=270)
 	if mode=="CHECKIN":
 		popup.find_child("ScrimConfirm",true,false).pressed.emit()
-	elif mode=="LIVE":
-		popup.fast=true
-		await create_timer(0.65).timeout
-		popup.close_requested.emit()
 	else: popup.close_requested.emit()
 
 func _prompt(mode: String,slot: Dictionary,why: String,command) -> bool:
@@ -489,9 +517,9 @@ func _run() -> void:
 	root.add_child(game)
 	game.set_script(load("res://scripts/main.gd"))
 	game.career=c
-	game.page_container=VBoxContainer.new()
-	root.add_child(game.page_container)
-	game.page_container.size=Vector2(1280,640)
+	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	game._build_shell()
+	game.faceit_workspace=true
 	await _manual_checkin(c,slot)
 	calendar.minute=569
 	await Room.Calendar.advance(c,32,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),_prompt)
@@ -506,8 +534,9 @@ func _run() -> void:
 	assert(report.board.any(func(p):return p.id=="you"))
 	assert([c.elo,c.matches]==before)
 	print("PASS practice ",tag," ",report.own,":",report.enemy," ",report.opponent," rounds ",report.rounds)
-	Page.build(game)
 	await process_frame
+	await process_frame
+	assert(game.scrim_live==null and not game.activity_busy and not game.fixed_page_bar.visible)
 	var desk: Control=game.page_container.get_node("PracticeRoom")
 	for i in 3:
 		desk.call("_open",i)

@@ -54,10 +54,36 @@ func _career_action(action: String, tag: String = "") -> void:
 
 func _show_pro_match(command: State.CareerAction) -> void:
 	scene._leave_party_for_activity()
+	if command.kind=="TEAM SCRIM":
+		var view:=preload("res://scripts/scrim_live.gd").new()
+		await view.play(scene,command)
+		scene.activity_busy=true
+		scene.activity_name=command.kind
+		scene.pro_live_skip_requested=true
+	else:
+		await _play_pro_rounds(command)
+	if not scene.is_inside_tree(): return
+	if command.settle_live():
+		if command.duration > 0:
+			await scene._advance_clock(command.duration, true, command.participants, true)
+		command.record_elapsed()
+		if not scene.pro_live_skip_requested:
+			await scene.get_tree().create_timer(1.0).timeout
+		scene.pro_live_skip_requested = false
+		scene.activity_progress = 0
+		scene.activity_return_page = ""
+	scene.pro_live_session = {}
+	scene.pro_live_stage = ""
+	scene.activity_busy = false
+	scene.activity_name = ""
+	scene._show_page("SCRIMS" if command.kind=="TEAM SCRIM" else "CAREER")
+	scene._finish_activity()
+
+func _play_pro_rounds(command: State.CareerAction) -> void:
 	scene.pro_live_session = command.session
 	scene.pro_live_stage = "PRE-MATCH"
 	scene.pro_live_skip_requested = false
-	scene.activity_return_page = "SCRIMS" if command.kind=="TEAM SCRIM" else "CAREER"
+	scene.activity_return_page = "CAREER"
 	scene.activity_busy = true
 	scene.activity_name = command.kind
 	scene.activity_progress = 0
@@ -80,21 +106,6 @@ func _show_pro_match(command: State.CareerAction) -> void:
 			await scene.get_tree().create_timer(0.34 * maxf(0.1, scene.match_pacing_scale)).timeout
 	if not scene.is_inside_tree(): return
 	_refresh_pro_stage("FINAL")
-	if command.settle_live():
-		if command.duration > 0:
-			await scene._advance_clock(command.duration, true, command.participants, true)
-		command.record_elapsed()
-		if not scene.pro_live_skip_requested:
-			await scene.get_tree().create_timer(1.0).timeout
-		scene.pro_live_skip_requested = false
-		scene.activity_progress = 0
-		scene.activity_return_page = ""
-	scene.pro_live_session = {}
-	scene.pro_live_stage = ""
-	scene.activity_busy = false
-	scene.activity_name = ""
-	scene._show_page("SCRIMS" if command.kind=="TEAM SCRIM" else "CAREER")
-	scene._finish_activity()
 
 func _refresh_pro_stage(stage: String) -> void:
 	scene.pro_live_stage = stage

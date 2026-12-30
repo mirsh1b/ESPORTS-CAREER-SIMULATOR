@@ -74,14 +74,15 @@ func _show_page(page_id: String, startup: SceneTree=null) -> void:
 	if not scene.faceit_workspace or page_id!="FACEIT":
 		if scene.has_meta("pending_faceit_profile"): scene.remove_meta("pending_faceit_profile")
 		if scene.has_meta("pending_faceit_social"): scene.remove_meta("pending_faceit_social")
-	if scene.activity_busy and scene.activity_name in ["OFFICIAL","TRIAL","TEAM SCRIM"] and page_id!="PRO_LIVE":
+	if scene.scrim_live!=null and page_id!="SCRIMS": return
+	if scene.activity_busy and scene.activity_name in ["OFFICIAL","TRIAL"] and page_id!="PRO_LIVE":
 		return
 	if page_id!="PROFILE":
 		if scene.has_meta("profile_match_return"): scene.remove_meta("profile_match_return")
 		if scene.has_meta("faceit_profile_origin"): scene.remove_meta("faceit_profile_origin")
 	if scene.activity_busy and scene.activity_name=="DEATHMATCH" and page_id!="CYBERSHOKE":
 		return
-	if scene.planner_running and page_id!="CALENDAR":
+	if scene.planner_running and scene.scrim_live==null and page_id!="CALENDAR":
 		return
 	if scene.career.is_empty() or not is_instance_valid(scene.page_container):
 		return
@@ -540,6 +541,7 @@ func _cyber_resize() -> void:
 		scene._cyber_reflow.call_deferred()
 
 func _can_refresh_page() -> bool:
+	if scene.scrim_live!=null: return false
 	# A live presence/layout refresh must not replace an unsaved LINK editor.
 	if scene.active_page=="SOCIAL" and scene.social_tab=="LINK_PROFILE" and is_instance_valid(scene.page_container):
 		var editor:=scene.page_container.find_child("LinkIdentityPanel",true,false)

@@ -58,7 +58,10 @@ static func ask(ui: Control,slot: Dictionary,reminder: bool,reason: String) -> b
 	return choice
 
 static func broadcast(ui: Control,cmd) -> void:
-	await broadcast_session(ui,cmd.session)
+	var view:=preload("res://scripts/scrim_live.gd").new()
+	await view.play(ui,cmd)
+	# The calendar settles the booking synchronously after this callback.
+	ui.call_deferred("_show_page","CALENDAR" if ui.planner_running else "SCRIMS")
 
 static func _cup_title(session: Dictionary,a: int,b: int) -> String:
 	var series:="BO%d"%session.best_of
@@ -68,11 +71,9 @@ static func _cup_title(session: Dictionary,a: int,b: int) -> String:
 
 static func broadcast_session(ui: Control,session: Dictionary) -> void:
 	var simulator=session.simulator
-	var cup:=bool(session.get("mix_cup",false))
 	var popup=_window(ui)
-	if cup:
-		popup.name="BattleLive" if session.get("battle",false) else "MixCupLive"
-		popup.title=str(session.tier)
+	popup.name="BattleLive" if session.get("battle",false) else "MixCupLive"
+	popup.title=str(session.tier)
 	popup.wrap_controls=false
 	var frame:=PanelContainer.new()
 	frame.add_theme_stylebox_override("panel",K.skin(K.BG,K.EDGE))
@@ -83,8 +84,8 @@ static func broadcast_session(ui: Control,session: Dictionary) -> void:
 	K.icon(bar,"brand",29,K.tint(0))
 	K.txt(bar,"HLTV",24,K.FG,true)
 	K.icon(bar,"next",17,K.MUTED)
-	if cup: K.icon(bar,"trophy",20,K.GOLD)
-	var caption:=_cup_title(session,session.wins_a,session.wins_b) if cup else "Командный прак"
+	K.icon(bar,"trophy",20,K.GOLD)
+	var caption:=_cup_title(session,session.wins_a,session.wins_b)
 	var title:=K.txt(bar,caption,20,K.FG,true,true)
 	var status:=K.txt(bar,"ДО СТАРТА",16,K.MUTED,true)
 	var finish:=K.btn(bar,"К результату","Завершить показ раундов текущей карты",func():popup.fast=true,"LiveMapAction",K.FG,K.ROW_ALT,17,210)
@@ -108,15 +109,12 @@ static func broadcast_session(ui: Control,session: Dictionary) -> void:
 	status.text="ЗАВЕРШЕНО"
 	status.add_theme_color_override("font_color",K.LIME)
 	finish.text="Закрыть"
-	if cup:
-		var won:=bool(simulator.result.won)
-		var a:=int(session.wins_a)+int(won)
-		var b:=int(session.wins_b)+int(not won)
-		title.text=_cup_title(session,a,b)
-		if not preload("res://scripts/amateur_format.gd").series_done(a,b,session.best_of):
-			finish.text="Следующая карта"
-	else:
-		title.text="Итог прака"
+	var won:=bool(simulator.result.won)
+	var a:=int(session.wins_a)+int(won)
+	var b:=int(session.wins_b)+int(not won)
+	title.text=_cup_title(session,a,b)
+	if not preload("res://scripts/amateur_format.gd").series_done(a,b,session.best_of):
+		finish.text="Следующая карта"
 	finish.tooltip_text=finish.text
 	finish.accessibility_name=finish.text
 	finish.pressed.connect(popup.decided.emit.bind(true))

@@ -464,12 +464,12 @@ static func _render(ui,parent: Control,session: Dictionary,stage: String) -> voi
 	if width<100:
 		width=parent.get_viewport_rect().size.x-48 if parent.get_window()!=ui.get_window() else preload("res://scripts/interface_ui.gd").workspace_size(ui).x
 	var root:=K.column(parent,14)
-	if parent.get_window()==ui.get_window():
+	if parent.get_window()==ui.get_window() and not session.get("scrim",false):
 		var bar:=K.row(root,12)
 		K.icon(bar,"brand",25,K.tint(0))
 		K.txt(bar,"HLTV",23,K.FG,true)
 		K.icon(bar,"next",16,K.MUTED)
-		K.txt(bar,str(session.get("tier",""))+"   /   "+("Командный прак" if session.get("scrim",false) else "Просмотр" if session.get("trial_match",false) else "Официальный матч"),18,K.MID,true,true)
+		K.txt(bar,str(session.get("tier",""))+"   /   "+("Просмотр" if session.get("trial_match",false) else "Официальный матч"),18,K.MID,true,true)
 		K.txt(bar,"ЗАВЕРШЁН" if stage=="FINAL" else "В ЭФИРЕ",16,K.LIME if stage=="FINAL" else RED,true)
 	_hero(ui,root,session,result,stage,ct,width<1500)
 	_timeline(root,result,width)

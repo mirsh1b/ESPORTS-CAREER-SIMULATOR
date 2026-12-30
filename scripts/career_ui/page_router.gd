@@ -102,7 +102,8 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 			else: Views.TournamentUI.clubs(ui)
 		"SCRIMS":
 			ui.top_title.text = "Праки"
-			load("res://scripts/scrims_ui.gd").build(ui)
+			if ui.scrim_live!=null: ui.scrim_live.build(ui)
+			else: load("res://scripts/scrims_ui.gd").build(ui)
 		"CAREER":
 			ui.top_title.text = "HLTV · КОНТРАКТЫ"
 			ui._build_career()

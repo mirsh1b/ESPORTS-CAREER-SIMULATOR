@@ -163,6 +163,7 @@ var activity_busy := false
 var activity_name := ""
 var activity_progress := 0
 var activity_return_page := ""
+var scrim_live: RefCounted
 var pro_live_session: Dictionary = {}
 var pro_live_stage := ""
 var pro_live_skip_requested := false

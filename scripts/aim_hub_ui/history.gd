@@ -139,14 +139,19 @@ static func _history_page(ui,content: Control,view: Dictionary) -> void:
 		_history_pager(ui,history,start,visible.size(),count,pages)
 	else:
 		var message := "После первой дуэли здесь появится счёт и разбор раундов." if source.is_empty() else "Нет дуэлей в дисциплине "+str(ui.aim_history_filter)+". Выбери другой фильтр."
-		history.add_child(label(message,16,MUTED,true))
+		const Notice=preload("res://scripts/workspace_notice.gd")
+		var blank:=Notice.show_in(history,"aim/rifle.webp",ORANGE,"Дуэлей пока нет" if source.is_empty() else "Нет дуэлей по фильтру",message,340)
+		if source.is_empty(): Notice.action(blank,"К дуэлям",ORANGE,Callable(ui,"_aim_switch_tab").bind("DUELS"))
 	var detail := panel(content,"",LINE,PANEL,14)
 	detail.name = "AimHistoryDetail"
 	view["detail"]=detail
 	detail.add_theme_constant_override("separation",12)
 	if ui.aim_history_index < 0:
 		detail.add_child(strong_label("Разбор дуэли",21))
-		detail.add_child(label("Выбери завершённую дуэль, чтобы увидеть ход матча.",16,MUTED,true))
+		detail.add_child(label("После матча выбери дуэль в списке слева." if area.x>=1140 else "После матча выбери дуэль в списке выше.",16,MUTED,true))
+		for item in ["Счёт по раундам","Карта и дисциплина","Изменение рейтинга"]:
+			var item_box:=panel(detail,"",LINE,INPUT,14)
+			item_box.add_child(strong_label(item,17))
 		return
 	# Both views are built synchronously from this page's selected row.
 	_history_detail(ui,detail,source[ui.aim_history_index],picked_portrait if ui.aim_history_index==picked else null)

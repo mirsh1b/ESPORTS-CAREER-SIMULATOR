@@ -62,15 +62,15 @@ func build() -> void:
 	ui.set_meta("contracts_amateur_section",current)
 	var promotion: Dictionary=Hub.Promotion.state(c)["offer"] if active else {}
 	var offered: bool=active and promotion.get("status","") in ["PENDING","ACCEPTED"]
-	var header:=K.block(self,K.TEAL,5)
+	var header:=K.block(self,K.TEAL,15)
 	var top:=D.row(header,D.width(ui)>=580,7)
 	if D.width(ui)>=580:
 		var crest:=Hub.crest(str(club.get("name","Open Circuit Cup")))
-		crest.custom_minimum_size=Vector2(29,32)
+		crest.custom_minimum_size=Vector2(44,48)
 		top.add_child(crest)
 	var title:=Directory.team_title(club,str(club.get("origin_mix",""))) if active else "Сбор команды"
 	if lock=="CONTRACT": title="Любительская сцена"
-	var heading:=K.cell(ui,top,title,-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,17)
+	var heading:=K.cell(ui,top,title,-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,22)
 	if active and club.has("origin_mix"):
 		heading.tooltip_text+="\nДо вступления: %d карт, %d побед, %d трофеев"%[int(club.get("prior_maps",0)),int(club.get("prior_wins",0)),int(club.get("prior_titles",0))]
 	if lock!="CONTRACT": K.line(ui,top,"Состав   %d / 5"%[1+members.size()],K.TEAL,15,true)
@@ -102,7 +102,7 @@ func build() -> void:
 	terms_box=D.column(self)
 	terms_box.visible=false
 	terms_day=int(c.day)
-	contents=K.block(self,K.EDGE,7) if current in ["TEAM","INVITE","MIX","REPLIES"] else D.column(self)
+	contents=K.block(self,K.EDGE,15) if current in ["TEAM","INVITE","MIX","REPLIES"] else D.column(self)
 	contents.add_theme_constant_override("separation",5)
 	match current:
 		"TEAM": _team()
@@ -364,7 +364,9 @@ func _page() -> void:
 			msg="Ответов пока нет." if replies else ("В мире ещё нет любительских команд." if teams else "Нет свободных контактов в списке. Друзей можно найти на FACEIT.")
 		elif not lock_message.is_empty() and int(options.get("show",0))==1:
 			msg="Сейчас нет доступных действий. Выбери первый фильтр доступности, чтобы посмотреть весь список."
-		K.line(ui,list,msg,K.DIM,14,false,true)
+		const Notice=preload("res://scripts/workspace_notice.gd")
+		var blank:=Notice.show_in(list,"maps/inferno.png",K.TEAL,"Отклики" if replies else ("Поиск микса" if teams else "Сбор команды"),msg,245)
+		if teams or replies: Notice.action(blank,"К составу",K.TEAL,_choose.bind("TEAM"))
 		if records.is_empty() and not replies and not teams:
 			var next:=K.flow(list)
 			K.button(ui,next,"Друзья на FACEIT",Callable(ui,"_open_faceit_social").bind("FRIENDS"))

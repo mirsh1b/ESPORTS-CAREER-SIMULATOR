@@ -502,6 +502,11 @@ static func _kind_label(ui,kind: String) -> String:
 static func _news(ui,parent: Control,events: Array) -> void:
 	var card:=_surface(parent,BLUE,10)
 	card.name="CyberMarketNews"
+	if events.is_empty():
+		const Notice=preload("res://scripts/workspace_notice.gd")
+		var blank:=Notice.show_in(card,"faceit/profile.webp",BLUE,"Трансферов пока нет","Здесь появятся подписания, переходы и продления контрактов.",385)
+		Notice.action(blank,"Рейтинг клубов",BLUE,Callable(ui,"_open_career_page").bind("CLUBS"))
+		return
 	_text(card,"ТРАНСФЕРНЫЙ ЦЕНТР",22,INK,true)
 	_text(card,"Сохранённые переходы · сначала новые",13,MUTED)
 	var filters:=Design.row(card,true,6)

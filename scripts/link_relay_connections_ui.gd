@@ -80,17 +80,25 @@ static func build(ui,parent: Control,req: bool) -> void:
 			people.append([id,person,target_uid])
 		people.sort_custom(func(a,b): return str(a[1].get("name","")).naturalnocasecmp_to(str(b[1].get("name","")))<0)
 		var context: Dictionary={}
+		var grid:=GridContainer.new()
+		grid.add_theme_constant_override("h_separation",14)
+		grid.add_theme_constant_override("v_separation",14)
+		sheet.add_child(grid)
+		var fit:=func(): grid.columns=clampi(int(sheet.size.x/520.0),1,2 if people.size()==4 else 3)
+		sheet.resized.connect(fit)
+		fit.call()
 		for entry in people:
 			var id:=str(entry[0])
 			var p: Dictionary=entry[1]
 			var muted: bool=id in s.get("muted",[])
 			var status: String=Rules.public_presence(c,id,Rules.presence(c,id,ui.party_ids,live),context) if not muted else ""
-			var row:=_person_row(sheet,ui,id,p,"Без звука" if muted else ui._t(status),D.MINT if status=="ONLINE" else D.DIM)
+			var card:=D.card(grid,1.0,D.WELL,18)
+			var row:=_person_row(card,ui,id,p,"Без звука" if muted else ui._t(status),D.MINT if status=="ONLINE" else D.DIM)
 			_action(ui,row,"Профиль",_do.bind(ui,id,uid,entry[2],"PROFILE"))
 			var write:=_action(ui,row,"Написать",_do.bind(ui,id,uid,entry[2],"WRITE"),true)
 			write.disabled=write.disabled or muted or not Rules.can_message_in(c,s,id)
 			write.tooltip_text="Открыть переписку в FACEIT"
-			rows.append([row,str(p.get("name","")).to_lower()])
+			rows.append([card.get_parent(),str(p.get("name","")).to_lower()])
 		var empty:=D.line(sheet,"В этом аккаунте пока нет друзей." if rows.is_empty() else "По этому нику друзей не найдено.",16,D.DIM)
 		empty.visible=rows.is_empty()
 		search.text_changed.connect(func(value: String):

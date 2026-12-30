@@ -176,11 +176,14 @@ func _render() -> void:
 	add_child(inset)
 	body=U.stack(inset,1.0,12)
 	if club.is_empty() or Room.key(c)!=club:
-		var empty:=U.cover(body,"ANCIENT",220)
-		U.label(empty,"PRACTICE ROOM    /    5 × 5",14,U.MINT,true)
-		U.label(empty,"Нужна команда",26,U.INK,true)
-		U.note(empty,"Собери любительскую пятёрку или подпиши контракт с клубом.")
-		U.button(U.row(empty),"Открыть составы и контракты",Callable(ui,"_open_career_page").bind("CAREER"),false,true)
+		const Notice=preload("res://scripts/workspace_notice.gd")
+		var empty:=Notice.show_in(body,"maps/ancient.webp",U.MINT,"Праки   /   5 × 5","Для тренировки с соперником нужна команда.",440)
+		Notice.action(empty,"Открыть контракты",U.MINT,Callable(ui,"_open_career_page").bind("CAREER"))
+		var paths:=U.row(body,16) if wide else U.stack(body)
+		for path in [["Собственная пятёрка","Пригласи друзей из FACEIT в свой состав."],["Микс","Найди команду со свободным местом и подай заявку."],["Клуб","Проверь требования скаутов и предложения клубов."]]:
+			var step:=U.card(paths,Color("#0e1c26"),U.EDGE,22)
+			U.label(step,path[0],22,U.MINT,true)
+			U.note(step,path[1])
 		return
 	leader=Captain.identity(c)
 	if leader!="you" and tab==1: tab=0

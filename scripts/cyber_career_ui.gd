@@ -346,17 +346,18 @@ static func _museum(ui,parent: Control) -> void:
 	var grid := GridContainer.new()
 	grid.name = "MuseumMilestones"
 	grid.columns = 3 if Design.width(ui)>=950.0 else (2 if Design.width(ui)>=650.0 else 1)
-	grid.add_theme_constant_override("h_separation",7)
-	grid.add_theme_constant_override("v_separation",7)
+	grid.add_theme_constant_override("h_separation",14)
+	grid.add_theme_constant_override("v_separation",14)
 	parent.add_child(grid)
 	for key in Memories.MILESTONES:
 		var entry := Memories.dictionary(entries.get(key))
 		var earned := not entry.is_empty()
 		var tile := PanelContainer.new()
 		tile.name = "Museum_"+key
+		tile.custom_minimum_size.y=125
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var style := Design.BaseUI.surface(Color("#28271f") if earned else Design.ALT,Design.GOLD.darkened(0.35) if earned else Design.LINE,6)
-		style.content_margin_left = 9
+		style.content_margin_left = 18
 		style.content_margin_right = 9
 		style.content_margin_top = 13
 		style.content_margin_bottom = 13
@@ -364,10 +365,11 @@ static func _museum(ui,parent: Control) -> void:
 		tile.add_theme_stylebox_override("panel",style)
 		grid.add_child(tile)
 		var box := VBoxContainer.new()
-		box.add_theme_constant_override("separation",2)
+		box.add_theme_constant_override("separation",10)
+		box.alignment=BoxContainer.ALIGNMENT_CENTER
 		tile.add_child(box)
 		var icons:={"FIRST_CONTRACT":"paper","FIRST_TROPHY":"cup","FIRST_PRO_WIN":"shield","WORLD_TOP20":"stats","MILLION":"market","MAJOR":"crown"}
-		K.heading(ui,box,str(labels[key]),str(icons.get(key,"cup")) if earned else "lock",K.GOLD if earned else K.DIM)
+		K.heading(ui,box,str(labels[key]),str(icons.get(key,"cup")),K.GOLD if earned else K.DIM)
 		var detail := "Не открыто"
 		if earned:
 			var day := int(entry.get("day",0))
@@ -428,19 +430,37 @@ static func agent_panel(ui,parent: Control) -> void:
 	if not Agents.can_hire(ui.career):
 		ui._career_line(card,"Новый агент через %d дн." % maxi(0,Agents.CHANGE_DAYS+int(a["last_change"])-int(ui.career["day"])))
 		return
+	var choices:=GridContainer.new()
+	choices.columns=3 if Design.width(ui)>=1060 else (2 if Design.width(ui)>=720 else 1)
+	choices.add_theme_constant_override("h_separation",16)
+	choices.add_theme_constant_override("v_separation",16)
+	card.add_child(choices)
 	for id in Agents.CATALOG:
 		if id==str(a["id"]): continue
 		var agent_id := str(id)
 		var entry: Dictionary = Agents.CATALOG[id]
-		var line:=Design.row(K.block(card,K.EDGE,6,K.DEEP),true,10)
-		var who:=Design.column(line)
-		who.add_theme_constant_override("separation",1)
-		K.line(ui,who,str(entry.name),K.INK,16,true,true)
-		K.line(ui,who,"Комиссия %d%%   ·   +%d%% к торгу"%[int(entry.fee),roundi(float(entry.leverage)*100)],K.TEAL,14,false,true)
+		var line:=K.block(choices,K.SKY,22,K.DEEP)
+		line.add_theme_constant_override("separation",18)
+		var identity:=HBoxContainer.new()
+		identity.add_theme_constant_override("separation",16)
+		line.add_child(identity)
+		var badge:=PanelContainer.new()
+		badge.custom_minimum_size=Vector2(62,62)
+		badge.add_theme_stylebox_override("panel",Desk.skin(Color("#203953"),Desk.Edge,8,31))
+		identity.add_child(badge)
+		var words:=str(entry.name).split(" ",false)
+		var initials:=Desk.label(badge,words[0].left(1)+words[-1].left(1),21,Desk.Ice,true)
+		initials.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		Desk.label(identity,str(entry.name),23,Desk.Text,true,true)
+		Desk.rule(line)
+		Desk.figures(line,[["Комиссия","%d%%"%int(entry.fee),Desk.Text],["Бонус к торгу","+%d%%"%roundi(float(entry.leverage)*100),Desk.Good]],2)
 		var hire: Button = ui._button("Нанять",func():
 			if not _busy(ui) and Pro.hire_agent(ui.career,agent_id): _save_refresh(ui),false)
 		hire.name = "CareerAgentHire_"+agent_id
-		hire.custom_minimum_size.x = 100
+		Desk.action(hire,true)
+		hire.custom_minimum_size=Vector2(130,54)
+		hire.add_theme_font_size_override("font_size",18)
+		hire.size_flags_horizontal=Control.SIZE_FILL
 		hire.clip_text = false
 		hire.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		hire.disabled = _busy(ui)

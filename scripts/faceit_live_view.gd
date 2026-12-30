@@ -278,10 +278,8 @@ func rebuild_detail() -> void:
 
 func _render_detail(selected: Dictionary) -> void:
 	if selected.is_empty():
-		var empty := panel(detail_box,24)
-		empty.add_child(label("Матч недоступен" if external_pin else "Нет матчей по выбранным фильтрам",20,MUTED,true))
-		var hint := label("Измени фильтры или продолжи игровое время.",13,MUTED)
-		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART; empty.add_child(hint)
+		const Notice=preload("res://scripts/workspace_notice.gd")
+		Notice.show_in(detail_box,"maps/mirage.webp",Color("#ff670e"),"Матч недоступен" if external_pin else "Нет матчей по выбранным фильтрам","Измени фильтры или продолжи игровое время.")
 		return
 	if bool(selected.get("waiting",false)):
 		panel(detail_box,20).add_child(label("Восстанавливаем историю матча…",16,MUTED,true))

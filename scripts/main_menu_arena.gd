@@ -312,7 +312,9 @@ func _show_view(view: String) -> void:
 	menu_shell.scroll_horizontal = 0
 	queue_redraw()
 	for key in ["margin_left","margin_right","margin_top","margin_bottom"]:
-		shell_margin.add_theme_constant_override(key,0 if immersive else 15)
+		shell_margin.add_theme_constant_override(key,0 if immersive else (110 if key in ["margin_left","margin_right"] else 34))
+	pages.backdrop.visible=not immersive
+	pages.backdrop.background_only=view!="ABOUT"
 	var radio:=get_node_or_null("/root/Soundtrack")
 	if radio: radio.set_radio_embedded(immersive)
 	if not immersive or status.is_empty(): return
@@ -395,10 +397,11 @@ func _commit_arena(values:Dictionary) -> void:
 
 func _unhandled_key_input(event:InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or event.keycode!=KEY_ESCAPE: return
-	if current_view not in ["HOME","SETTINGS"] or transitioning or _menu_closing: return
+	if transitioning or _menu_closing: return
 	if menu_boot_pending or menu_boot_failed or get_node_or_null("MenuConfirmation")!=null: return
 	get_viewport().set_input_as_handled()
-	if current_view=="SETTINGS": _navigate_view("HOME")
+	if current_view=="CREATE": _navigate_view("SLOTS")
+	elif current_view!="HOME": _navigate_view("HOME")
 	else: _quit_prompt()
 
 

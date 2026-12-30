@@ -151,9 +151,9 @@ static func field(parent:Control,caption:String,value:String,tint:Color=Text)->v
 static func tab(b:Button,active:bool,major:bool=false)->void:
 	b.set_pressed_no_signal(active)
 	b.focus_mode=Control.FOCUS_ALL
-	b.custom_minimum_size.y=39 if major else 35
+	b.custom_minimum_size.y=48 if major else 40
 	b.add_theme_font_override("font",Kit.BOLD if active else Kit.REG)
-	b.add_theme_font_size_override("font_size",16)
+	b.add_theme_font_size_override("font_size",18 if major else 16)
 	for state in ["normal","pressed","hover","hover_pressed"]:
 		var on:bool=active or state in ["pressed","hover_pressed"]
 		var over:bool=state in ["hover","hover_pressed"]

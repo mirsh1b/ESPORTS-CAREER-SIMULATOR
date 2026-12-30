@@ -89,6 +89,7 @@ func _fit() -> void:
 	var height:=clampf(limits.y-16.0,467.0 if _tight else 700.0,610.0 if _tight else 957.0)
 	if tab==4 or external_selected.is_empty() or external_selected.get("waiting",false):
 		height=261 if _tight else 408
+		if external_selected.is_empty(): height=365 if _tight else 580
 	_surface.custom_minimum_size=Vector2(0,height)
 	_surface.queue_redraw()
 
@@ -242,9 +243,14 @@ func _compose() -> void:
 		if waiting:
 			title="Восстанавливаем историю матча…"
 			hint="Счёт и составы появятся после загрузки."
-		_box(_rect(inset,y,full,112),SURFACE,STROKE)
-		_txt(_rect(inset,y+16,full,42),title,20,WHITE,1,CENTER)
-		_txt(_rect(inset,y+57,full,32),hint,15,FAINT,0,CENTER)
+		var area:=_rect(inset,y,full,maxi(112,h-y-6))
+		_box(area,SURFACE,STROKE)
+		_art(preload("res://assets/maps/mirage.webp"),area.grow(-1),0.38)
+		_surface.draw_texture_rect(_map_gradient,area.grow(-1),false)
+		var center:=area.get_center().y
+		_box(_rect(inset+38,center-66,58,4),FIRE)
+		_txt(_rect(inset+38,center-45,full-76,48),title,30,WHITE,1)
+		_txt(_rect(inset+38,center+10,full-76,38),hint,18,SILVER)
 	else:
 		var main_h:=67 if _tight else 131
 		_match_banner(_rect(inset,y,full,main_h),selection)

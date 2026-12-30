@@ -71,7 +71,9 @@ func _refresh_peer() -> void:
 		var offer := State.Peer.friend_offer(scene.ui.career)
 		scene._page(0 if offer.is_empty() else 1)
 		if offer.is_empty():
-			_empty_peer("Нет новых предложений. Друзья присылают их редко.")
+			const Notice=preload("res://scripts/workspace_notice.gd")
+			var empty:=Notice.show_in(scene.list,"cases/case_art.webp",State.ACCENT,"Нет новых предложений","Когда друг предложит обмен, здесь появятся предметы и условия сделки.",390 if scene.embedded else 200)
+			Notice.action(empty,"Посмотреть рынок",State.ACCENT,Callable(scene,"_view").bind("market"))
 			return
 		var text := _offer_text(offer)
 		var letter := _trade_row(str(offer["id"]),true)

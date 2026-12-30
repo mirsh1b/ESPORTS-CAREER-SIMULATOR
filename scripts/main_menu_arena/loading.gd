@@ -101,7 +101,7 @@ var menu_boot_label: Label
 var menu_shell: ScrollContainer
 var shell_margin: MarginContainer
 var brand_top: HBoxContainer
-var brand_sidebar: PanelContainer
+var brand_sidebar: HBoxContainer
 var brand_footer: Label
 var directory_migration_worker: Thread
 var menu_boot_pending := true

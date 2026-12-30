@@ -123,7 +123,7 @@ func _identity(s: Dictionary,offers: Array) -> void:
 	var portrait:Texture2D=D.Portal.portrait(ui,"you")
 	if portrait==null and not tag.is_empty(): portrait=C.Art.logo(tag)
 	if portrait!=null:
-		var face:=D.Portal.picture(badge,portrait,57,57,false)
+		var face:=D.Portal.picture(badge,portrait,81,81,false)
 		face.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	else:
 		var shield:=D.Portal.Kit.icon(badge,"shield",0,0,44,Desk.Ice)
@@ -135,7 +135,7 @@ func _identity(s: Dictionary,offers: Array) -> void:
 	if pro: status=Names.club_display_name(tag)+"  ·  "+str(deal.get("tier",""))+("  ·  Запас" if int(s.bench_since)>0 else "  ·  Основа")
 	elif active_trial: status="Просмотр  ·  "+Names.club_display_name(tag)
 	elif P.AmateurRoster.active(c):status="Микс  ·  "+str(s.amateur.get("name",""))
-	Desk.label(info,str(c.get("player_name","Игрок")),25,Desk.Text,true,true)
+	Desk.label(info,str(c.get("player_name","Игрок")),30,Desk.Text,true,true)
 	Desk.label(info,status,16,Desk.Good if pro else Desk.Ice,true,true)
 	if not load("res://scripts/team_scrims.gd").key(c).is_empty():
 		var practice:=K.button(ui,badge,"Праки",Callable(ui,"_open_career_page").bind("SCRIMS"))
@@ -211,7 +211,9 @@ func _overview(detail: Control,s: Dictionary,count: int) -> void:
 	var wide:=D.width(ui)>=850
 	var group:=D.row(detail,wide,12)
 	group.name="CareerDynamicsGroup"
-	var club:=Desk.sheet(group,Desk.Surface,10 if D.width(ui)<1150 else 15)
+	var club:=Desk.sheet(group,Desk.Surface,10 if D.width(ui)<1150 else 22)
+	var actions:HFlowContainer
+	if wide and deal.is_empty(): club.add_theme_constant_override("separation",18)
 	if D.width(ui)<1150:club.add_theme_constant_override("separation",5)
 	club.get_parent().size_flags_stretch_ratio=1.48
 	club.name="CyberContract"
@@ -228,7 +230,7 @@ func _overview(detail: Control,s: Dictionary,count: int) -> void:
 			Desk.field(club,"Карты / срок","%d из 3  ·  до %s"%[int(trial.get("games",0)),Dates.date_text(int(trial["expires"]))])
 		Desk.rule(club)
 		Desk.label(club,"В составе «%s»"%str(s["amateur"].get("name","")) if own_team else "Собери команду из друзей FACEIT или найди микс, которому нужен пятый игрок.",16,Desk.Muted,false,true)
-		var actions:=K.flow(club,8)
+		actions=K.flow(club,10)
 		if count>0: Desk.action(K.button(ui,actions,"Предложения  ·  %d"%count,_all_offers),true)
 		Desk.action(K.button(ui,actions,"Моя пятёрка" if own_team else "Собрать команду",_open_amateur.bind("TEAM")),count==0)
 		if own_team: Desk.action(K.button(ui,actions,"Кубок",_open_amateur.bind("CUP")))
@@ -278,9 +280,11 @@ func _overview(detail: Control,s: Dictionary,count: int) -> void:
 			if development.attributes.has_all(Attr.MECHANICS+Attr.MENTAL) and development.maps.has_all(Attr.MAPS):
 				var skills:=D.column(detail)
 				skills.visible=bool(ui.get_meta("career_skills_open",false))
-				var expand:=K.button(ui,detail,"Скрыть навыки" if skills.visible else "Навыки и карты",func(): skills.visible=not skills.visible)
+				var expand:=K.button(ui,actions,"Скрыть навыки" if skills.visible else "Навыки и карты",func(): skills.visible=not skills.visible)
 				expand.name="ContractSkills"
-				detail.move_child(expand,skills.get_index())
+				Desk.action(expand)
+				if D.width(ui)>=1150:
+					for item in actions.get_children(): item.custom_minimum_size.y=50
 				expand.pressed.connect(func():
 					expand.text="Скрыть навыки" if skills.visible else "Навыки и карты"
 					ui.set_meta("career_skills_open",skills.visible))
@@ -366,7 +370,9 @@ func _history(s: Dictionary) -> void:
 	Desk.label(controls,"%s   ·   %d"%[titles[history_index],collection.size()],20,Desk.Text,true,true)
 	if pages>1: K.pager(ui,controls,page,pages,_history_page)
 	if collection.is_empty():
-		K.line(ui,rows,["Здесь появятся карты просмотров и официальных встреч.","Здесь сохраняются события карьеры.","После перехода здесь появятся оба клуба и сумма сделки."][history_index],K.DIM,15,false,true)
+		const Notice=preload("res://scripts/workspace_notice.gd")
+		var blank:=Notice.show_in(rows,"maps/nuke.jpg",Desk.Ice,["Официальных карт пока нет","Событий пока нет","Переходов пока нет"][history_index],["Результаты появятся после просмотра или официальной встречи.","Здесь сохраняются события карьеры.","После перехода здесь появятся оба клуба и сумма сделки."][history_index],300)
+		Notice.action(blank,"К договорам",Desk.Ice,_view.bind(0))
 	for i in range(page*chunk,mini(collection.size(),(page+1)*chunk)):
 		var entry: Variant=collection[i]
 		if history_index==1:

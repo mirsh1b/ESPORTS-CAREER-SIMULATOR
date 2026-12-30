@@ -50,7 +50,7 @@ func _check()->bool:
 				if slot.job=="Скаут":
 					assert(Staff.Directory.Scouts.person(slot.id).faceit_no_account and cell.has_node("StaffProfile"))
 				else:
-					assert(tag in ["VRS036","VRS011"] and not cell.has_node("StaffProfile"))
+					assert(tag in ["VRS036","VRS011","BCG"] and not cell.has_node("StaffProfile"))
 				continue
 			var p:=Staff.profile(c,target)
 			assert(not p.is_empty() and not p.get("faceit_no_account",false))

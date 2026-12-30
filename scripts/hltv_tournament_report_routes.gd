@@ -50,7 +50,7 @@ static func facts(ui,event: Dictionary,records: Array) -> Dictionary:
 	for e in records:
 		if not e is Dictionary: continue
 		var m:=Maps._series(e,false)
-		var explicit: bool=str(event.get("format",""))=="PLAYOFF_8"
+		var explicit: bool=str(event.get("format","")) in ["PLAYOFF_8","GSL_16"]
 		var series_key: String=""
 		var actual: Dictionary={}
 		if is_instance_valid(series_api):

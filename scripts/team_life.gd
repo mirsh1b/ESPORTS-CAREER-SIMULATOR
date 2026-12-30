@@ -376,6 +376,10 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 # A proposed human pairing is an invitation only. A confirmed booking
 # takes precedence over routine practice generated at midnight.
 static func _held(c: Dictionary,p: Dictionary,teams: Array,kind: String,start: int,length: int) -> bool:
+	if start+length>LifeTime.PREP_START:
+		for team in teams:
+			for id in team.ids:
+				if preload("res://scripts/battle_schedule.gd").maps(c,p.day,id)>0: return true
 	if Slots.conflicts(c,p.day,teams,start,length): return true
 	if kind!="SCRIM" or not teams.any(func(t):return "you" in t.ids): return false
 	var ours: int=0 if "you" in teams[0].ids else 1

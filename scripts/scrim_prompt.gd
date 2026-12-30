@@ -71,7 +71,7 @@ static func broadcast_session(ui: Control,session: Dictionary) -> void:
 	var cup:=bool(session.get("mix_cup",false))
 	var popup=_window(ui)
 	if cup:
-		popup.name="MixCupLive"
+		popup.name="BattleLive" if session.get("battle",false) else "MixCupLive"
 		popup.title=str(session.tier)
 	popup.wrap_controls=false
 	var frame:=PanelContainer.new()

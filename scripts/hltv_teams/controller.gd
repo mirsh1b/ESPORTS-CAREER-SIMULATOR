@@ -18,6 +18,7 @@ const World = preload("res://scripts/faceit_world.gd")
 const Life = preload("res://scripts/living_world.gd")
 const Cups = preload("res://scripts/tournaments.gd")
 const Pro = preload("res://scripts/pro_career.gd")
+const Strength = preload("res://scripts/hltv_teams/strength.gd")
 const Age = preload("res://scripts/player_age_ui.gd")
 const RankRoute=preload("res://scripts/hltv_teams/rank_route.gd")
 const TIERS := ["T3","T2","T1"]
@@ -86,6 +87,9 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 	var thresholds:Dictionary={}
 	var all_teams:=not ranking and tier==Page.ALL_TEAMS
 	var included_tags:Dictionary={}
+	var profiles:Dictionary={}
+	for person in ui.career.get("faceit_players",[]):
+		if not profiles.has(person.id): profiles[person.id]=person
 	for division in divisions:
 		var t:=str(division.tier)
 		if all_teams and t not in TIERS: continue
@@ -97,7 +101,12 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 				included_tags[tag]=true
 			var rank:Dictionary=index.get(tag,{})
 			# Source fields are only a short-lived view; never decorate a save.
-			var item:Dictionary={"tag":tag,"name":str(club.name),"tier":t,"rating":club.get("rating"),"own":tag==own,"lineup":[],"source":club,"human":tag==own and int(pro["bench_since"])==0}
+			var item:Dictionary={"tag":tag,"name":str(club.name),"tier":t,"own":tag==own,"lineup":[],"source":club,"human":tag==own and int(pro["bench_since"])==0}
+			var ids:Array=club.get("player_ids",[])
+			if item.human:
+				_lineup(ui,item)
+				ids=item.lineup.map(func(p):return p.id)
+			item.merge(Strength.calculate(ui.career,ids,profiles,t))
 			var record: Dictionary = cycle.get("board",{}).get(tag,{})
 			item["cycle_cups"] = int(record.get("cups",0))
 			item["cycle_points"] = int(record.get("points",0))

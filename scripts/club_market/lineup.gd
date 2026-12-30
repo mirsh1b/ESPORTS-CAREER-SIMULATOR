@@ -111,17 +111,19 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 	var field_cache: Variant=Review.market_field_cache(w,role,tier,style) if positioned and not personal else null
 	for p in Review.contenders(w,role,tier,tag,positioned):
 		if positioned and w.get("visiting",{}).has(p.id): continue
+		if positioned and c.get("tournaments",{}).get("pending_people",{}).has(p.id): continue
 		if taken.has(str(p["id"])): continue
 		if w.has("work"): Review.observe(w,p,role)
 		var evidence:=Review.report(w,p)
 		# Unpositioned emergency signings skip the normal trial shortlist.
-		if tier==1 and not evidence.t2_access: continue
+		if tier==1 and not evidence.get("t2_access",int(evidence.pro)>0): continue
 		var fresh:=Review.current(evidence,day)
 		if not fresh and not urgent: continue
 		# An unavailable trialist must not block a place in the top three.
 		if trials and int(evidence.pro)==0 and not Tryouts.available(b,p,day): continue
 		# The personal pass filters this in Review.contenders before truncation.
 		if positioned and not personal and not Review.market_in_field(field_cache,str(p["id"]),evidence,role,day,tier,style): continue
+		if positioned and not Review.signing_standard(w,evidence,tier,tag): continue
 		var value:=Review.grade(w,p,role,tier,tag)
 		if value>cutoff or (positioned and value==cutoff):
 			Review.nominate(list if fresh else emergency,p,value,tag)

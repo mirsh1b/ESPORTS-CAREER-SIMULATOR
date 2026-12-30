@@ -40,7 +40,7 @@ static func row(event: Dictionary, tier: String, origin: String, title: String, 
 	var start := int(event.get("start",0))
 	var edition := int(event.get("edition",0))
 	var is_open := tier=="OPEN"
-	var is_playoff := str(event.get("format",""))=="PLAYOFF_8"
+	var is_playoff := str(event.get("format","")) in ["PLAYOFF_8","GSL_16"]
 	var status := "done" if origin=="archive" else ("tbd" if start<=0 else ("playing" if origin=="active" and str(event.get("status",""))!="SCHEDULED" and int(event.get("qualifier_day",start))<=today else "next"))
 	if bool(event.get("recovery_blocked",false)) or str(event.get("status",""))=="CANCELLED": status="unconfirmed"
 	var teams: Array = []
@@ -62,6 +62,9 @@ static func row(event: Dictionary, tier: String, origin: String, title: String, 
 		"format":("Блиц · все матчи BO1" if int(event.get("final_bo",1))==1 else "Миксы · полуфиналы BO1 · финал BO3") if is_open else (("Перекрёстная сетка" if event.get("cross_draw",false) else "Классическая сетка")+" · BO1 → BO3" if is_playoff else "Группа BO1 · финал BO3"),
 		"series":[],"qualifiers":[],"champion":"",
 	}
+	if event.get("format")=="GSL_16":
+		data.slots=16
+		data.format="Группы GSL · плей-офф BO3"+(" · финал BO5" if event.get("major",false) else "")
 	if origin=="archive" and not bool(event.get("recovery_blocked",false)):
 		if is_open:
 			var idx := int(event.get("champion",-1))

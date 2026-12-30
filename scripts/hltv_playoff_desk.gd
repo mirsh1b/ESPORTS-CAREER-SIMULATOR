@@ -18,6 +18,7 @@ static func published_dates(event: Dictionary) -> Dictionary:
 	if qualifier_day>0: dates["QUALIFIER"]=qualifier_day
 	var days: Variant=event.get("days",[])
 	if days is Array:
+		if event.get("format")=="GSL_16": days=days.slice(3)
 		for i in range(mini(3,days.size())):
 			if Sheet.recorded(days[i]) and int(days[i])>0: dates[Stages[i+1]]=int(days[i])
 	return dates
@@ -104,6 +105,9 @@ static func _club(ui,body: Control,tag: String,fallback: String,won: bool,open_t
 static func _qualifiers(ui,parent: Control,event: Dictionary,open_team: Callable,open_map: Callable, confirmed: Dictionary,live_qualifiers: Dictionary) -> void:
 	var body:=Desk.card(parent,Desk.BLUE,Desk.PANEL,8,true)
 	body.name="PlayoffQualification"
+	if event.get("format")=="GSL_16" and event.tier=="T3":
+		Desk.copy(ui,body,"Состав групп определяют прямые приглашения и результаты отбора в T2.",15,Desk.SILVER)
+		return
 	var day:=int(event.get("qualifier_day",0))
 	var pairs: Array=event.get("qualifiers",[])
 	var won:=0
@@ -118,7 +122,9 @@ static func _qualifiers(ui,parent: Control,event: Dictionary,open_team: Callable
 		Sheet.chip(ui,strip,"ПРЯМЫЕ ИНВАЙТЫ",Desk.LIVE)
 		for tag in direct:
 			Desk.action(ui,strip,"#%d  %s"%[ranks[tag],Names.club_display_name(tag)],open_team.bind(tag),Desk.BLUE).disabled=Sheet.locked(ui)
-		Desk.copy(ui,body,"Ещё %d мест получат победители BO1 без инвайта с лучшим рейтингом на %s. Поражение не отменяет инвайт."%[8-direct.size(),Desk.date(day-1)],15,Desk.SILVER)
+		if event.get("format")=="GSL_16":
+			Desk.copy(ui,body,"Победители отбора проходят в группы. В межтировой паре проигравший играет в турнире уровнем ниже.",15,Desk.SILVER)
+		else: Desk.copy(ui,body,"Ещё %d мест получат победители BO1 без инвайта с лучшим рейтингом на %s. Поражение не отменяет инвайт."%[8-direct.size(),Desk.date(day-1)],15,Desk.SILVER)
 	elif not ranks.is_empty():
 		Desk.copy(ui,body,"Открытый отбор  ·  Все восемь победителей BO1 выходят в четвертьфинал.",15,Desk.SILVER)
 	var grid:=Sheet.grid(body,317,4,7)
@@ -165,6 +171,18 @@ static func render(ui,parent: Control,event: Dictionary,slots: Array,selected: i
 			var index:=Stages.find(code)
 			if index>0:
 				labels[str(box.get("id",""))]="%s %d"%[StageTitles[index],int(box.get("slot",0))+1]
+	if event.get("format")=="GSL_16" and selected==-1:
+		var groups:=Sheet.grid(parent,320,4,8)
+		for g in 4:
+			var column:=Desk.stack(groups)
+			Desk.copy(ui,column,"Группа "+"ABCD"[g],18,Desk.BLUE)
+			for slot in slots:
+				if slot.stage not in ["OPEN","UPPER","LOWER","DECIDER"]: continue
+				if (int(slot.slot)/2 if slot.stage=="OPEN" else int(slot.slot))!=g: continue
+				var match_data:=match_for(slot,usable)
+				var active:Dictionary=live.get("slots",{}).get(slot.id,{}) if match_data.is_empty() else {}
+				Desk.copy(ui,column,preload("res://scripts/pro_circuit.gd").STAGES[slot.stage],14,Desk.SILVER)
+				_tile(ui,column,slot,match_data if active.is_empty() else active,labels,open_team,go,not active.is_empty())
 	var grid:=Lanes.new()
 	grid.name="Playoff8Bracket"
 	parent.add_child(grid)
@@ -201,6 +219,7 @@ static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dict
 		var side: String="a" if i==0 else "b"
 		var tag:=str(m.get(side,slot.get(side,"")))
 		var name: String="После квалификации" if i>=sources.size() else "Победитель: "+str(labels.get(str(sources[i]),"предыдущий матч")).to_lower()
+		if slot.stage=="LOWER" or (slot.stage=="DECIDER" and i==0): name="После поражения"
 		var value: String="—"
 		if singly and Sheet.recorded(maps[0].get(side)): value=str(int(maps[0][side]))
 		elif Sheet.recorded(m.get(side+"_maps")): value=str(int(m[side+"_maps"]))

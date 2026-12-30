@@ -279,7 +279,7 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 		kind = "TRAINING"
 	elif faceit_count < int(p["matches"]) and Accounts.signed_in(c):
 		kind = "FACEIT"
-	var reserve := (Cups.player_reserve(c,day)+AmateurCircuit.player_reserve(c,day)) if minute < Calendar.booking_minute(c) else 0
+	var reserve := (Cups.player_reserve(c,day)+AmateurCircuit.player_reserve(c,day)+Calendar.Battle.reserve(c,day)) if minute < Calendar.booking_minute(c) else 0
 	if kind!="TRAINING":
 		var dm_pending := dm_today(c)+DM.STEP<=int(p["dm_minutes"])
 		var aim_pending := int(s["aim"])<int(p["aim_duels"])

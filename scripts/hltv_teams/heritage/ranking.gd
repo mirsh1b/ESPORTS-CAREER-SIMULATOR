@@ -132,7 +132,7 @@ func _header()->void:
 	g.txt("112",820,22,144,77,32,H.INK,H.BOLD,K.END)
 	g.txt("игровых дней",980,30,222,36,19,H.INK,H.BOLD)
 	g.txt("Период рейтинга",980,65,225,31,15,H.MUTED)
-	g.txt("Очки по сохранённому архиву турниров",764,94,442,32,15,H.MUTED,H.BODY,K.END)
+	g.fit_name(g.txt("Место в мире определяют очки за турниры",736,94,470,32,16,H.SUB,H.BODY,K.END),13)
 	var selected:=str(_state().get("tier",""))
 	var tabs:=[[42,"","Все тиры",106],[172,"T3","T3  Регион",154],[332,"T2","T2  Претенденты",205],[557,"T1","T1  Элита",139]]
 	g.line(42,186,1164)
@@ -173,9 +173,7 @@ func _header()->void:
 	sort_widget.name="HLTVSceneSort"
 	sort_widget.fit_to_longest_item=false
 	sort_widget.accessibility_name="Сортировка рейтинга"
-	for spec in SORT:
-		sort_widget.add_item(spec[1])
-	sort_widget.get_popup().set_item_tooltip(0,RANK_HELP)
+	_fill_sort()
 	left.add_child(sort_widget)
 	g.set_rect(sort_widget,906,203,300,49)
 	sort_widget.add_theme_font_override("font",H.BODY)
@@ -192,12 +190,21 @@ func _header()->void:
 		g.txt("Составы клубов   ·   FACEIT ELO   /   K/D   /   RTG",46,263,1132,34,17,H.SUB,H.BOLD)
 		g.line(42,303,1164)
 		return
-	var by_elo:bool=SORT[_sort_index()][0]=="elo"
-	var headers:=[[46,95,"В мире","rank",RANK_HELP],[144,315,"Клуб","name","По названию"],[506,90,"Тир","","Дивизион клуба"],[605,112,"Очки","points",POINTS_HELP],[759,102,"Ср. ELO" if by_elo else "OVR","elo" if by_elo else "rating","Среднее ELO состава" if by_elo else "Общая сила состава"],[861,118,"В / Серии","wins","Победы / сыгранные серии"],[1001,100,"Трофеи","titles","Выигранные турниры"]]
+	var selected_key:String=SORT[_sort_index()][0]
+	var by_elo:=selected_key=="elo"
+	var headers:=[
+		[46,95,"В мире","rank",RANK_HELP],[144,273,"Клуб","name","По названию"],
+		[421,99,"Ср. ELO","elo","Среднее ELO состава"] if by_elo else [437,75,"Тир","","Дивизион клуба"],
+		[523,88,"Очки","points",POINTS_HELP],[615,77,"OVR","ovr",Strength.OVR_HELP],
+		[697,148,"Боевая сила","power",Strength.POWER_HELP],
+		[855,121,"В / Серии","wins","Победы / серии в основной стадии турниров. Отбор и регулярные матчи не входят."],[998,90,"Трофеи","titles","Выигранные турниры"]]
 	for spec in headers:
-		g.txt(spec[2],spec[0],263,spec[1],34,17,H.SUB,H.BOLD)
+		var active:bool=spec[3]==selected_key
+		var heading:=g.txt(spec[2],spec[0],263,spec[1],34,17,H.ACTION if active else H.SUB,H.BOLD)
+		g.fit_name(heading,12)
+		if active:g.block(spec[0],300,spec[1]-10,2,H.ACTION)
 		for j in SORT.size():
-			if SORT[j][0]==spec[3]:g.hit(spec[4],spec[0],263,spec[1],39,_sort.bind(j))
+			if SORT[j][0]==spec[3]:g.hit(spec[4],spec[0],263,spec[1],39,_sort.bind(j),"HLTVSort_"+str(spec[3]))
 	for j in 3:g.txt("T"+str(j+1),1090+34*j,263,35,34,15,H.MUTED)
 	g.line(42,303,1164)
 
@@ -218,16 +225,20 @@ func _row(club:Dictionary,h:float)->void:
 	var mark:=g.block(0,0,3,64.5,H.ACTION)
 	var pos:=g.txt("#"+score if score!="—" else score,18,0,85,64,22,medal,H.BOLD)
 	g.pic(K.crest(club.tag,club.logo),116,12,44,42)
-	var name_label:=g.txt(_club_caption(club),175,0,292,64,25,K.GREEN if club.own else H.INK,H.BOLD)
-	g.fit_name(name_label,19)
-	g.txt(str(club.tier),482,0,61,64,17,H.GOLD if club.tier=="T1" else (H.ACTION if club.tier=="T2" else H.SUB),H.BOLD)
-	g.txt(K.number(club,"points"),575,0,102,57,24,H.INK,H.BOLD)
+	var name_label:=g.txt(_club_caption(club),175,0,211,64,25,K.GREEN if club.own else H.INK,H.BOLD)
+	g.fit_name(name_label,16)
+	if _sort_key=="elo":
+		var avg:=_value(club,"elo")
+		g.txt(str(avg) if avg>=0 else "—",392,0,93,64,19,H.SUB)
+	else:
+		g.txt(str(club.tier),408,0,61,64,17,H.GOLD if club.tier=="T1" else (H.ACTION if club.tier=="T2" else H.SUB),H.BOLD)
+	g.txt(K.number(club,"points"),493,0,86,57,24,H.INK,H.BOLD)
 	var points_fill:Panel
 	if high_score>0 and club.get("points")!=null:
-		g.block(577,49,82,2.3,Color("#2d4058"))
-		if float(club.points)>0:points_fill=g.block(577,49,82*clampf(float(club.points)/high_score,0,1),2.3,H.MUTED)
-	var avg:=_value(club,"elo") if _sort_key=="elo" else -1
-	g.txt((str(avg) if avg>=0 else "—") if _sort_key=="elo" else K.number(club,"rating"),732,0,87,64,19,H.SUB)
+		g.block(495,49,65,2.3,Color("#2d4058"))
+		if float(club.points)>0:points_fill=g.block(495,49,65*clampf(float(club.points)/high_score,0,1),2.3,H.MUTED)
+	g.txt(Strength.value(club,"ovr"),585,0,77,64,19,H.INK if _sort_key=="ovr" else H.SUB)
+	g.txt(Strength.value(club,"power"),667,0,145,64,19,H.INK if _sort_key=="power" else H.SUB)
 	g.txt((K.number(club,"wins")+" / "+K.number(club,"series")) if club.has("wins") else "—",830,0,130,64,19,H.SUB)
 	var counts:Dictionary=club.get("trophy_counts",{})
 	var total:=int(club.get("titles",-1))

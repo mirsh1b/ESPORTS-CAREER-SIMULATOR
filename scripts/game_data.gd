@@ -556,6 +556,15 @@ const SCENE_ROSTERS: Array[Dictionary] = [
 					],
 					"vrs_rank": 32,
 					"vrs_points": 1374
+				},
+				{
+					"name": "BC.Game",
+					"tag": "BCG",
+					"rating": 82,
+					"star": "s1mple",
+					"players": ["s1mple", "Magisk", "asap", "Senzu", "mzinho"],
+					"vrs_rank": 49,
+					"vrs_points": 0
 				}
 			]
 		},
@@ -678,7 +687,7 @@ const SCENE_ROSTERS: Array[Dictionary] = [
 						"910",
 						"bLitz",
 						"controlez",
-						"mzinho",
+						"cobrazera",
 						"Techno"
 					],
 					"vrs_rank": 8,
@@ -783,7 +792,7 @@ const SCENE_ROSTERS: Array[Dictionary] = [
 						"device",
 						"HooXi",
 						"jabbi",
-						"Magisk",
+						"phzy",
 						"Staehr"
 					],
 					"vrs_rank": 15,
@@ -821,13 +830,17 @@ static func tier_cycle(c: Dictionary) -> Dictionary:
 
 static func current_tier(c: Dictionary,tag: String,fallback: String="") -> String:
 	var tiers: Variant = tier_cycle(c).get("tiers",_NO_CYCLE)
+	if tag=="BCG" and tiers is Dictionary and not tiers.has(tag): return "T2"
 	return str(tiers.get(tag,fallback)) if tiers is Dictionary else fallback
 
 # A division keeps its slot order between completed cycles. Both cup draws
 # and round-robin fixtures use this order, never a presentation sort.
 static func division_slots(c: Dictionary,tier: String,fallback: Array) -> Array:
 	var slots: Variant = tier_cycle(c).get("slots",_NO_CYCLE)
-	if slots is Dictionary and slots.get(tier) is Array: return slots[tier]
+	if slots is Dictionary and slots.get(tier) is Array:
+		if tier=="T2" and slots[tier].size()==16 and not tier_cycle(c).get("tiers",{}).has("BCG"):
+			return slots[tier]+["BCG"]
+		return slots[tier]
 	return fallback
 
 static func scene_rosters(c: Dictionary={}) -> Array[Dictionary]:

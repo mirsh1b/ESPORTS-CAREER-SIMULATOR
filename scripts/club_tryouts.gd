@@ -129,6 +129,10 @@ static func review(c: Dictionary,s: Dictionary,b: Dictionary,w: Dictionary,pool:
 	if Injuries.blocked(p,w.day):
 		if w.day>=t.expires: _close(b,"Травма",w.day)
 		return false
+	var review:=preload("res://scripts/club_scout_review.gd")
+	if not review.signing_standard(w,review.report(w,p),int(b.tier),str(b.tag)):
+		_close(b,"Недостаточно сильные результаты на официальных картах",w.day)
+		return false
 	var signed: bool=load("res://scripts/club_market.gd")._sign_pick(c,s,b,{"person":p,"role":t.role},pool,w)
 	_close(b,"Подписан" if signed else "Нет бюджета",w.day)
 	return signed

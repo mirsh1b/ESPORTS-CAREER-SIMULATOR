@@ -55,6 +55,7 @@ static func cup_start_on_or_after(day: int) -> int:
 	return start
 
 static func regular_matchday(c: Dictionary,day: int) -> bool:
+	if CupSchedule.Circuit.dedicated(c.get("tournaments",{}),day): return not CupSchedule.Circuit.fixtures(c.tournaments,day).is_empty()
 	if weekday(day) not in [2,5,6] or LifePhase.offseason(day): return false
 	var cups: Dictionary=c.get("tournaments",{})
 	if CupSchedule.enabled(cups) and day>=int(cups["pro_calendar"]["first_anchor"])-1:
@@ -100,6 +101,12 @@ static func regular_fixture(c: Dictionary,day: int,club: String = "") -> Diction
 		var deal: Dictionary=c.get("pro_career",{}).get("contract",{})
 		tag=str(deal.get("tag",""))
 		if tag.is_empty() or day<int(deal.get("start",1)) or day>=int(deal.get("end",0)): return {}
+	var cups:Dictionary=c.get("tournaments",{})
+	if CupSchedule.Circuit.dedicated(cups,day):
+		for f in CupSchedule.Circuit.fixtures(cups,day):
+			if f.tag==tag: return f
+			if f.opponent==tag: return {"tag":tag,"opponent":f.tag,"tier":f.tier}
+		return {}
 	if not regular_matchday(c,day): return {}
 	_load_clubs()
 	var tier := Data.current_tier(c,tag,str(tiers.get(tag,"")))
@@ -109,6 +116,8 @@ static func regular_fixture(c: Dictionary,day: int,club: String = "") -> Diction
 	return {"tag":tag,"opponent":opponent,"tier":tier}
 
 static func regular_fixtures(c: Dictionary,day: int) -> Array:
+	if CupSchedule.Circuit.dedicated(c.get("tournaments",{}),day):
+		return CupSchedule.Circuit.fixtures(c.tournaments,day)
 	var fixtures: Array = []
 	if not regular_matchday(c,day): return fixtures
 	_load_clubs()
@@ -239,6 +248,8 @@ static func _projected_mix(c: Dictionary,p: Dictionary,day: int,view: FixtureVie
 
 static func _pending_blocks(c: Dictionary,p: Dictionary,day: int,ignore_team_reservation: bool=false) -> Array:
 	var blocks: Array=[]
+	var battle:=preload("res://scripts/battle_schedule.gd").maps(c,day,str(p.get("id","")))
+	if battle>0: blocks.append({"kind":"TEAM MATCH DAY","span":Vector2i(LifeTime.PREP_START,1080+battle*100)})
 	var fixture:=pending_club_fixture(c,p,day)
 	var phase: Dictionary=p.get("life_phase_v1",{})
 	var bench:=int(phase.get("day",0))==day and bool(phase.get("bench",false))

@@ -264,8 +264,8 @@ static func _finance(ui,parent: Control,b: Dictionary,tag: String) -> void:
 	_club_header(ui,parent,tag,b)
 	var tier:=int(b["tier"])
 	var payroll:=Market.wage_bill(ui.career,tag)
-	var projected:=int(Market.SPONSOR[tier])-int(Market.OPERATIONS[tier])-payroll
-	var sponsor_income:=maxi(1,int(Market.SPONSOR[tier]))
+	var projected:=Market.sponsor_daily(b)-int(Market.OPERATIONS[tier])-payroll
+	var sponsor_income:=maxi(1,Market.sponsor_daily(b))
 	var payroll_share:=100.0*float(payroll)/float(sponsor_income)
 	var cash:=int(b["cash"])
 	var runway_text:="Профицит базового потока"
@@ -304,7 +304,7 @@ static func _finance(ui,parent: Control,b: Dictionary,tag: String) -> void:
 	_text(net,_money(total,true),18,GREEN if total>=0 else RED,true)
 	var forecast:=_surface(ledger,BLUE,8)
 	_text(forecast,"ЕЖЕДНЕВНЫЙ ДЕНЕЖНЫЙ ПОТОК",12,BLUE,true)
-	for entry in [["Спонсоры",int(Market.SPONSOR[tier])],["Расходы клуба",-int(Market.OPERATIONS[tier])],["Зарплаты",-payroll]]:
+	for entry in [["Спонсоры",Market.sponsor_daily(b)],["Расходы клуба",-int(Market.OPERATIONS[tier])],["Зарплаты",-payroll]]:
 		var line:=Design.row(forecast,true,4)
 		_text(line,str(entry[0]),13,MUTED).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		_text(line,_money(int(entry[1]),true),14,GREEN if int(entry[1])>=0 else RED,true)

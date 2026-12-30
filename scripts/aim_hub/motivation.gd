@@ -430,6 +430,7 @@ static func cup_willingness(c: Dictionary,p: Dictionary,reg: Dictionary,day: int
 static func _cup_entry_conflict(c: Dictionary,id: String,reg: Dictionary) -> bool:
 	var start := int(reg.get("close",0))
 	var finish := int(reg.get("deadline_stamp",start+120))
+	if preload("res://scripts/scrim_slots.gd").blocks_aim(c,id,start): return true
 	# A signup before preparation starts must not overlap a booked team cup.
 	var event: Dictionary=c.get("pro_career",_EMPTY_READ).get("amateur_circuit",_EMPTY_READ).get("event",_EMPTY_READ)
 	if event.get("reserved",_EMPTY_READ).has(id):

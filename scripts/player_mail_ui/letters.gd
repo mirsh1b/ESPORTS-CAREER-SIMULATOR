@@ -356,7 +356,7 @@ static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary
 			,"open",false,INK,true)
 			show.disabled=busy
 		return
-	if selected.get("subject","")=="SCRIM_BOOKED":
+	if selected.get("subject","") in ["SCRIM_BOOKED","SCRIM_CANCELLED","SCRIM_MISSED"]:
 		var schedule:=_button(actions,"Расписание праков","MailScrim",Callable(ui,"_open_career_page").bind("SCRIMS"),"open",true)
 		schedule.disabled=busy
 		return

@@ -245,6 +245,20 @@ func _four(original: Dictionary) -> void:
 	var prior: int=Team.Form.ensure(member).history.size()
 	for at in Slots.STARTS:
 		live.team_life=JSON.parse_string(JSON.stringify(live.team_life))
+		if at==1125:
+			var cup=preload("res://scripts/aim_hub/tournament.gd")._new_registration(live,live.day,2)
+			cup.status="OPEN"
+			var motivation=preload("res://scripts/aim_hub/motivation.gd")
+			var registration=preload("res://scripts/aim_hub/registration.gd")
+			assert(registration.entry_reason_for(live,cup,{"cup":{},"daily_cups":[cup]})=="SCRIM")
+			for booking in Room.upcoming(live):
+				for team in booking.teams:
+					for id in team.ids:
+						assert(motivation._cup_entry_conflict(live,id,cup))
+						assert(not Slots.blocks_aim(live,id,int(cup.close)+1440))
+			Room.reconcile(live)
+			assert(Room.upcoming(live).map(func(b):return int(b.start))==[1125,1260])
+			print("PASS late AIM signups blocked for both booked fives at 18:45 and 21:00")
 		await Room.Calendar.advance(live,at-live.calendar.minute,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),_confirm)
 		print("Resolved ",live.team_life.scrim_log[0].state," ",live.calendar.minute," energy ",live.calendar.energy," fatigue ",Team.Form.ensure(live).fatigue)
 		assert(live.team_life.scrim_log[0].state=="PLAYED")
@@ -294,12 +308,15 @@ func _blocked_dates(original: Dictionary) -> void:
 	assert(Room.ready(c,slot).contains("любительском кубке"))
 	c.pro_career.erase("amateur_circuit")
 	var event:=preload("res://scripts/pro_cup_schedule.gd").circuit_draft(c.day,1,"T3")
+	slot.captain_id=slot.teams[0].ids[1]
 	event.direct=[slot.rival]
 	c.tournaments={"events":[event]}
 	assert(Slots.official(c,slot.rival,c.day))
 	assert(not Slots.official(c,slot.club,c.day))
 	c.calendar.minute=600
 	await Room.arrive(c,slot,Callable(),true)
+	assert(c.player_mail.messages[0].subject=="SCRIM_CANCELLED")
+	assert(c.player_mail.messages[0].detail.contains("10:00") and c.player_mail.messages[0].detail.contains("официального"))
 	assert(Room.upcoming(c).is_empty() and c.team_life.scrim_log[0].state=="CANCEL")
 	Slots.add(c,slot)
 	c.calendar.minute=601

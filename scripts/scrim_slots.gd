@@ -106,6 +106,19 @@ static func release_conflicts(c: Dictionary) -> void:
 static func has(slot: Dictionary,id: String) -> bool:
 	return slot.teams[0].roles.has(id) or slot.teams[1].roles.has(id)
 
+# A later, optional solo signup cannot take a player from a confirmed five.
+static func blocks_aim(c: Dictionary,id: String,draw: int) -> bool:
+	var day:=draw/1440+1
+	if reserved(c,id,day,0,true): return true
+	var plan: Dictionary=c.get("team_life",EMPTY).get("plan",EMPTY)
+	if int(plan.get("day",0))!=day: return false
+	var sessions: Array=plan.get("sessions",NONE)
+	for index in plan.get("by_person",EMPTY).get(id,NONE):
+		if int(index)<0 or int(index)>=sessions.size(): continue
+		var session: Dictionary=sessions[int(index)]
+		if session.kind=="SCRIM" and not session.get("done",false) and not session.get("cancelled",false): return true
+	return false
+
 static func span(slot: Dictionary) -> Vector2i:
 	return Vector2i(int(slot.start)-BUFFER,int(slot.start)+LENGTH)
 
@@ -177,6 +190,12 @@ static func close(c: Dictionary,slot: Dictionary,state: String,detail: String) -
 		if list.is_empty(): c.team_life.scrim_slots.erase(str(slot.day))
 		if c.team_life.scrim_slots.is_empty(): c.team_life.erase("scrim_slots")
 		log_event(c,slot,state,detail)
+		if state in ["CANCEL","MISSED"] and slot.get("captain_id","") not in ["","you"]:
+			var subject:="SCRIM_CANCELLED" if state=="CANCEL" else "SCRIM_MISSED"
+			var message:="Прак с %s · %s в %02d:%02d · %s. %s"%[slot.name,Dates.date_text(slot.day),int(slot.start)/60,int(slot.start)%60,slot.map,detail]
+			var mail=load("res://scripts/player_mail.gd")
+			var key:="scrim-closed:"+str(slot.id)
+			mail.send(c,key,"CAREER","Команда",subject,message,slot.club)
 		return
 
 static func reconcile(c: Dictionary,club: String) -> void:

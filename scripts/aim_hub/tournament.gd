@@ -763,6 +763,7 @@ static func _legacy_signup_visits(c: Dictionary,reg: Dictionary,now: int) -> voi
 			if Injuries.blocked(p,day_at) or Activity.faceit_busy(c,id,registration_busy) or Activity.dm_busy(c,id,day_at,minute_at) or Activity.aim_busy(p,day_at,minute_at) or not Activity.commitment(c,p,day_at,minute_at).is_empty() or Motivation.activity_weight(c,p,true,day_at,recruitment_prize(reg))<=0.0: continue
 		if modern_registration and int(reg.get("interest_version",0))>=2:
 			if not Activity.can_train_aim(c,p,day_at,minute_at,registration_busy): continue
+		if (not modern_registration or int(reg.get("interest_version",0))<3) and preload("res://scripts/scrim_slots.gd").blocks_aim(c,id,int(reg["close"])): continue
 		if modern_registration and int(reg.get("interest_version",0))>=3:
 			if Motivation._cup_entry_conflict(c,id,reg): continue
 			var decision_day := floori(float(arrival)/1440.0)+1

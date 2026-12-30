@@ -23,6 +23,8 @@ static func subject(ui,m: Dictionary) -> String:
 		"FACEIT_ELO_REFUND": return "FACEIT: возврат ELO"
 		"FACEIT: ELO correction", "FACEIT_ELO_REVOKED": return "FACEIT: корректировка ELO"
 		"CAREER_UPDATE": return "Новости карьеры"
+		"SCRIM_CANCELLED": return "Прак отменён"
+		"SCRIM_MISSED": return "Прак пропущен"
 		"SCRIM_BOOKED": return "Капитан назначил прак"
 		"TRIAL_CALENDAR": return "Просмотр в календаре"
 		"BATTLE_DRAW": return "Streamers Battle · расписание и составы"

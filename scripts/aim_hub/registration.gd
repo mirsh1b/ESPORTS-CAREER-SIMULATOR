@@ -42,6 +42,7 @@ static func entry_reason_for(c: Dictionary,reg: Dictionary,s: Dictionary) -> Str
 		return "CLOSED"
 	if reg["roster"].size()>=int(reg.get("capacity",8)):
 		return "FULL"
+	if preload("res://scripts/scrim_slots.gd").blocks_aim(c,"you",int(reg.get("close",0))): return "SCRIM"
 	if int(reg.get("interest_version",0))>=6 and _human_occupied(c): return "BUSY"
 	if int(s["played"])<5:
 		return "QUALIFICATION"

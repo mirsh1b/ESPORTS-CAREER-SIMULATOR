@@ -364,7 +364,7 @@ static func _clock_human(c: Dictionary,cup: Dictionary,result: Dictionary,expire
 	var row:={"stage":int(cup["stage"]),"a":a_id,"b":b_id,"score":"—:—","winner":other,"forfeit":expired}
 	var own: Dictionary={}
 	if expired:
-		row["end_stamp"]=deadline_stamp(cup)
+		row["end_stamp"]=mini(_stamp(c),deadline_stamp(cup))
 		if is_final(cup):
 			var series:=Duel.final_series(cup)
 			var wins: Array=series["wins"]

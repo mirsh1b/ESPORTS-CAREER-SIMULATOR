@@ -8,7 +8,7 @@ var scene: State
 func _init(parent_scene: State) -> void:
 	scene = parent_scene
 
-func _timed_activity(kind: String, minutes: int, pacing_speed: int = 1) -> void:
+func _timed_activity(kind: String, minutes: int, pacing_speed: int = 1, rest: State.Calendar.ManualRest = null) -> void:
 	scene.activity_return_page = scene.active_page
 	scene.clock_running = false
 	scene.clock_accumulator = 0.0
@@ -29,7 +29,8 @@ func _timed_activity(kind: String, minutes: int, pacing_speed: int = 1) -> void:
 		var step := mini(30, remaining)
 		# MAX rest can use the same transaction-local roster and frame clock
 		# as the morning skip. Keep every 30-minute social settlement.
-		await scene._advance_clock(step,true,[],true,true,Callable(),Callable(),pacing_speed==0)
+		await scene._advance_clock(step,true,[],true,true,Callable(),Callable(),pacing_speed==0,rest)
+		if rest!=null and rest.done: break
 		remaining -= step
 		scene.activity_progress = roundi(100.0 * float(minutes - remaining) / maxf(1.0, minutes))
 		scene._refresh_clock()
@@ -63,17 +64,25 @@ func _calendar_rest_for(minutes: int, speed: int = 0, nap: bool = false) -> void
 	if not await scene._await_player_boundary(): return
 	if scene.clock_step_active:
 		if not await scene.clock_idle.await_idle_clock_boundary(): return
-	if scene.aim_cups.booking_prompt(minutes,Callable(scene,"_calendar_rest_for").bind(minutes,speed,nap)): return
 	if not _can_start_rest() or not speed in State.REST_SPEEDS or minutes<15 or minutes>240 or not State.Calendar.begin(scene.career, "REST"):
 		return
 	var start := State.Calendar.stamp(scene.career)
 	scene.rest_speed = speed
-	await _timed_activity("SLEEP" if nap else "REST", minutes, scene.rest_speed)
+	var rest:=State.Calendar.ManualRest.new(scene.career,_credit_rest.bind(start,nap))
+	await _timed_activity("SLEEP" if nap else "REST", minutes, scene.rest_speed,rest)
+	rest.finish(scene.career)
+	_finish_activity()
+	# AIM owns its own clock. Start only after the calendar writer has exited.
+	if rest.play_aim:
+		scene.aim_tab="CUPS"
+		scene._show_page("AIM")
+		await scene._aim_play(true)
+
+func _credit_rest(minutes: int,start: String,nap: bool) -> void:
 	if nap:
 		State.Calendar.complete_sleep(scene.career,minutes,true)
 		State.DynamicCareer.activity(scene.career,"SLEEP")
 		State.Calendar.record(scene.career,"SLEEP",start,"%d мин"%minutes)
-		_finish_activity()
 		return
 	for hour in range(floori(float(minutes)/60.0)):
 		State.Calendar.complete_rest(scene.career)
@@ -81,7 +90,6 @@ func _calendar_rest_for(minutes: int, speed: int = 0, nap: bool = false) -> void
 	var remainder := minutes%60
 	if remainder>0: State.Calendar.complete_rest(scene.career,remainder)
 	State.Calendar.record(scene.career, "REST", start)
-	_finish_activity()
 
 func _morning_segment_committed(stamp: int) -> void:
 	scene.clock_morning.morning_segment_committed(stamp)

@@ -65,6 +65,7 @@ func _test()->void:
 	busy.npc_activity=saved
 	assert(replacement.size()==5 and replacement[4].id!=unavailable[4].id)
 	print("PASS morning booking released and busy substitute skipped")
+	await _decline_during_rest(c,start)
 	for offset in B.DAYS:
 		c.day=start+offset
 		var maps:=await B.play(c,true,_show)
@@ -84,3 +85,23 @@ func _test()->void:
 	studio.free()
 	print("PASS: six editions, unique draft, reply, JSON, 7 series, final")
 	quit()
+
+func _decline_during_rest(original: Dictionary,start:int) -> void:
+	const Calendar=preload("res://scripts/career_calendar.gd")
+	var c:=original.duplicate(true)
+	c.day=start
+	Calendar.state(c).minute=1073
+	Cups.state(c).last_day=start-1
+	var prompts: Array=[]
+	var skip:=func(info,warning,reason):
+		assert(not warning and reason.is_empty())
+		prompts.append(info.title)
+		return false
+	var rest:=Calendar.ManualRest.new(c,func(minutes):assert(minutes==7))
+	await Calendar.advance(c,30,true,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,skip,Callable(),Callable(),Callable(),rest)
+	assert(rest.done and prompts==["Streamers Battle"] and c.calendar.minute==1080)
+	var show: Dictionary=c[B.KEY]
+	assert(show.round==1)
+	for row in show.matches:
+		for lineup in row.lineups: assert("you" not in lineup)
+	print("PASS Streamers Battle rest decline and substitute")

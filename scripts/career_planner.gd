@@ -280,6 +280,7 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 	elif faceit_count < int(p["matches"]) and Accounts.signed_in(c):
 		kind = "FACEIT"
 	var reserve := (Cups.player_reserve(c,day)+AmateurCircuit.player_reserve(c,day)+Calendar.Battle.reserve(c,day)) if minute < Calendar.booking_minute(c) else 0
+	var rest_fits:=reserve==0 or minute+Calendar.REST_MINUTES<Calendar.booking_minute(c)
 	if kind!="TRAINING":
 		var dm_pending := dm_today(c)+DM.STEP<=int(p["dm_minutes"])
 		var aim_pending := int(s["aim"])<int(p["aim_duels"])
@@ -291,7 +292,7 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 			var aim_result := await _aim_session(c,p,advance,reserve)
 			if not aim_result.is_empty(): return aim_result
 			if _stopping(c,stop_requested): return "STOPPED"
-		if (dm_pending or aim_pending) and Calendar.reason(c,"REST").is_empty() and (int(s["energy"])<=Calendar.AIM_ENERGY+reserve*Calendar.MATCH_ENERGY or float(Form.ensure(c)["fatigue"])>=Calendar.FATIGUE_LIMIT):
+		if (dm_pending or aim_pending) and rest_fits and Calendar.reason(c,"REST").is_empty() and (int(s["energy"])<=Calendar.AIM_ENERGY+reserve*Calendar.MATCH_ENERGY or float(Form.ensure(c)["fatigue"])>=Calendar.FATIGUE_LIMIT):
 			await _rest(c,advance)
 			return "REST"
 	if reserve>0 and kind.is_empty() and (int(s["energy"])<reserve*Calendar.MATCH_ENERGY or float(Form.ensure(c)["fatigue"])+12.0*float(maxi(0,reserve-1))>=Calendar.FATIGUE_LIMIT) and minute+Calendar.REST_MINUTES<Calendar.booking_minute(c):
@@ -399,7 +400,7 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 				# or add a second search wait after cancellation or timeout.
 				_contract_observe(c,"NO_LOBBY")
 				return "WAIT"
-		elif Calendar.reason(c,"REST").is_empty() and (not enough or fatigue>=Calendar.FATIGUE_LIMIT or (reserve>0 and not protects_fixture and fatigue>0.0)):
+		elif rest_fits and Calendar.reason(c,"REST").is_empty() and (not enough or fatigue>=Calendar.FATIGUE_LIMIT or (reserve>0 and not protects_fixture and fatigue>0.0)):
 			await _rest(c,advance)
 			return "REST"
 		# A scheduled club fixture wins over an optional activity.

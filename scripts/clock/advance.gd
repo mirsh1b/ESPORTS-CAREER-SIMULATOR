@@ -48,7 +48,7 @@ func flush_max_hud() -> void:
 		max_between_steps["hud_us"]=int(max_between_steps.get("hud_us",0))+Time.get_ticks_usec()-started
 
 
-func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false) -> void:
+func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false, rest: Calendar.ManualRest = null) -> void:
 	# Initialise the patience clock at the committed start, not after a skip.
 	if not ui.match_busy and not ui.party_ids.is_empty():
 		PartySessions.sync_idle(ui.career,ui.party_ids,ui.party_idle)
@@ -88,7 +88,7 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 		DM.set_dm_route_measurement(true)
 		started=Time.get_ticks_usec()
 	var live_progress := Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch)
-	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,profile,settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch,_mix_prompt,_scrim_prompt,_cover_prompt,_cup_live)
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,profile,settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch,_mix_prompt,_scrim_prompt,_cover_prompt,_cup_live,rest)
 	if trace:
 		profile["calendar_us"]=Time.get_ticks_usec()-started
 		profile["other_calendar_us"]=int(profile["calendar_us"])-int(profile["dm_us"])

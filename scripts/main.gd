@@ -66,8 +66,8 @@ func _return_to_menu() -> void:
 func _t(value: String) -> String:
 	return InterfaceUI.translate(value, ui_language)
 
-func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false) -> void:
-	await clock_advance.advance_clock(minutes, occupied, extra_excluded, smooth, refresh_clock, settled_progress, stop_requested, idle_max)
+func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false, rest: Calendar.ManualRest = null) -> void:
+	await clock_advance.advance_clock(minutes, occupied, extra_excluded, smooth, refresh_clock, settled_progress, stop_requested, idle_max, rest)
 
 func _planner_stop_requested() -> bool:
 	return clock_advance.planner_stop_requested()

@@ -353,6 +353,55 @@ func _future(original: Dictionary) -> void:
 	assert(Team.day_sessions(c,booked.club,target_day).has(booked))
 	print("PASS future date, nine NPC commitments and daily plan")
 
+func _manual_checkin(original: Dictionary,slot: Dictionary) -> void:
+	const clock=Room.Calendar
+	var c:=original.duplicate(true)
+	var dm:=clock.DM.state(c)
+	var rival: String=slot.teams[1].ids[0]
+	var mate: String=slot.teams[0].ids[1]
+	var at:=clock.LifeTime.stamp(c.day,slot.start)
+	c.calendar.minute=slot.start
+	dm.bucket=at/15
+	dm.roster_until=at+15
+	for id in [rival,mate]:
+		dm.servers[0].rows.append({"id":id,"joined_at":at-15})
+		dm.ids[id]=true
+	var why:=Room.ready(c,slot)
+	assert("DM" in why and Team.A.owner(c,mate).name in why,why)
+	var stages_at_start: Array=[]
+	var skip:=func(stage,_slot,reason,_action):
+		assert(reason.is_empty(),reason)
+		stages_at_start.append(stage)
+		return false
+	var resumed:=Room.Calendar.ManualRest.new(c,func(_minutes):assert(false,"zero elapsed rest"))
+	await clock.advance(c,30,true,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),skip,Callable(),Callable(),resumed)
+	assert(resumed.done and c.calendar.minute==slot.start and stages_at_start==["CHECKIN"])
+	for id in [rival,mate]: assert(not dm.ids.has(id))
+	assert(c.team_life.scrim_log[0].state=="MISSED")
+	print("PASS both booked teams released from DM at a restored check-in")
+	for join in [false,true]:
+		c=original.duplicate(true)
+		game.career=c
+		c.calendar.minute=slot.start-17
+		c.calendar.energy=16
+		var credit:=Callable(game.activities_controller,"_credit_rest").bind(clock.stamp(c),false)
+		var rest:=Room.Calendar.ManualRest.new(c,credit)
+		var stages: Array=[]
+		var prompt:=func(stage,_slot,reason,_action):
+			assert(reason.is_empty(),reason)
+			stages.append(stage)
+			return join
+		await clock.advance(c,30,true,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),prompt,Callable(),Callable(),rest)
+		rest.finish(c)
+		assert(stages==(["CHECKIN","LIVE"] if join else ["CHECKIN"]))
+		assert(c.calendar.energy==(1 if join else 21))
+		assert(c.team_life.scrim_log[0].state==("PLAYED" if join else "MISSED"))
+		var entry: Dictionary=c.calendar.history[1 if join else 0]
+		assert(entry.activity=="REST" and entry.end.ends_with(clock.clock_text(slot.start)))
+		assert(c.calendar.minute>slot.start if join else c.calendar.minute==slot.start)
+		print("PASS rest interrupted at scrim join=",join," minute=",c.calendar.minute)
+	game.career=original
+
 func _run() -> void:
 	_odd_pool()
 	var c := GameData.fresh_career()
@@ -443,6 +492,7 @@ func _run() -> void:
 	game.page_container=VBoxContainer.new()
 	root.add_child(game.page_container)
 	game.page_container.size=Vector2(1280,640)
+	await _manual_checkin(c,slot)
 	calendar.minute=569
 	await Room.Calendar.advance(c,32,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),_prompt)
 	assert(events==[["REMINDER",570],["CHECKIN",600],["LIVE",600]])

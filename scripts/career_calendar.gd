@@ -179,19 +179,21 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 		return "Daily training limit reached."
 	if kind == "TRAINING" and Attributes.remaining_practice(c) <= 0.00001:
 		return "Daily learning budget exhausted."
+	# Manual rest checks in at kickoff. The planner guards its own full hour.
+	if kind=="REST": return ""
 	var kickoff:=booking_minute(c)
 	var battle_maps:=Battle.reserve(c,c.day)
 	if battle_maps>0 and minute<CUP_TIME:
-		if minute+duration>=CUP_TIME or (kind!="REST" and minute+duration>Battle.Schedule.PREP):
+		if minute+duration>=CUP_TIME or minute+duration>Battle.Schedule.PREP:
 			return "В 18:00 Streamers Battle. С 16:00 оставь время на сбор команды."
-		if kind!="REST" and (int(s.energy)<cost+MATCH_ENERGY*battle_maps or float(Form.ensure(c).fatigue)+12.0*battle_maps>=FATIGUE_LIMIT):
+		if int(s.energy)<cost+MATCH_ENERGY*battle_maps or float(Form.ensure(c).fatigue)+12.0*battle_maps>=FATIGUE_LIMIT:
 			return "Побереги силы для Streamers Battle в 18:00."
 	if minute < kickoff and minute + duration >= kickoff and Cups.player_reserve(c, int(c["day"])) + AmateurCircuit.player_reserve(c,int(c["day"])) > 0:
 		return "В 18:00 матч микса. Оставь время на сбор команды." if AmateurCircuit.player_reserve(c,int(c["day"]))>0 else "В %s матч клуба. Оставь время на сбор команды."%clock_text(kickoff)
 	var team_slot:=TeamLife.next_session(c,int(c["day"]),minute+1 if kind=="TEAM SCRIM" else minute)
 	var team_kind:=str(team_slot.get("kind",""))
 	var team_start:=int(team_slot.get("start",CUP_TIME))
-	if not team_kind.is_empty() and kind!="REST":
+	if not team_kind.is_empty():
 		if minute+duration>=team_start: return "В %s сбор команды. Оставь время на него."%clock_text(team_start)
 		var reserve_energy:=TRAIN_ENERGY if team_kind=="TRAIN" else MATCH_ENERGY
 		if int(s["energy"])<cost+reserve_energy: return "Reserve energy for the next team practice."
@@ -564,9 +566,56 @@ class DispatchIndex:
 		_valid=true
 		return true
 
+# Shared across the 30-minute UI slices, never serialized. Settle recovery
+# before eligibility checks, and before any forced time spent playing.
+class ManualRest:
+	var started: int
+	var credit: Callable
+	var done:=false
+	var play_aim:=false
+
+	func _init(c: Dictionary,recover: Callable) -> void:
+		started=LifeTime.stamp(c.day,c.calendar.minute)
+		credit=recover
+
+	func finish(c: Dictionary) -> void:
+		if done: return
+		done=true
+		var elapsed:=LifeTime.stamp(c.day,c.calendar.minute)-started
+		if elapsed>0: credit.call(elapsed)
+
+	func aim_ready(c: Dictionary) -> bool:
+		var cup: Dictionary=c.get("aim_hub",{}).get("cup",{})
+		return cup.get("status","")=="ACTIVE" and cup.get("clocked",false) and not cup.get("awaiting_round",false) and not Aim.next_opponent(cup).is_empty()
+
+static func _check_aim_rest(rest: ManualRest,c: Dictionary,prompt: Callable) -> void:
+	rest.finish(c)
+	var cup: Dictionary=c.aim_hub.cup
+	var reason_text:=Aim.cup_start_block(c,cup)
+	if reason_text.is_empty(): reason_text=reason(c,"AIM_DUEL",true)
+	var info:={"team":"AIM HUB","title":"Кубок AIM","details":"Раунд %d · %s"%[int(cup.stage)+1,cup.mode],
+		"cost":AIM_ENERGY,"energy":c.calendar.energy,"consequence":"При отказе тебе засчитают техническое поражение."}
+	if prompt.is_valid():
+		var join: bool=await prompt.call(info,false,reason_text)
+		if not reason_text.is_empty(): return
+		if join: rest.play_aim=true
+		else: Aim._clock_human(c,cup,{},true)
+
+static func _confirm_fixture(c: Dictionary,prompt: Callable,title: String,maps: int,allowed: bool,consequence: String) -> bool:
+	if not prompt.is_valid(): return false
+	var info:={"team":"Карьера","title":title,"details":"Начало в "+clock_text(c.calendar.minute),
+		"cost":MATCH_ENERGY*maps,"energy":c.calendar.energy,"consequence":consequence}
+	var why:=""
+	if not allowed:
+		if Injuries.blocked(c,c.day): why="Травма мешает выйти на матч."
+		elif info.energy<info.cost: why="Не хватает энергии на матч."
+		else: why="Слишком высокая усталость для матча."
+	var joined: bool=await prompt.call(info,false,why)
+	return allowed and joined
+
 # Only midnight advances salary, season and the independent NPC ladder.
 # Scheduled club matches use their published start minute; a busy or tired player is replaced.
-static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null, mix_prompt: Callable = Callable(), scrim_prompt: Callable = Callable(), cover_prompt: Callable = Callable(), cup_live: Callable = Callable()) -> void:
+static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null, mix_prompt: Callable = Callable(), scrim_prompt: Callable = Callable(), cover_prompt: Callable = Callable(), cup_live: Callable = Callable(), rest: ManualRest = null) -> void:
 	# One cooperative writer per career. SaveManager refuses intermediate
 	# snapshots; independent identity checkpoints can still nest inside.
 	if tree!=null:
@@ -626,9 +675,22 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	if not npc_only and remaining>0 and c.get("team_life",{}).has("scrim_slots"):
 		var due:=TeamLife.Slots.next(c,c.day,s.minute)
 		if due.get("start")==s.minute:
+			# A resumed roster may still contain DM visits from before the booking.
+			var dm_ids: Dictionary=c.get("cybershoke",{}).get("ids",{})
+			for id in dm_ids:
+				if TeamLife.Slots.has(due,id):
+					DM.sync(c,initial_at,excluded)
+					break
+			if rest!=null:
+				rest.finish(c)
+				remaining=0
+				occupied=false
 			await load("res://scripts/team_scrims.gd").arrive(c,due,scrim_prompt,occupied or forced_until>initial_at)
 			forced_until=maxi(forced_until,LifeTime.latest_end(c))
 	if trace_max: profile["teams_cups_us"]=int(profile.get("teams_cups_us",0))+Time.get_ticks_usec()-phase_us
+	if rest!=null and not rest.done and rest.aim_ready(c):
+		await _check_aim_rest(rest,c,mix_prompt)
+		remaining=0
 	while remaining>0 or forced_until>LifeTime.stamp(int(c["day"]),int(s["minute"])):
 		var minute := int(s["minute"])
 		var at:=LifeTime.stamp(int(c["day"]),minute)
@@ -735,7 +797,19 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			# Registration arrivals, closing times and unattended bracket rounds
 			# are processed exactly when the calendar reaches their saved boundary.
 			if next_minute in cup_boundaries or aim_event_boundary==at+step:
+				# The draw itself checks energy and fatigue. Count elapsed rest
+				# first when the player would otherwise be removed at check-in.
+				var early_checkin:=false
+				if rest!=null and not rest.done and (s.energy<AIM_ENERGY or Form.ensure(c).fatigue>=FATIGUE_LIMIT):
+					for reg in c.get("aim_hub",{}).get("daily_cups",[]):
+						if reg.get("close")==at+step and reg.get("status")=="OPEN" and "you" in reg.roster and reg.roster.size()>1:
+							early_checkin=true
+							rest.finish(c)
+							remaining=0
+							break
 				Aim.sync_cups(c)
+				if early_checkin and rest.aim_ready(c):
+					await _check_aim_rest(rest,c,mix_prompt)
 		if trace_max: profile["teams_cups_us"]=int(profile.get("teams_cups_us",0))+Time.get_ticks_usec()-phase_us
 		if clock_driven:
 			var personal_started:=Time.get_ticks_usec() if trace_max else 0
@@ -744,9 +818,28 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			if trace_max: profile["personal_us"]+=Time.get_ticks_usec()-personal_started
 		if next_minute==AmateurCircuit.Format.CLOSE:
 			AmateurCircuit.auto_schedule(c)
+		var interrupted:=false
+		var booked_scrim:=false
+		var mix_asked:=false
+		if rest!=null and not rest.done and next_minute<1440:
+			# Check the live schedule, including new bookings and bracket changes.
+			var session:=TeamLife.next_session(c,c.day,next_minute)
+			booked_scrim=session.get("booked",false)
+			var scrim_due: bool=session.get("kind")=="SCRIM" and session.get("start",TeamLife.TIME)==next_minute
+			if next_minute==club_minute: Cups.prepare_draw(c,c.day)
+			var official_due:=next_minute==club_minute and Cups.player_reserve(c,c.day)>0
+			var cup_due:=next_minute==CUP_TIME and (AmateurCircuit.player_reserve(c,c.day)>0 or Battle.reserve(c,c.day)>0)
+			if scrim_due or official_due or cup_due:
+				rest.finish(c)
+				remaining=0
+				occupied=false
+				interrupted=true
+			elif rest.aim_ready(c):
+				await _check_aim_rest(rest,c,mix_prompt)
+				remaining=0
 		var attend_mix:=true
 		var absence:=""
-		if not npc_only and mix_prompt.is_valid() and next_minute in [mix_at-60,mix_at]:
+		if not npc_only and mix_prompt.is_valid() and next_minute in [mix_at-60,mix_at] and (rest==null or interrupted):
 			var info:=Ballot.match_info(c,mix_at)
 			if not info.is_empty() and (next_minute!=mix_at or not info.get("training",false)):
 				info.cost=TRAIN_ENERGY if info.get("training",false) else MATCH_ENERGY*int(info.maps)
@@ -762,6 +855,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 					Ballot.post(c,"Через час сбор. "+str(info.title)+" · "+str(info.details),c.pro_career.amateur_circuit.event if bool(info.cup) else {})
 				var choice: bool=await mix_prompt.call(info,next_minute==mix_at-60,reason_text)
 				if next_minute==mix_at:
+					mix_asked=true
 					attend_mix=choice and reason_text.is_empty()
 					if not attend_mix: absence=reason_text if not reason_text.is_empty() else "участие не подтверждено"
 		var club_due:=next_minute==club_minute
@@ -777,9 +871,13 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var regular := not Cups.Activity.regular_fixture(c,int(c["day"])).is_empty()
 			var initial_reserve:=1 if clock_driven and amateur_reserve==0 and reserve>0 else reserve
 			var allowed := not npc_only and not occupied and forced_until<=LifeTime.stamp(int(c["day"]),next_minute) and not Injuries.blocked(c,int(c["day"])) and reserve > 0 and int(s["energy"]) >= MATCH_ENERGY * initial_reserve and float(Form.ensure(c)["fatigue"]) + 12.0 * float(maxi(0, initial_reserve - 1)) < FATIGUE_LIMIT
+			if interrupted and reserve>0 and amateur_reserve==0:
+				allowed=await _confirm_fixture(c,mix_prompt,"Официальный матч клуба",initial_reserve,allowed,"При отказе клуб сыграет без тебя. В календаре останется пропуск.")
 			var battle_played:=0
 			if mix_due and not npc_only and Battle.stage(c.day,c)>=0:
 				var available_for_show:bool=battle_reserve>0 and not occupied and forced_until<=at+step and not Injuries.blocked(c,c.day) and s.energy>=MATCH_ENERGY*battle_reserve and Form.ensure(c).fatigue+12*(battle_reserve-1)<FATIGUE_LIMIT
+				if interrupted and battle_reserve>0:
+					available_for_show=await _confirm_fixture(c,mix_prompt,"Streamers Battle",battle_reserve,available_for_show,"При отказе вместо тебя выйдет запасной.")
 				battle_played=await Battle.play(c,available_for_show,cup_live)
 			if club_due:
 				if tree!=null: await Cups.advance(c,allowed,tree,clock_driven)
@@ -837,6 +935,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var session_allowed:=not npc_only and not occupied and forced_until<=LifeTime.stamp(int(c["day"]),team_minute) and not Injuries.blocked(c,int(c["day"])) and float(Form.ensure(c)["fatigue"])<FATIGUE_LIMIT
 			if session_kind=="TRAIN": session_allowed=session_allowed and int(s["energy"])>=TRAIN_ENERGY and maxi(int(s["training"]),recent_count(c,"TRAIN"))<MAX_TRAINING and Attributes.remaining_practice(c)>0.00001
 			elif session_kind=="SCRIM": session_allowed=attend_mix and session_allowed and int(s["energy"])>=MATCH_ENERGY
+			if interrupted and session_kind=="SCRIM" and not booked_scrim and not mix_asked:
+				session_allowed=await _confirm_fixture(c,mix_prompt,"Прак команды",1,session_allowed,"При отказе команда пропустит прак.")
 			var team_result: Dictionary={}
 			if tree!=null: team_result=await TeamLife.advance(c,int(c["day"]),session_allowed,tree,clock_driven,team_minute)
 			else: team_result=await TeamLife.advance(c,int(c["day"]),session_allowed,null,clock_driven,team_minute)

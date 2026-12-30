@@ -1,5 +1,6 @@
 extends "res://scripts/cybershoke/common.gd"
 
+const Slots = preload("res://scripts/scrim_slots.gd")
 const Arrivals = preload("res://scripts/cybershoke/arrivals.gd")
 const Combat = preload("res://scripts/cybershoke/combat.gd")
 const HabitsModule = preload("res://scripts/cybershoke/habits.gd")
@@ -104,6 +105,14 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	var forbidden := live_owners
 	for id in excluded:
 		forbidden[str(id)] = true
+	# Apply the reservation before retention, native batches and same-bucket
+	# refreshes. The daily NPC plan does not include player-booked scrims.
+	for slot in Slots.on_day(c,day):
+		var span:=Slots.span(slot)
+		if minute<span.x or minute>=span.y: continue
+		for team in slot.teams:
+			for id in team.roles:
+				if id!="you" and (not same_bucket or s.ids.has(id)): forbidden[id]=true
 	var active: Dictionary = s["session"]
 	if same_bucket:
 		if forbidden.is_empty():

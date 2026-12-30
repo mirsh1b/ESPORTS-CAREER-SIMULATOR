@@ -85,13 +85,16 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 		acknowledge.pressed.connect(_finish.bind(true))
 		close_requested.connect(_finish.bind(true))
 	elif not reason.is_empty():
-		_text(body,reason+" "+("Миксу засчитают неявку." if f.cup else "Команда пропустит скрим."),17,Color("#ffb17a"))
+		var message:=reason
+		if not f.has("consequence"):
+			message+=" Миксу засчитают неявку." if f.cup else " Команда пропустит скрим."
+		_text(body,message,17,Color("#ffb17a"))
 		var proceed:=_button(_actions,"Продолжить",true)
 		proceed.name="MixMatchPromptContinue"
 		proceed.pressed.connect(_finish.bind(false))
 		close_requested.connect(_finish.bind(false))
 	else:
-		var notice:=_text(body,"Команда ждёт тебя. Подтверди участие в матче.",17,Desk.DIM)
+		var notice:=_text(body,str(f.get("consequence","Команда ждёт тебя. Подтверди участие в матче.")),17,Desk.DIM)
 		var decline:=_button(_actions,"Пропустить",false)
 		decline.name="MixMatchPromptDecline"
 		var join:=_button(_actions,"Присоединиться к матчу",true)
@@ -103,7 +106,8 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 				return
 			decline.set_meta("confirm",true)
 			decline.text="Да, пропустить"
-			notice.text="При отказе команда получит техническое поражение. Пропустить?" if f.cup else "Команда пропустит скрим. Подтвердить?"
+			var consequence: String=f.get("consequence","При отказе команда получит техническое поражение." if f.get("cup",false) else "Команда пропустит скрим.")
+			notice.text=consequence+" Пропустить?"
 			notice.add_theme_color_override("font_color",Color("#ffb17a"))
 			scroll.ensure_control_visible.call_deferred(notice)
 		decline.pressed.connect(refuse)

@@ -330,10 +330,20 @@ static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: C
 	button(ui,action)
 	action.tooltip_text=words(ui,"Open match details","Открыть статистику матча")
 	row.add_child(action)
+	# Keep the arrow focusable. The transparent pointer target sits above
+	# labels whose mouse filters may change during the readability pass.
+	var card_hit:=TextureButton.new()
+	card_hit.name="ProfileTrendCardHit"
+	card_hit.focus_mode=Control.FOCUS_NONE
+	card_hit.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	card_hit.pressed.connect(activate)
+	var surface:=preview.get_parent().get_parent() as PanelContainer
+	surface.add_child(card_hit)
 	var update:=func(index: int):
 		preview.set_meta("match_index",index)
 		var e: Dictionary=entries[index] if index>=0 and index<entries.size() else {}
 		action.disabled=e.is_empty()
+		card_hit.disabled=action.disabled
 		match_position.text="%02d / %02d"%[index+1,entries.size()] if index>=0 and not e.is_empty() else "—"
 		var map_name:=str(e.get("map","")).to_upper()
 		image.texture=Insights.Art.map_art(map_name) if map_name in Insights.Art.MAPS else null
@@ -343,6 +353,7 @@ static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: C
 		subtitle.text=outcome+"  ·  K/D "+kd
 		Finish.update_match_time(timing,e,ui.ui_language=="ru",true)
 		action.tooltip_text=words(ui,"Open match details","Открыть статистику матча")+"\n"+timing.tooltip_text
+		card_hit.tooltip_text=action.tooltip_text
 		subtitle.add_theme_color_override("font_color",GREEN if e.get("won")==true else RED if e.get("won")==false else MUTED)
 		var rating:=Insights.rating_of(e)
 		number.text="%.2f"%rating if rating>=0.0 else "—"
@@ -360,7 +371,7 @@ static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: C
 	label(ui,legend,"● "+words(ui,"Win","Победа"),11,GREEN)
 	label(ui,legend,"● "+words(ui,"Loss","Поражение"),11,RED)
 	label(ui,legend,"○ "+words(ui,"No rating","Нет рейтинга"),11,MUTED)
-	label(ui,legend,"Точка: выбрать  ·  Enter: открыть",11,MUTED)
+	label(ui,legend,"Двойной клик или Enter — открыть",11,MUTED)
 
 # Restriction card is a real responsive Godot layout, not a screenshot.
 static func account_status(ui,parent: Control,p: Dictionary) -> void:

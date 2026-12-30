@@ -32,9 +32,17 @@ const DATA = (
 	+ preload("res://scripts/roster/900463_900468.gd").DATA
 	+ preload("res://scripts/roster/900469_900471.gd").DATA
 	+ preload("res://scripts/roster/900472_900494.gd").DATA
+	+ [
+		{"name":"asap","category":"PRO","talent":"ORDINARY","role":"SUPPORT","base":79,"seed_elo":3100,"rank":0,"role_known":false,
+			"source":"https://www.hltv.org/team/12878/bcgame",
+			"ru":"asap выступает за BC.Game вместе с s1mple, Magisk, Senzu и mzinho. В стартовом составе ESPORTS CAREER SIMULATOR он играет на позиции поддержки."},
+		{"name":"cobrazera","category":"PRO","talent":"ORDINARY","role":"ENTRY","base":80,"seed_elo":3150,"rank":0,"role_known":false,
+			"source":"https://www.hltv.org/team/6248/the-mongolz",
+			"ru":"cobrazera выступает за The MongolZ вместе с bLitz, Techno и 910. В ESPORTS CAREER SIMULATOR он начинает карьеру в составе монгольской команды."}
+	]
 )
 # Append new profiles at the end: existing numeric IDs are permanent save keys.
-const COUNT: int = 465
+const COUNT: int = 467
 
 static func lookup(id: String) -> Dictionary:
 	if not id.begins_with("npc_") or not id.trim_prefix("npc_").is_valid_int():
@@ -47,7 +55,7 @@ static func biography(id: String, ru: bool) -> Dictionary:
 	if p.is_empty():
 		return {}
 	var kind := "FICTION" if p["category"]=="FACEIT" or (p["category"]=="ATHLETE" and int(p.get("source_elo",0))==0) or Special.is_identity(id) or bool(p.get("media_pack_v1",false)) else "REFERENCE"
-	var result := {"kind":kind,"text":p["ru" if ru else "en"]}
+	var result := {"kind":kind,"text":p.get("ru" if ru else "en",p["ru"])}
 	if kind=="REFERENCE":
 		result["source"]=p["source"]
 	return result

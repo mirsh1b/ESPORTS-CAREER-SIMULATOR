@@ -234,6 +234,11 @@ func _initialize() -> void:
 			minted+=int(p["elo"])
 			continue
 		var source:=Streamers.roster_profile(id)
+		if id in ["npc_900495","npc_900496"]:
+			assert(p.id==id and p.npc_category=="PRO" and p.public_handle==source.name)
+			assert(p.matches==0 and p.history.is_empty() and p.preferred_role==source.role)
+			minted+=int(p.elo)
+			continue
 		assert(p["id"]==id and p["npc_category"]=="STREAMER")
 		assert(p["matches"]==0 and p["history"].is_empty())
 		assert(p["preferred_role"]==source["role"])
@@ -308,6 +313,9 @@ func _nickname_regression() -> void:
 	var keys := {}
 	for slot in range(Streamers.TOTAL):
 		var id := "npc_%04d"%slot if slot<Streamers.BASE_POPULATION else Streamers.identity(slot)
+		if id==Streamers.REMOVED_MEDIA_ID:
+			assert(Streamers.roster_profile(id).is_empty())
+			continue
 		var nickname := Names.for_index(slot) if slot<Streamers.BASE_POPULATION else str(Streamers.roster_profile(id)["name"])
 		var key := Names.similarity_key(nickname)
 		assert(not key.is_empty())

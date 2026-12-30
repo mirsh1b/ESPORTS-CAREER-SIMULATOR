@@ -315,7 +315,7 @@ static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary
 	var busy:=Folders._busy(ui)
 	var busy_reason: String=ui._t("Finish the current activity first.")
 	if not active.is_empty():
-		var titles := {"TRIAL":"Принять приглашение","OFFER":"Подписать контракт","INTRO":"Принять заявку","MIX":"Вступить в пати"}
+		var titles := {"BATTLE":"Играть за команду","TRIAL":"Принять приглашение","OFFER":"Подписать контракт","INTRO":"Принять заявку","MIX":"Вступить в пати"}
 		var accept:=_button(actions,str(titles[selected["kind"]]),"MailAccept",Callable(ui,"_mail_action").bind("accept",int(selected["id"])),"check",true)
 		accept.custom_minimum_size.y=50
 		var p: Dictionary=ui.career.get("pro_career",{})
@@ -346,6 +346,16 @@ static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary
 			profile.disabled=busy
 			UISizes.set_button_hint(profile,busy_reason)
 		_rule(actions)
+	if selected.get("subject","") in ["BATTLE_DRAW","BATTLE_INVITE","BATTLE_REPORT"]:
+		var key:=str(selected.get("tag",""))
+		if key==ui.career.get("streamers_battle",{}).get("key") or ui.career.get("battle_archive",[]).any(func(event):return event.key==key):
+			var show:=_button(actions,"Открыть турнир","MailBattle",func():
+				ui.set_meta("hltv_tours_mode",1)
+				ui.set_meta("battle_destination",key)
+				ui._open_career_page("TOURNAMENTS")
+			,"open",false,INK,true)
+			show.disabled=busy
+		return
 	if selected.get("subject","")=="SCRIM_BOOKED":
 		var schedule:=_button(actions,"Расписание праков","MailScrim",Callable(ui,"_open_career_page").bind("SCRIMS"),"open",true)
 		schedule.disabled=busy

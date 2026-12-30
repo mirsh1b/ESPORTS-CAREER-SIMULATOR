@@ -28,31 +28,36 @@ func _initialize() -> void:
 	var counts := {}
 	for category in Names.CATEGORIES:
 		counts[category] = int(counts.get(category,0))+1
-	assert(int(counts["PRO"])==243)
+	assert(int(counts["PRO"])==245)
 	assert(int(counts.get("VETERAN",0))>=15 and int(counts.get("STREAMER",0))>=10)
 	assert(int(counts.get("FACEIT",0))+int(counts.get("CIS",0))+int(counts.get("ANIME",0))+int(counts.get("DEAD_INSIDE",0))+int(counts.get("OLD_SCHOOL",0))>=600)
 	assert(Names.TALENT_IDS.size()==20 and Names.PROMISING_IDS.size()==75)
 	var teams := {}
 	var players := {}
 	for division in Data.scene_rosters():
-		assert(division["teams"].size()==16)
+		var count:=17 if division.tier=="T2" else 16
+		assert(division["teams"].size()==count)
 		var visited := {}
-		for edition in range(1,17):
+		for edition in range(1,count+1):
 			var entries := Cups._entrants(division["teams"],edition)
 			assert(entries.size()==3)
 			for tag in entries:
 				visited[tag]=true
-		assert(visited.size()==16)
+		assert(visited.size()==count)
 		for club in division["teams"]:
 			assert(not teams.has(club["tag"]))
 			teams[club["tag"]]=true
 			assert(club["players"].size()==5)
 			for handle in club["players"]:
-				assert(handles.has(str(handle).to_lower()))
-				assert(Names.CATEGORIES[Names.NAMES.find(handle)]=="PRO")
+				if handle in ["asap","cobrazera"]:
+					var extra:=Streamers.roster_profile("npc_900495" if handle=="asap" else "npc_900496")
+					assert(extra.name==handle and extra.category=="PRO" and not handles.has(handle))
+				else:
+					assert(handles.has(str(handle).to_lower()))
+					assert(Names.CATEGORIES[Names.NAMES.find(handle)]=="PRO")
 				assert(not players.has(str(handle).to_lower()))
 				players[str(handle).to_lower()]=true
-	assert(teams.size()==48 and players.size()==240)
+	assert(teams.size()==49 and players.size()==245)
 	assert(Names.NAMES[30]=="donk" and Names.NAMES[31]=="m0NESY" and Names.NAMES[35]=="ZywOo")
 	var donk := {"id":"npc_0030","name":"donk","skill":91.0}
 	var dev := A.ensure(donk)
@@ -127,5 +132,5 @@ func _initialize() -> void:
 			assert(A.overall(model)>=80.0)
 		for key in A.MECHANICS+A.MENTAL:
 			assert(float(model["attributes"][key])<=A.attribute_limit(model,key))
-	print("PASS: real database: 1000 mixed unique handles, 48 clubs, 240 unique core players, cup rotation")
+	print("PASS: real database: 1000 mixed unique handles, 49 clubs, 245 unique core players, cup rotation")
 	quit()

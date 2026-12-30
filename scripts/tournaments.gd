@@ -21,6 +21,7 @@ const MAPS := ["MIRAGE", "INFERNO", "ANCIENT", "NUKE", "ANUBIS"]
 const Activity = preload("res://scripts/npc_activity.gd")
 const Divisions = preload("res://scripts/club_divisions.gd")
 const Schedule = preload("res://scripts/pro_cup_schedule.gd")
+const Circuit=Schedule.Circuit
 const INTERVAL := Activity.CUP_INTERVAL
 const PURSES := [6000, 30000, 120000]
 const TITLES := ["Challenger Cup", "Masters Cup", "Premier Cup"]
@@ -138,6 +139,7 @@ static func _archive_day(raw: Variant) -> int:
 
 static func _archive_final_day(event: Dictionary,tier: String,start: int) -> int:
 	if event.get("finished")!=true or bool(event.get("recovery_blocked",false)) or event.get("status")=="CANCELLED": return 0
+	if Circuit.active(event): return int(event.end) if Circuit.valid(event,{}) else 0
 	var playoff := Schedule.is_playoff(event)
 	if playoff:
 		var cycle := _archive_day(event.get("calendar_cycle"))
@@ -218,7 +220,7 @@ static func _starter(c: Dictionary, a: String, b: String, day: int) -> String:
 		return tag
 	return ""
 
-static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day: int, is_final: bool, allow_player: bool = true) -> Dictionary:
+static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day: int, is_final: bool, allow_player: bool = true,best_of:int=0) -> Dictionary:
 	var player_tag := _starter(c, a, b, day) if allow_player else ""
 	# Orient the actual engine with the player's club on side A.
 	if player_tag == b:
@@ -239,7 +241,7 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 	var round_diff := 0
 	var maps: Array = []
 	var elapsed := 0
-	var target := 2 if is_final else 1
+	var target := (1+best_of)/2 if best_of>0 else (2 if is_final else 1)
 	var human_played := false
 	while wins_a < target and wins_b < target:
 		var minute:=Schedule.club_time(c,day)+elapsed
@@ -383,7 +385,7 @@ static func _clock_complete(c: Dictionary,s: Dictionary,job: Dictionary,event: D
 		match_data["id"] = job["slot_id"]
 		match_data["stage"] = job["stage"]
 		match_data["slot"] = job["slot"]
-		match_data["best_of"] = 3 if bool(job["final"]) else 1
+		match_data["best_of"] = 2*int(job.get("target",2 if job.final else 1))-1
 	_record(s,event,match_data)
 	if bool(job["final"]): _finish(c,s,event,match_data)
 
@@ -461,6 +463,7 @@ static func _clock_series(c: Dictionary,s: Dictionary,event: Dictionary,a: Strin
 	var job: Dictionary={"a":a,"b":b,"day":day,"edition":int(event.get("edition",0)),"tier":str(event["tier"]),"regular":bool(event.get("regular",false)),"final":is_final,"target":2 if is_final else 1,"player_tag":player_tag,"human_played":false,"wins_a":0,"wins_b":0,"round_diff":0,"maps":[],"elapsed":0,"rng":str(rng.state)}
 	if event.has("qualifier_id"): job["qualifier_id"] = event["qualifier_id"]
 	if not box.is_empty():
+		job["target"]=(1+int(box.best_of))/2
 		job["slot_id"] = box.id
 		job["stage"] = box.stage
 		job["slot"] = box.slot
@@ -523,6 +526,7 @@ static func _record(s: Dictionary, event: Dictionary, match_data: Dictionary) ->
 		var id := str(match_data.get("id",""))
 		if id.is_empty() or event["matches"].any(func(m):return str(m.get("id",""))==id): return
 	event["matches"].append(match_data)
+	if Circuit.active(event): Circuit.reserve(event)
 	var a: String = match_data["a"]
 	var b: String = match_data["b"]
 	var winner: String = match_data["winner"]
@@ -596,13 +600,13 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 				Memories.unlock(c,"FIRST_TROPHY",settled_day,str(e["name"])+" · "+str(tag))
 			if tag == champion and e["tier"] == "T1":
 				p["t1_titles"] = int(p["t1_titles"])+1
-			Pro.note(c, "%s / %s: tournament prize $%d." % [e["name"], tag, personal])
+			Pro.note(c, "%s / %s · Призовые $%d." % [e["name"], tag, personal])
 	Awards.complete_event(c,e,settled_day)
 	_archive_finished(c,s,e,settled_day)
 
 static func _archive_finished(c: Dictionary,s: Dictionary,e: Dictionary,review_day: int) -> void:
 	s["archive"].push_front(e.duplicate(true))
-	while s["archive"].size() > 30:
+	while s["archive"].size() > (54 if Schedule.upgraded(s) else 30):
 		s["archive"].pop_back()
 	# Catch-up may be processing a completed edition earlier than c.day.
 	var world_table := func() -> Array:
@@ -642,6 +646,9 @@ static func _pay_npc_prizes(c: Dictionary,e: Dictionary,tag: String,amount: int,
 	if paid>0: Market.post(c,tag,"bonuses",-paid,settled_day)
 
 static func _seed_results(s: Dictionary,tier: String) -> void:
+	if not s.events.is_empty() and Circuit.active(s.events[0]):
+		Circuit.resolve(s.events)
+		return
 	for e in s.get("events",[]):
 		if e.get("tier","")==tier and Schedule.is_playoff(e): Schedule.seed(e)
 
@@ -679,6 +686,7 @@ static func _advance_playoff(c: Dictionary,s: Dictionary,e: Dictionary,day: int,
 	if _has_open_event_jobs(s,e):
 		for index in range(phase,e.days.size()): e.days[index] = int(e.days[index])+1
 		e["end"] = int(e.days.back())
+		if Circuit.active(e): Circuit.reserve(e)
 		return
 	if not Schedule.seed(e):
 		_cancel_playoff(c,s,e,"QUALIFIER_INCOMPLETE",day)
@@ -701,7 +709,7 @@ static func _advance_playoff(c: Dictionary,s: Dictionary,e: Dictionary,day: int,
 		if clocked:
 			await _clock_series(c,s,e,str(box.a),str(box.b),day,final_round,allow_player,tree,box)
 		else:
-			var result := _series(c,e,str(box.a),str(box.b),day,final_round,allow_player)
+			var result := _series(c,e,str(box.a),str(box.b),day,final_round,allow_player,int(box.best_of))
 			result["id"] = box.id
 			result["stage"] = box.stage
 			result["slot"] = box.slot
@@ -713,20 +721,19 @@ static func _open_qualifiers(c: Dictionary,s: Dictionary,day: int) -> void:
 	if day<int(s["next_start"])-1: return
 	if not s["pending_series"].is_empty():
 		# Preserve the old job and wait for a genuinely new qualifying date.
-		s["next_start"] = Schedule.anchor(maxi(day+2,int(s["next_start"])+7))
+		s["next_start"] = Circuit.anchor(maxi(day+2,int(s["next_start"])+7))
 		return
 	for event in s["events"]:
 		if not Schedule.is_playoff(event) or bool(event.get("finished",false)): continue
 		if not bool(event.get("recovery_blocked",false)) and day<=int(event.get("end",0))+1:
-			s["next_start"] = Schedule.anchor(maxi(day+2,int(s["next_start"])+7))
+			s["next_start"] = Circuit.anchor(maxi(day+2,int(s["next_start"])+7))
 			return
 		_cancel_playoff(c,s,event,"UNRESOLVED_OLDER_EVENT",day)
 	if day!=int(s["next_start"])-1:
-		s["next_start"] = Schedule.anchor(day+2)
+		s["next_start"] = Circuit.anchor(day+2)
 		return
-	var fixtures := Activity.regular_fixtures(c,day)
 	var draw := _rank_rows(s,Life.scene(c,"",true),_world_points(s.archive,day-1))
-	Schedule.create(s,day+1,fixtures,draw)
+	Schedule.create_circuit(s,day+1,draw)
 	_draw_mail(c,s.events,day)
 
 static func _draw_mail(c: Dictionary,events: Array,day: int) -> void:
@@ -735,15 +742,27 @@ static func _draw_mail(c: Dictionary,events: Array,day: int) -> void:
 	if tag.is_empty() or day<int(deal.get("start",0)) or day>=int(deal.get("end",0)): return
 	for e in events:
 		if not e.get("invite_ranks",{}).has(tag): continue
+		if Circuit.active(e) and tag not in e.direct and not e.qualifiers.any(func(q):return tag in [q.a,q.b]): continue
 		var terms := {"cup":e.name,"tier":e.tier,"start":e.start,"edition":e.edition,
-			"rank":e.invite_ranks[tag],"direct":tag in e.direct,"slots":8-e.direct.size()}
+			"rank":e.invite_ranks[tag],"groups":Circuit.active(e),"direct":tag in e.direct,"slots":(16 if Circuit.active(e) else 8)-e.direct.size()}
 		Mail.send(c,"draw:%s:%s"%[e.id,tag],"CAREER",tag,"CUP_DRAW","",tag,0,day,terms)
 		return
+
+# Publish the draw before the human attendance and energy check.
+static func prepare_draw(c:Dictionary,day:int)->void:
+	var s:Dictionary=c.get("tournaments",{})
+	if not Schedule.enabled(s) or day!=int(s.get("next_start",0))-1 or int(s.get("last_day",-1))!=day-1: return
+	# A final spanning midnight can still settle before the Wednesday kickoff.
+	if not s.get("pending_series",[]).is_empty(): return
+	for e in s.get("events",[]):
+		if not e.get("finished",false): return
+	_open_qualifiers(c,state(c),day)
 
 static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = null, clocked: bool=false) -> void:
 	var s := state(c)
 	var today := int(c["day"])
 	Schedule.activate(s,today)
+	if Schedule.enabled(s): s.pro_calendar.circuit_v2=true
 	for day in range(int(s["last_day"]) + 1, today + 1):
 		if Schedule.enabled(s):
 			_open_qualifiers(c,s,day)
@@ -818,9 +837,10 @@ static func calendar_preview(c: Dictionary,cycles: int=1) -> Array:
 	var first := int(s.get("next_start",0))
 	if first<=0: return rows
 	for i in clampi(cycles,1,7):
-		if i>0: first=Schedule.anchor(first+Schedule.DAYS_BETWEEN)
+		if i>0: first=Circuit.anchor(first+7) if Schedule.upgraded(s) else Schedule.anchor(first+Schedule.DAYS_BETWEEN)
 		for tier: String in Schedule.TIERS:
-			var row := Schedule.draft(first,int(s.get("edition",0))+1+i,tier)
+			var edition:=int(s.get("edition",0))+1+i
+			var row := Schedule.circuit_draft(first,edition,tier) if Schedule.upgraded(s) else Schedule.draft(first,edition,tier)
 			row.status = "SCHEDULED"
 			rows.append(row)
 	return rows
@@ -832,6 +852,9 @@ static func calendar_entries(c: Dictionary,day: int) -> Array:
 	var s: Dictionary = c.get("tournaments",{})
 	var rows: Array = []
 	var seen := {}
+	var battle=preload("res://scripts/streamers_battle.gd")
+	var phase_show:int=battle.stage(day,c)
+	if phase_show>=0: rows.append("18:00 · %s · %s"%[battle.TITLE,battle.STAGES[phase_show]])
 	var saved_calendar := Schedule.enabled(s)
 	for entries in [s.get("events",[]),s.get("archive",[])]:
 		for event in entries:
@@ -847,7 +870,7 @@ static func calendar_entries(c: Dictionary,day: int) -> Array:
 			var phase := Schedule.phase_on(event,day)
 			if phase<0: continue
 			if event.status=="CANCELLED" and not event.matches.any(func(m):return int(m.get("day",0))==day): continue
-			rows.append("%s · %s · %s" % [Schedule.clock(Schedule.minute(event,day)),event.name,["1/4","1/2","Финал"][phase]])
+			rows.append("%s · %s · %s" % [Schedule.clock(Schedule.minute(event,day)),event.name,Circuit.LABELS[phase] if Circuit.active(event) else ["1/4","1/2","Финал"][phase]])
 	if not saved_calendar:
 		var next := int(s.get("next_start",0))
 		if next>0 and day>=next and (day-next)%INTERVAL<4 and rows.is_empty(): rows.append("18:00 · Кубок")
@@ -856,6 +879,16 @@ static func calendar_entries(c: Dictionary,day: int) -> Array:
 	if first==0 or first<int(s.get("next_start",0)): return rows
 	if day==first-1: return ["18:00 · Квалификация клубов"]
 	for tier: String in Schedule.TIERS:
+		if Schedule.upgraded(s):
+			var upcoming_edition:=int(s.edition)+1
+			var start:=int(s.next_start)
+			while start<first:
+				upcoming_edition+=1
+				start=Circuit.anchor(start+7)
+			var forecast:=Schedule.circuit_draft(first,upcoming_edition,tier)
+			var step:=day-first
+			if step in range(6): rows.append("%s · %s · %s"%[Schedule.clock(Schedule.minute(forecast,day)),forecast.name,Circuit.LABELS[step]])
+			continue
 		var times := Schedule.days_for(first,tier)
 		if day in times: rows.append("%s · %s · %s" % [Schedule.clock(Schedule.times_for(first,tier)[times.find(day)]),Schedule.title(first,tier),["1/4","1/2","Финал"][times.find(day)]])
 	return rows

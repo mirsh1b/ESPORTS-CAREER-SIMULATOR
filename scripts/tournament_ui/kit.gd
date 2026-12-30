@@ -80,7 +80,7 @@ static func _end_day(event: Dictionary) -> int:
 	return start+3 if event.has("tier") else Circuit.Format.final_day(event)
 
 static func _playoff(event: Dictionary) -> bool:
-	return str(event.get("format",""))=="PLAYOFF_8"
+	return str(event.get("format","")) in ["PLAYOFF_8","GSL_16"]
 
 static func _map_in_progress(s: Dictionary,event: Dictionary) -> bool:
 	if not event.has("tier") or bool(event.get("recovery_blocked",false)): return false

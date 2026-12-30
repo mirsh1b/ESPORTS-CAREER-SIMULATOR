@@ -29,6 +29,31 @@ const BASE_WAGE = [20, 100, 300]
 const CONTRACT_DAYS = [56, 84, 112]
 const ROSTER_LIMIT = Vacancy.LIMIT
 const PRO_MAX_AGE := 40
+# Permanent identities only: a namesake, replacement generation or renamed
+# account must never inherit an offer meant for a particular player.
+const BCG_ROLES:={"npc_0043":"AWP","npc_0037":"IGL","npc_900495":"SUPPORT","npc_0297":"RIFLER","npc_0049":"ENTRY"}
+
+# Brand backing follows the organisation through promotion and relegation.
+# These are game balance parameters, independent of results and match skill.
+static func backing(tag:String)->int:
+	if tag in ["VRX","VRS026","BCG"]: return 2
+	for team in Data.SCENE_ROSTERS[2].teams:
+		if team.tag==tag: return 1
+	return 0
+
+# Reputation is distinct from sponsorship. Recent career success can
+# put another organisation on equal footing with an established name.
+static func prestige(tag:String,titles:Dictionary)->int:
+	var established:=tag in ["VRS001","AUR","VRX","NVP","VRS005","VRS006","VRS007","VRS012","VRS013","VRS015"]
+	return maxi(2 if established else int(backing(tag)>0),clampi(int(titles.get(tag,0)),0,2))
+
+static func sponsor_daily(b:Dictionary)->int:
+	var tier:=int(b.tier)
+	var base:=int(SPONSOR[tier])
+	match backing(str(b.tag)):
+		2: return maxi(4500,base+3000)
+		1: return maxi(3600,base+2200)
+	return base
 
 # The upper bound is exclusive: the 40th birthday ends pro eligibility.
 # Read the actual birthday even before the daily development update.
@@ -211,11 +236,11 @@ static func _migrate_seed_roles(s: Dictionary,index: Dictionary) -> bool:
 	if complete: s["club_role_schema_v1"]=true
 	return complete
 
-static func _assign_new_club_roles(roster: Array,index: Dictionary,tier: int) -> void:
+static func _assign_new_club_roles(roster: Array,index: Dictionary,tier: int,tag:String="") -> void:
 	var team: Array=[]
 	for i in range(mini(5,roster.size())):
 		team.append(index[str(roster[i]["id"])])
-	var assigned := ClubRoles.assign(team)
+	var assigned := ClubRoles.assign(team,BCG_ROLES if tag=="BCG" else {})
 	for i in range(mini(5,roster.size())):
 		var deal: Dictionary=roster[i]
 		var id := str(deal["id"])
@@ -224,6 +249,13 @@ static func _assign_new_club_roles(roster: Array,index: Dictionary,tier: int) ->
 		# Only newly created contracts are priced with the correct role.
 		deal["daily"]=salary_quote(index[id],tier,str(deal["role"]),START_CASH[tier])
 		deal["buyout"]=int(deal["daily"])*35
+
+static func _init_bcg(b:Dictionary,day:int,legacy:bool)->void:
+	if b.has("bcg_recruitment_v1"): return
+	var pending:=BCG_ROLES.keys() if legacy else []
+	for d in b.roster:
+		if d is Dictionary: pending.erase(d.id)
+	b["bcg_recruitment_v1"]={"until":day+112,"pending":pending,"reviews":{}}
 
 static func state(c: Dictionary) -> Dictionary:
 	var current: Dictionary = c.get("club_market", {}) if c.get("club_market", {}) is Dictionary else {}
@@ -236,6 +268,7 @@ static func state(c: Dictionary) -> Dictionary:
 				complete = false
 				break
 		if complete:
+			_init_bcg(current.clubs.BCG,int(c.get("day",1)),true)
 			if not bool(current.get("club_role_schema_v1",false)):
 				var role_index:=_profile_index(c)
 				_migrate_seed_roles(current,role_index)
@@ -303,8 +336,10 @@ static func state(c: Dictionary) -> Dictionary:
 				deal["role"] = role
 				roster.append(deal)
 				used[id] = true
-			for i in range(maxi(6, previous.size())):
-				if roster.size() >= maxi(6, previous.size()):
+			# Catalog expansion must not fill vacancies or renew other clubs.
+			var target_size:=roster.size() if not saved_roster.is_empty() and current.get("startup_schema_v2",false) else maxi(6,previous.size())
+			for i in range(target_size):
+				if roster.size() >= target_size:
 					break
 				var role: String = Roles.ROLES[i % 5] if i < 5 else Roles.ROLES[posmod(str(tag).hash()+i,5)]
 				var p: Dictionary = {}
@@ -333,15 +368,21 @@ static func state(c: Dictionary) -> Dictionary:
 				var main := ClubRoles.preferred(p)
 				roster.append(_new_deal(p,tier,main if not main.is_empty() else role,int(c["day"]),days))
 			if saved_roster.is_empty():
-				_assign_new_club_roles(roster,index,tier)
+				_assign_new_club_roles(roster,index,tier,tag)
 				saved["club_role_schema_v1"]=true
-			var club_defaults := {"tag": tag, "tier": tier, "cash": START_CASH[tier], "income": 0, "wages": 0, "operations": 0, "transfer_in": 0, "transfer_out": 0, "prizes": 0, "bonuses": 0, "sponsor": 0, "ledger": []}
+			var club_defaults := {"tag": tag, "tier": tier, "cash": START_CASH[tier]+150000*backing(tag), "income": 0, "wages": 0, "operations": 0, "transfer_in": 0, "transfer_out": 0, "prizes": 0, "bonuses": 0, "sponsor": 0, "ledger": []}
 			for key in club_defaults:
 				if not saved.has(key) or (key == "ledger" and not saved[key] is Array):
 					saved[key] = club_defaults[key]
 			saved["tier"] = tier
 			Staff.assign(saved,tag)
 			saved["roster"] = roster
+			if tag=="BCG":
+				var legacy:=bool(current.get("startup_schema_v2",false))
+				_init_bcg(saved,int(c["day"]),legacy)
+				if legacy and saved_roster.is_empty():
+					for d in roster:
+						if not BCG_ROLES.has(d.id): d["bcg_cover"]=true
 			s["clubs"][tag] = saved
 	_migrate_seed_roles(s,index)
 	if not bool(s.get("salary_distribution_v1",false)):
@@ -553,9 +594,11 @@ static func _sync_life(c: Dictionary, s: Dictionary, day: int, known_players: Di
 			assigned[id] = tag
 			assigned_roles[id]=str(d.get("role",""))
 			ids.append(id)
-		if life["clubs"].has(tag):
-			life["clubs"][tag]["roster"] = ids
-			life["clubs"][tag]["offer"] = {}
+		if not life["clubs"].has(tag):
+			life["clubs"][tag]={"tier":Vacancy.DIVISIONS[int(s.clubs[tag].tier)],"maps":0,"wins":0}
+			Staff.assign(life["clubs"][tag],tag)
+		life["clubs"][tag]["roster"] = ids
+		life["clubs"][tag]["offer"] = {}
 	for p in index.values():
 		var id := str(p["id"])
 		var data: Dictionary = p.get("career_life",{})

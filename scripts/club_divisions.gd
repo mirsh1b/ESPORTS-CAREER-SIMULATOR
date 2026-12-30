@@ -5,7 +5,7 @@ const Activity = preload("res://scripts/npc_activity.gd")
 const Schedule = preload("res://scripts/pro_cup_schedule.gd")
 const TIERS := ["T3","T2","T1"]
 
-# A 16-edition run with unchanged slots gives every club three draws.
+# Legacy 16-edition form compares clubs with three completed draws.
 # Keep the old cup-form route for teams behind on lifetime world points.
 const ROUNDS := 16
 const PLACES := 2
@@ -36,6 +36,7 @@ static func _form_row() -> Dictionary:
 # To score the live edition, also verify its original seeded entrants.
 static func _collect(events: Variant,edition: int,known: Dictionary,slots: Dictionary = {}) -> Dictionary:
 	if not events is Array or events.size()!=TIERS.size(): return {}
+	if events[0] is Dictionary and Schedule.Circuit.active(events[0]): return _collect_circuit(events,edition,known)
 	if events[0] is Dictionary and Schedule.is_playoff(events[0]): return _collect_playoffs(events,edition,known,slots)
 	var seen := {}
 	var board := {}
@@ -209,6 +210,62 @@ static func _collect_playoffs(events: Array,edition: int,known: Dictionary,slots
 	if board.is_empty(): return {}
 	return {"form":board,"played":played,"format":Schedule.FORMAT,"blocked_tiers":blocked}
 
+static func _collect_circuit(events:Array,edition:int,known:Dictionary)->Dictionary:
+	var board:={}
+	var played:={}
+	var seen:={}
+	var map_ids:={}
+	var blocked:={}
+	var transfers:={}
+	var feeds:={}
+	var entrants:={}
+	var first:=int(events[0].get("calendar_cycle",0))
+	for e in events:
+		if not e is Dictionary or not Schedule.Circuit.active(e) or int(e.get("edition",0))!=edition: return {}
+		if e.get("tier") not in TIERS or seen.has(e.tier) or int(e.get("calendar_cycle",0))!=first: return {}
+		seen[e.tier]=true
+		if e.get("status")=="CANCELLED" and e.get("finished",false):
+			blocked[e.tier]=true
+			continue
+		if not Schedule.Circuit.valid(e,map_ids): return {}
+		for tag in e.direct:
+			if not known.has(tag) or entrants.has(tag): return {}
+			entrants[tag]=true
+		for q in e.qualifiers:
+			for tag in [q.a,q.b]:
+				if not known.has(tag) or entrants.has(tag): return {}
+				entrants[tag]=true
+			transfers[q.id]={"tier":e.tier,"loser":q.b if q.winner==q.a else q.a}
+		for id in e.feeds:
+			if feeds.has(id): return {}
+			feeds[id]={"tier":e.tier,"tag":e.lower_seeds[id]}
+		for tag in e.teams:
+			if not known.has(tag) or board.has(tag): return {}
+			var row:=_playoff_row()
+			row.cups=1
+			row.points=cup_points(e,tag)
+			board[tag]=row
+		for m in e.matches:
+			if m.get("forfeit",false): continue
+			for tag in [m.a,m.b]:
+				var row:Dictionary=board[tag]
+				var sign:=1 if tag==m.a else -1
+				row.qualifiers=1
+				if m.winner==tag:
+					row.wins+=1
+					if m.stage=="OPEN": row.qualifier_wins=1
+					if m.final: row.sport_titles=1
+				row.maps+=sign*int(m.a_maps-m.b_maps)
+				row.rounds+=sign*int(m.round_diff)
+				# Four series already meet the existing evidence threshold.
+				played[tag]=mini(4,int(played.get(tag,0))+1)
+	if blocked.is_empty():
+		if entrants.size()!=known.size() or feeds.size()!=4 or board.size()!=48: return {}
+		for id in feeds:
+			if not transfers.has(id) or transfers[id].loser!=feeds[id].tag: return {}
+			if Schedule.Circuit.TIERS.find(feeds[id].tier)!=Schedule.Circuit.TIERS.find(transfers[id].tier)+1: return {}
+	return {"form":board,"played":played,"format":Schedule.Circuit.FORMAT,"blocked_tiers":blocked}
+
 static func _archive_evidence(s: Dictionary,edition: int,known: Dictionary) -> Array:
 	var by_edition := {}
 	for event in s.get("archive",[]):
@@ -349,6 +406,11 @@ static func _cycle_moves(c: Dictionary,slots: Dictionary,board: Dictionary,befor
 	var draw_key := [str(c.get("world_seed",0)),edition]
 	for tier in TIERS:
 		var ranked: Array = slots[tier].duplicate()
+		if ranked.size()>ROUNDS:
+			# Legacy three-team cups rotate over 17 clubs in T2. Only
+			# compare clubs with a full three-draw sample.
+			ranked=ranked.filter(func(tag):return int(board.get(tag,{}).get("cups",0))==3)
+			if ranked.size()<14: return {}
 		var wins := 0
 		for tag in ranked:
 			var row: Variant = board.get(tag,{})
@@ -427,9 +489,12 @@ static func settle(c: Dictionary,s: Dictionary,world_table: Callable = Callable(
 			if known.has(tag): return
 			known[tag] = true
 			pool.append(tag)
-		if pool.size()!=ROUNDS: return
+		if pool.size()!=ROUNDS+int(division.tier=="T2"): return
 		slots[str(division.tier)] = pool
-	if slots.size()!=TIERS.size() or (saved.has("slots") and saved.slots!=slots): return
+	if slots.size()!=TIERS.size(): return
+	if saved.has("slots"):
+		for tier in TIERS:
+			if Data.division_slots(c,tier,[])!=slots[tier]: return
 	var sample := _collect(events,edition,known,slots)
 	if sample.is_empty(): return
 
@@ -440,7 +505,7 @@ static func settle(c: Dictionary,s: Dictionary,world_table: Callable = Callable(
 	var clean_block: bool = sample.get("blocked_tiers",{}).is_empty()
 	var board: Dictionary = cycle.get("board",{}) if matching_form and clean_block and cycle.get("board") is Dictionary else {}
 	var played := int(cycle.get("played",0)) if matching_form and clean_block else 0
-	var form_rounds := PLAYOFF_FORM_ROUNDS if style==Schedule.FORMAT else ROUNDS
+	var form_rounds := PLAYOFF_FORM_ROUNDS if style in [Schedule.FORMAT,Schedule.Circuit.FORMAT] else ROUNDS
 	if played<0 or played>=form_rounds:
 		played = 0
 		board = {}
@@ -504,7 +569,7 @@ static func settle(c: Dictionary,s: Dictionary,world_table: Callable = Callable(
 		# Do not count the old points as one of two equal-policy ranks.
 		# Still protect current world top-nine clubs from a first-review drop.
 		var protection := after if changed_policy else before
-		if style==Schedule.FORMAT:
+		if style in [Schedule.FORMAT,Schedule.Circuit.FORMAT]:
 			moved = _playoff_form_moves(slots,board,protection,after,proof,edition,changes,busy)
 		else:
 			moved = _cycle_moves(c,slots,board,protection,after,proof,edition,changes,busy)

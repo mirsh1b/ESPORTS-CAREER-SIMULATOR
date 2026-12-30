@@ -65,14 +65,14 @@ func _regularity(c: Dictionary) -> void:
 	var seen := {}
 	for tier in Divisions.TIERS:
 		var slots := Data.division_slots(c,tier,[])
-		assert(slots.size()==16)
+		assert(slots.size()==(17 if tier=="T2" else 16))
 		for tag in slots:
 			assert(not seen.has(tag))
 			assert(Data.current_tier(c,tag)==tier)
 			seen[tag]=true
 		var draw := Activity.entrants(slots,12)
 		assert(draw.size()==3 and draw[0]!=draw[1] and draw[0]!=draw[2] and draw[1]!=draw[2])
-	assert(seen.size()==48)
+	assert(seen.size()==49)
 
 func _fixture(tag: String) -> Dictionary:
 	return {"day":88,"world_seed":23,"tournaments":{},

@@ -5,6 +5,7 @@ const K = preload("res://scripts/hltv_teams/kit.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Rules = preload("res://scripts/hltv_scene_ui.gd")
 const Detail = preload("res://scripts/hltv_teams/detail.gd")
+const Strength = preload("res://scripts/hltv_teams/strength.gd")
 const Titles = preload("res://scripts/hltv_teams/titles.gd")
 const Community = preload("res://scripts/hltv_teams/community.gd")
 const COMMUNITY := ["MIXES","GENERATIONS","NEWS"]
@@ -13,14 +14,14 @@ const MapMeta = preload("res://scripts/hltv_statistics/map_meta.gd")
 const News = preload("res://scripts/hltv_teams/news_live.gd")
 const ALL_TEAMS := "ALL_TEAMS"
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],[ALL_TEAMS,"Все команды",176],["MIXES","Миксы",109]]
-const SORT := [["rank","По месту в мире"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
+const SORT := [["rank","По месту в мире"],["power","По боевой силе"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"],["ovr","По OVR состава"]]
 const CYCLE_HELP := "После 16 выпусков кубков две лучшие команды T3 и T2 поднимаются, две худшие из T1 и T2 вылетают.\nПо три участия на клуб: 100 / 60 / 25 очков за место, без множителя тира.\nПри равенстве: победы в сериях, разница карт, разница раундов, жеребьёвка."
 const POINTS_HELP := "Мировой рейтинг за 112 дней. В новых кубках важны место, призовые и победы над сильными соперниками. Без сыгранных побед очков нет.\nПосле 28 дней вес результата снижается. T1 ×3, T2 ×1, T3 ×0,5. Общий предел T2 и T3 — 240.\nИнвайты получают клубы с очками. T1 — до четырёх, T2 — до двух начиная с №13 в мире. T3 — открытый отбор."
-const RANK_HELP := "Место среди клубов всех тиров. Фильтры и поиск не меняют места.\nПри равенстве очков учитываются трофеи, затем сила состава и тег.\n"+POINTS_HELP
+const RANK_HELP := "Место среди клубов всех тиров определяют турнирные очки. Сортировка меняет только порядок строк.\nПри равенстве очков учитываются трофеи, затем клубный рейтинг с учётом ELO и тег.\n"+POINTS_HELP
 const LEFT_TOP := 136.0
 const FOOT := 63.0
 const BASE_MIN_HEIGHT := 730.0
-const METRICS := ["rank","name","points","rating","elo"]
+const METRICS := ["rank","name","points","ovr","elo"]
 var data: Dictionary
 var view_state: Dictionary
 var batch: Timer
@@ -70,6 +71,7 @@ func _state() -> Dictionary:
 	return view_state
 
 func _sort_index() -> int:
+	if view_state.get("sort")=="rating": return 1
 	for i in SORT.size():
 		if SORT[i][0]==view_state.get("sort","rank"): return i
 	return 0
@@ -284,9 +286,7 @@ func _filters() -> void:
 	K.icon(box,"sort",15,15,23,K.MUTED)
 	sort_widget=OptionButton.new()
 	sort_widget.name="HLTVSceneSort"
-	for spec in SORT:
-		sort_widget.add_item(spec[1])
-	sort_widget.get_popup().set_item_tooltip(0,RANK_HELP)
+	_fill_sort()
 	sort_widget.fit_to_longest_item=false
 	sort_widget.add_theme_font_override("font",K.REG)
 	sort_widget.add_theme_font_size_override("font_size",21)
@@ -319,6 +319,13 @@ func _query(value: String) -> void:
 	_reset_page()
 	debounce.start()
 
+func _fill_sort() -> void:
+	var tips:={"rank":RANK_HELP,"power":Strength.POWER_HELP,"ovr":Strength.OVR_HELP,"points":POINTS_HELP}
+	for spec in SORT:
+		sort_widget.add_item(spec[1])
+		if tips.has(spec[0]):
+			sort_widget.get_popup().set_item_tooltip(sort_widget.item_count-1,tips[spec[0]])
+
 func _sort(index: int) -> void:
 	_state()["sort"]=str(SORT[index][0])
 	_reset_page()
@@ -331,13 +338,17 @@ func _table_header() -> void:
 		K.txt(left,"Составы клубов   ·   # место в мире   ·   ELO   /   K/D   /   RTG",30,86,leftw-60,48,17,K.MUTED,true)
 	else:
 		var labels:Array=["В мире","Команда","Очки","OVR","Ср. ELO"] if not board else ["В мире","Клуб","Тир","Очки","OVR","В / Серии","Трофеи"]
-		var keys:Array=METRICS if not board else ["rank","name","","points","rating","wins","titles"]
+		var keys:Array=METRICS if not board else ["rank","name","","points","ovr","wins","titles"]
 		var selected_key:=str(SORT[_sort_index()][0])
+		if selected_key=="power":
+			keys=keys.duplicate()
+			keys[4 if board else 3]="power"
+			labels[4 if board else 3]="Сила"
 		for i in labels.size():
 			var x:=float(cols[i])
 			var title:=str(labels[i])
 			var k:=str(keys[i])
-			var tip:=str({"elo":"Среднее ELO пяти игроков с действующим рейтингом FACEIT","rating":"Общая сила состава (OVR)","rank":RANK_HELP,"points":POINTS_HELP,"wins":"Победы / сыгранные серии"}.get(k,title))
+			var tip:=str({"elo":"Среднее ELO пяти игроков с действующим рейтингом FACEIT","ovr":Strength.OVR_HELP,"power":Strength.POWER_HELP,"rank":RANK_HELP,"points":POINTS_HELP,"wins":"Победы / сыгранные серии"}.get(k,title))
 			var w:=88 if not board else 94
 			var bx:=x-w/2 if i!=1 else x+26
 			if not k.is_empty():
@@ -361,6 +372,7 @@ func _value(a: Dictionary,k: String) -> int:
 		return roundi(total/5.0)
 	if k=="rank" and (a.get(k)==null or int(a[k])<1): return 99999
 	if a.get(k)==null: return -1
+	if k in ["ovr","power"]: return roundi(float(a[k])*10.0)
 	return int(a[k])
 
 func _comes_first(a: Dictionary,b: Dictionary) -> bool:
@@ -489,10 +501,12 @@ func _base_row(club: Dictionary,h: float) -> Button:
 	var b:=K.btn(body,"Показать состав: "+str(club.name),0,0,leftw-30,h,_choose.bind(club))
 	b.name="HLTVSceneTeam_"+tag
 	if club.own: b.tooltip_text="Ваш клуб: "+str(club.name)
+	b.tooltip_text+="\n"+Strength.hint(club)
 	if club.has("cycle_cups"):
 		b.tooltip_text += "\nТекущий цикл: кубки %d/3 · %d очк."%[club.cycle_cups,club.cycle_points]
 		if not str(club.previous_tier).is_empty():
 			b.tooltip_text += "\nПоследний переход: %s → %s"%[club.previous_tier,club.tier]
+	b.accessibility_name=b.tooltip_text
 	b.custom_minimum_size.y=h
 	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	return b
@@ -524,7 +538,7 @@ func _row(club: Dictionary,h: float) -> void:
 			K.block(b,mid-49,h*0.5+14,98,5,K.LINE,K.CLEAR,2)
 			var progress:=clampf(float(club.points)/high_score,0,1)
 			if progress>0: K.block(b,mid-49,h*0.5+14,maxf(3.0,98*progress),5,K.SKY,K.CLEAR,2)
-		K.txt(b,K.number(club,"rating"),at.call(4)-43,0,86,h,19,K.INK,false,K.MID)
+		K.txt(b,Strength.value(club,"power" if _sort_key=="power" else "ovr"),at.call(4)-43,0,86,h,19,K.INK,false,K.MID)
 		var played:=K.number(club,"wins")+" / "+K.number(club,"series") if club.has("wins") else "—"
 		K.txt(b,played,at.call(5)-69,0,138,h,19,K.INK,false,K.MID)
 		var trophies:=int(club.get("titles",-1))
@@ -547,7 +561,7 @@ func _row(club: Dictionary,h: float) -> void:
 	else:
 		K.txt(b,K.number(club,"points"),at.call(2)-50,0,100,h,25,K.WHITE,true,K.MID)
 		var mid:float=at.call(3)
-		K.txt(b,K.number(club,"rating"),mid-45,0,90,h,22,K.INK,false,K.MID)
+		K.txt(b,Strength.value(club,"power" if _sort_key=="power" else "ovr"),mid-45,0,90,h,22,K.INK,false,K.MID)
 		var avg:=_value(club,"elo")
 		K.txt(b,K.grouped(avg) if avg>=0 else "—",at.call(4)-65,0,130,h,23,K.INK,false,K.MID)
 	var chevron:=K.icon(b,"chev",w-21,h*0.5-10,20,K.DIM)
@@ -563,8 +577,9 @@ func _card(club: Dictionary) -> void:
 	var score:=K.number(club,"rank")
 	var rank:=K.txt(b,"#"+score if score!="—" else "—",14,4,66,54,22,K.SKY,true,K.MID)
 	K.pic(b,K.crest(club.tag,club.logo),84,8,42,42)
-	K.txt(b,_club_caption(club),144,3,w-506,54,20,K.WHITE,true)
-	K.txt(b,K.number(club,"points")+" очк.    ·    "+K.number(club,"rating")+" OVR",w-365,3,300,54,18,K.MUTED,false,K.END)
+	K.txt(b,_club_caption(club),144,3,w-458,54,20,K.WHITE,true)
+	K.txt(b,K.number(club,"points")+" очк.",w-310,2,250,25,16,K.MUTED,false,K.END)
+	K.txt(b,"OVR %s   ·   Сила %s"%[Strength.value(club,"ovr"),Strength.value(club,"power")],w-310,26,250,26,18,K.INK,false,K.END)
 	var chev:=K.icon(b,"chev",w-43,19,20,K.DIM)
 	var span:=(w-32)/5
 	for i in mini(5,club.lineup.size()):

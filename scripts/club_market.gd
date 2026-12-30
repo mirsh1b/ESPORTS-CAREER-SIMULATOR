@@ -3,6 +3,87 @@ extends "res://scripts/club_market/common.gd"
 const Tryouts = preload("res://scripts/club_tryouts.gd")
 const Lineup = preload("res://scripts/club_market/lineup.gd")
 const Transfers = preload("res://scripts/club_market/transfers.gd")
+const FORM_REVIEW_MAPS:=8
+const BRIDGE_DAYS:=14
+
+# Only the current stint counts. An old slump or a single bad map cannot
+# terminate a live deal. Short renewals also cover sparse legacy archives.
+static func _poor_form(d:Dictionary)->bool:
+	return int(d.get("maps",0))>=FORM_REVIEW_MAPS and float(d.get("form",1.0))<0.90
+
+static func _early_review(w:Dictionary,tag:String,d:Dictionary)->bool:
+	if not _poor_form(d) or Special.is_identity(str(d.id)): return false
+	var count:=0
+	var below:=0
+	var total:=0.0
+	for row in w.official.get(d.id,[]):
+		var event:Dictionary=row[5]
+		if int(row[0])<int(d.get("signed_day",0)) or event["a" if int(row[6])==0 else "b"]!=tag: continue
+		total+=float(row[1])
+		below+=int(float(row[1])<0.90)
+		count+=1
+		if count==6: break
+	# A busy global archive may retain fewer than six maps of this club.
+	return below>=4 and total/float(count)<0.85
+
+# An established starter can attract a full buyout on existing official
+# evidence. The ordinary negotiation route still requires a follow-up.
+static func _proven_starter(w:Dictionary,d:Dictionary,tier:int)->bool:
+	if int(d.maps)<8 or float(d.form)<1.05: return false
+	var dates:Dictionary={}
+	var maps:=0
+	var total:=0.0
+	for row in w.official.get(d.id,[]):
+		if row[2]!=d.role or int(row[4])<0 or int(row[0])<int(d.get("signed_day",0)): continue
+		dates[row[0]]=true
+		total+=float(row[1])-0.07*maxi(0,tier-int(row[4]))
+		maps+=1
+	return maps>=5 and dates.size()>=3 and total/maps>=1.05
+
+static func _available(c:Dictionary,p:Dictionary,day:int)->bool:
+	if not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p): return false
+	if Transfers._ac_excluded(p) or Injuries.blocked(p,day): return false
+	return not c.get("tournaments",{}).get("pending_people",{}).has(p.id)
+
+# No sale of the only specialist until a proven, affordable successor can
+# sign in this same pass. The buyer's shortlist stays separate from the seller.
+static func _successor(c:Dictionary,seller:Dictionary,d:Dictionary,w:Dictionary,index:Dictionary,fee:int)->Dictionary:
+	var tag:=str(seller.tag)
+	var tier:=int(seller.tier)
+	var role:=str(d.role)
+	var day:=int(w.day)
+	var cash:=int(seller.cash)+fee
+	var fixed:=wage_bill(c,tag)-int(d.daily)+int(OPERATIONS[tier])
+	var style:=int(Review.Staff.STAFF[tag][1])
+	var floor_grade:=Review.grade(w,index[d.id],role,tier,tag)-8.0
+	var best:Dictionary={}
+	for p in w.observed[role]:
+		if w.taken.has(p.id) or w.visiting.has(p.id) or not _available(c,p,day): continue
+		var r:=Review.report(w,p)
+		if not Review.current(r,day) or not Review.signing_standard(w,r,tier,tag): continue
+		if Board.readiness(r,role,day,tier,style)!=Board.PROVEN: continue
+		var grade:=Review.grade(w,p,role,tier,tag)
+		if grade<floor_grade: continue
+		var deal:=_new_deal(p,tier,role,day,0,cash)
+		if cash<14*(fixed+int(deal.daily)): continue
+		best=deal
+		floor_grade=grade
+	if not best.is_empty(): return best
+	# A seller can bridge a gap in recent footage with an experienced
+	# free agent. Never override current negative scouting evidence.
+	var standard:=float([0.89,0.98,1.08][tier])
+	for p in w.get("veterans",{}).get(role,[]):
+		if w.taken.has(p.id) or w.visiting.has(p.id) or not _available(c,p,day): continue
+		var r:=Review.report(w,p)
+		if int(r.pro)>0 and (not Review.signing_standard(w,r,tier,tag) or float(r.pro_mean)<standard): continue
+		var life:Dictionary=p.career_life
+		var rating:=float(life.pro_rating_sum)/float(life.pro_maps)
+		if rating<standard or rating<float(d.form)-0.25: continue
+		var deal:=_new_deal(p,tier,role,day,28,cash)
+		if cash<14*(fixed+int(deal.daily)): continue
+		best=deal
+		standard=rating
+	return best
 
 # A normal paid move requires a meaningful spell at the current club.
 # Renewals do not reset this clock. Legacy saves use the existing joined date.
@@ -14,8 +95,8 @@ static func transfer_eligible(p: Dictionary, deal: Dictionary, day: int, tier: i
 
 # An expiring first deal or a blocked path to the starting five can
 # open talks early. Protect the full settling period after a paid move.
-static func move_reason(p: Dictionary,d: Dictionary,day: int,source: int,target: int,other_maps: int) -> String:
-	if source>target or not pro_age_eligible(p,day) or day>=int(d.end): return ""
+static func move_reason(p: Dictionary,d: Dictionary,day: int,source: int,target: int,other_maps: int,backed:bool=false) -> String:
+	if source>target+int(backed) or not pro_age_eligible(p,day) or day>=int(d.end): return ""
 	if day<int(p.get("paid_move_lock_until",0)): return ""
 	var joined:=int(d.get("signed_day",p.get("career_life",{}).get("joined",day)))
 	var short_term:=int(d.end)-day<=14
@@ -30,12 +111,15 @@ static func move_reason(p: Dictionary,d: Dictionary,day: int,source: int,target:
 # Resolve both sides in the weekly market pass. A bidder has a hard
 # 14-day payroll reserve. The player can refuse the new wage, and a
 # seller can reject the bid or counter up to the contractual buyout.
-static func negotiate_move(d: Dictionary,day: int,source: int,target: int,reason: String,quote: int,available: int,gain: float) -> Dictionary:
+static func negotiate_move(d: Dictionary,day: int,source: int,target: int,reason: String,quote: int,available: int,gain: float,brand:int=0) -> Dictionary:
 	if reason.is_empty() or available<=0 or gain<=0.0: return {}
 	var wage:=int(d.daily)
 	var demand:=ceili(wage*(1.12 if source==target and reason!="ROTATION" else 1.03))
+	if source>target:
+		if brand==0: return {}
+		demand=ceili(wage*1.35)
 	var daily:=maxi(quote,demand)
-	if daily>ceili(quote*1.25): return {}
+	if daily>ceili(quote*(1.25 if brand==0 else 4.0)): return {}
 	var cap:=int(d.buyout)
 	if cap<=0: return {}
 	var remaining:=clampf(float(int(d.end)-day)/float(CONTRACT_DAYS[source]),0.0,1.0)
@@ -43,6 +127,9 @@ static func negotiate_move(d: Dictionary,day: int,source: int,target: int,reason
 	if reason=="ROTATION": floor_ratio*=0.80
 	var minimum:=maxi(1,ceili(cap*floor_ratio))
 	var budget:=mini(available-14*daily,roundi(daily*clampf(24.0+gain*2.0,24.0,45.0)))
+	if brand>0 and gain>=3.0 and available>=int(d.buyout)+14*daily:
+		budget=cap
+		minimum=cap
 	if budget<minimum: return {}
 	var bid:=mini(budget,roundi(cap*(0.33+0.45*remaining)))
 	var fee:=mini(cap,maxi(bid,minimum))
@@ -88,6 +175,137 @@ static func _sign_pick(c: Dictionary,s: Dictionary,b: Dictionary,choice: Diction
 	_event(s,day,"SIGN",id,"FREE",tag)
 	return true
 
+static func _complete_purchase(c:Dictionary,s:Dictionary,b:Dictionary,best_origin:String,best_deal:Dictionary,agreed:Dictionary,successor:Dictionary,reports:Dictionary,pool:Array,index:Dictionary,outgoing:Dictionary)->void:
+	var day:=int(reports.day)
+	var tier:=int(b.tier)
+	var tag:=str(b.tag)
+	var moved_today:Dictionary=reports.taken
+	var roster:Array=b.roster
+	var fee := int(agreed.fee)
+	var seller:Dictionary=s.clubs[best_origin]
+	if not successor.is_empty():
+		var replacement:Dictionary=index[successor.id]
+		seller.roster[seller.roster.find(best_deal)]=successor
+		pool.erase(replacement)
+		moved_today[successor.id]=true
+		Review.hired({"day":day,"official":reports.official,"work":{}},seller,replacement,successor.role,"REPLACE")
+		_event(s,day,"SIGN",successor.id,"FREE",best_origin)
+	else:
+		seller.roster.erase(best_deal)
+	outgoing[best_origin] = true
+	var bought := best_deal.duplicate(true)
+	bought["end"] = day+CONTRACT_DAYS[tier]
+	bought["signed_day"] = day
+	bought.erase("bcg_cover")
+	bought.role=agreed.role
+	bought.daily=agreed.daily
+	bought.buyout=int(agreed.daily)*35
+	bought.maps=0
+	bought.form=1.0
+	index[bought.id]["paid_move_lock_until"]=bought.end
+	# The outgoing starter only leaves once his replacement has signed.
+	roster.append(bought)
+	if not outgoing.has(tag):
+		for old in roster:
+			if old.role!=bought.role or not _early_review(reports,tag,old): continue
+			if c.get("tournaments",{}).get("pending_people",{}).has(old.id): continue
+			roster.erase(old)
+			outgoing[tag]=true
+			moved_today[old.id]=true
+			_event(s,day,"RELEASE",old.id,tag,"FREE")
+			break
+	Review.hired(reports,b,index[str(bought["id"])],str(bought["role"]),"TRANSFER")
+	moved_today[str(bought["id"])] = true
+	Transfers.transfer(c,best_origin,tag,fee)
+	_event(s,day,"TRANSFER",str(bought["id"]),best_origin,tag,fee)
+	s.news[0]["agreement"]=agreed
+
+# Older worlds already distributed these people among other clubs. Give
+# the new organisation one contract cycle to assemble its original five.
+static func _bcg_search(c:Dictionary,s:Dictionary,b:Dictionary,w:Dictionary,pool:Array,index:Dictionary,outgoing:Dictionary)->bool:
+	var plan:Dictionary=b.bcg_recruitment_v1
+	var day:=int(w.day)
+	if day>=int(plan.until) or plan.pending.is_empty(): return false
+	var tier:=int(b.tier)
+	var seats:=Vacancy.seats(c,b,day)
+	if seats.is_empty(): return false
+	for id in plan.pending.duplicate():
+		var p:Dictionary=index.get(id,{})
+		plan.reviews[id]={"day":day,"status":"UNAVAILABLE"}
+		var review:Dictionary=plan.reviews[id]
+		if p.is_empty() or w.taken.has(id) or w.visiting.has(id) or not _available(c,p,day): continue
+		if p.has("generation_v2") or p.get("is_alias",false): continue
+		var seller:Dictionary={}
+		var deal:Dictionary={}
+		for team in s.clubs.values():
+			for member in team.roster:
+				if member.id==id:
+					seller=team
+					deal=member
+					break
+			if not seller.is_empty(): break
+		if is_same(seller,b):
+			plan.pending.erase(id)
+			review.status="SIGNED"
+			continue
+		if day<int(p.get("paid_move_lock_until",0)):
+			review.status="LOCKED"
+			continue
+		var role:String=BCG_ROLES[id]
+		Review.observe(w,p,role)
+		if not Review.signing_standard(w,Review.report(w,p),tier,"BCG"):
+			review.status="FORM"
+			continue
+		var release:Dictionary={}
+		if not outgoing.has("BCG"):
+			for old in b.roster:
+				if BCG_ROLES.has(old.id) or w.taken.has(old.id): continue
+				if c.get("tournaments",{}).get("pending_people",{}).has(old.id): continue
+				if old.role==role and (old.get("bcg_cover",false) or int(old.end)<=day):
+					release=old
+					break
+		if int(seats.seats)==0 and release.is_empty():
+			review.status="FULL"
+			continue
+		if seller.is_empty():
+			if not pool.has(p): continue
+			if not _sign_pick(c,s,b,{"person":p,"role":role},pool,w):
+				review.status="BUDGET"
+				continue
+		else:
+			if outgoing.has(seller.tag) or seller.roster.size()<5: continue
+			var source:=int(seller.tier)
+			var reason:=move_reason(p,deal,day,source,tier,0,true)
+			if reason.is_empty():
+				review.status="CONTRACT"
+				continue
+			var quote:=salary_quote(p,tier,role,int(b.cash),float(deal.form),int(deal.maps))
+			quote=maxi(quote,ceili(1.5*int(deal.daily)))
+			var available:=int(b.cash)-14*(wage_bill(c,"BCG")+int(OPERATIONS[tier]))
+			var terms:=negotiate_move(deal,day,source,tier,reason,quote,available,5.0,backing("BCG"))
+			if terms.is_empty() or int(terms.fee)!=int(deal.buyout):
+				review.status="BUDGET"
+				continue
+			terms.role=role
+			var cover:Dictionary={}
+			var reserve:bool=seller.roster.any(func(m):return m.id!=id and m.role==deal.role and _available(c,index.get(m.id,{}),day))
+			if not reserve or seller.roster.size()==5:
+				cover=_successor(c,seller,deal,w,index,int(terms.fee))
+				if cover.is_empty():
+					review.status="NO_COVER"
+					continue
+			if not release.is_empty(): outgoing["BCG"]=true
+			_complete_purchase(c,s,b,seller.tag,deal,terms,cover,w,pool,index,outgoing)
+		if not release.is_empty():
+			b.roster.erase(release)
+			outgoing["BCG"]=true
+			w.taken[release.id]=true
+			_event(s,day,"RELEASE",release.id,"BCG","FREE")
+		plan.pending.erase(id)
+		review.status="SIGNED"
+		return true
+	return false
+
 static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneTree = null) -> void:
 	var s := state(c)
 	var scan_started:=Time.get_ticks_usec()
@@ -98,9 +316,11 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 	var scouting:=Scout.start(day)
 	reports["eligible"]={}
 	reports["observed"]={}
+	reports["veterans"]={}
 	for role in Roles.ROLES:
 		reports["eligible"][role]=[]
 		reports["observed"][role]=[]
+		reports["veterans"][role]=[]
 	# The player's live deal is separate from the NPC payroll. Count the
 	# occupied position, without appending to / changing a real roster.
 	var contract: Dictionary=c.get("pro_career",{}).get("contract",{})
@@ -114,6 +334,10 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 			await tree.process_frame
 			scan_started=Time.get_ticks_usec()
 		Lineup._consider_candidate(reports,p,"",true)
+		var history:Dictionary=p.get("career_life",{})
+		var primary:=ClubRoles.preferred(p)
+		if int(history.get("pro_maps",0))>=12 and history.has("pro_rating_sum") and reports.veterans.has(primary):
+			reports.veterans[primary].append(p)
 		Scout.observe(scouting,p,reports)
 	scouting.erase("reports")
 	s["scouting_v1"]=scouting
@@ -131,7 +355,22 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 	# Emergency replacements (retirement, sanctions) are independent.
 	var outgoing := {}
 	var slice_started := Time.get_ticks_usec()
-	for tag in s["clubs"]:
+	# Submit the named launch bids before the open weekly search consumes
+	# free successors. Normal bids keep their usual club priority.
+	var launch_signed:=false
+	if s.clubs.has("BCG"):
+		reports["work"]={"ids":{},"roles":[],"with_maps":0,"with_official":0}
+		launch_signed=_bcg_search(c,s,s.clubs.BCG,reports,pool,index,outgoing)
+		if launch_signed: Review.finish_club(reports,s.clubs.BCG)
+	var bidders:Array=s.clubs.keys()
+	var appeal:Dictionary={}
+	for tag in bidders:
+		appeal[tag]=int(s.clubs[tag].tier)*2+backing(tag)+prestige(tag,reports.titles)
+	bidders.sort_custom(func(a,b):
+		if appeal[a]!=appeal[b]: return appeal[a]>appeal[b]
+		if s.clubs[a].cash!=s.clubs[b].cash: return s.clubs[a].cash>s.clubs[b].cash
+		return a<b)
+	for tag in bidders:
 		if tree != null and Time.get_ticks_usec()-slice_started >= 8000:
 			await tree.process_frame
 			slice_started = Time.get_ticks_usec()
@@ -154,13 +393,15 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var signed_day := int(d.get("signed_day",life.get("joined",day)))
 				var solo_end := signed_day+Special.TEAM_TERM_DAYS
 				d["end"]=mini(int(d.get("end",solo_end)),solo_end)
-			if day < int(d["end"]):
-				continue
+			var early:=day<int(d.end)
+			if early and (outgoing.has(tag) or not _early_review(reports,tag,d)): continue
 			if c.get("tournaments",{}).get("pending_people",{}).has(str(d["id"])): continue
 			var role_count := 0
+			var covered:=false
 			for member in roster:
 				if member["role"] == d["role"]:
 					role_count += 1
+					if member.id!=d.id and index.has(member.id) and _available(c,index[member.id],day): covered=true
 			var threshold:=Review.grade(reports,p,str(d["role"]),tier,str(tag))+3.0
 			var succession:={"role":str(d["role"]),"kind":"RENEW","division":Vacancy.DIVISIONS[tier],
 				"coverage":role_count,"appointed":maxi(0,Vacancy._whole(d.get("signed_day")))}
@@ -190,7 +431,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 					d["end"]=day+7
 				continue
 			# Preserve a legal five even during financial trouble; release extras or replace expired starters.
-			if role_count > 1 and roster.size()>5 and (float(d["form"]) < 0.95 or int(b["cash"]) < 0):
+			if covered and roster.size()>5 and (float(d["form"]) < 0.95 or int(b["cash"]) < 0):
 				if outgoing.has(tag):
 					d["end"] = day+7
 					continue
@@ -199,6 +440,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				if not p.is_empty():
 					moved_today[str(p["id"])] = true
 				_event(s,day,"RELEASE",str(d["id"]),tag,"FREE")
+				Board.stage(reports,str(d.role),"RELEASED")
 			elif not candidate.is_empty():
 				var next := _new_deal(candidate,tier,str(d["role"]),day,0,maxi(0,int(b["cash"])))
 				if affordable(c,tag,maxi(0,int(next["daily"])-int(d["daily"]))):
@@ -214,8 +456,13 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 						moved_today[str(p["id"])] = true
 					_event(s,day,"RELEASE",str(d["id"]),tag,"FREE")
 					_event(s,day,"SIGN",str(candidate["id"]),"FREE",tag)
-				else:
-					d["end"] = day+14
+				elif not early:
+					d["end"] = day+BRIDGE_DAYS
+			elif early:
+				continue
+			elif _poor_form(d):
+				d["end"]=day+BRIDGE_DAYS
+				Board.stage(reports,str(d.role),"FOLLOW")
 			else:
 				var renewed := salary_quote(p,tier,str(d["role"]),int(b["cash"]),float(d["form"]),int(d["maps"])) if not p.is_empty() else int(d["daily"])
 				if affordable(c,tag,maxi(0,renewed-int(d["daily"]))):
@@ -224,6 +471,8 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				d["end"] = day+CONTRACT_DAYS[tier]
 				Board.stage(reports,str(d["role"]),"RENEWED")
 				_event(s,day,"RENEW",str(d["id"]),tag,tag)
+		if tag=="BCG" and launch_signed:
+			continue
 		reports["referrals"]=Tryouts.recommendations(c,b,by_uid,index,day)
 		var added:=Tryouts.review(c,s,b,reports,pool,index)
 		var squad:=Review.squad(reports,b,index)
@@ -269,8 +518,10 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 		var best_deal: Dictionary = {}
 		var best_origin := ""
 		var agreed: Dictionary={}
+		var successor: Dictionary={}
 		var available:=int(b.cash)-14*(wage_bill(c,str(tag))+int(OPERATIONS[tier]))
 		var targets: Dictionary={}
+		var brand:=backing(tag)
 		var best_value := float(challenger.get("gain",0.0))
 		for other in s["clubs"]:
 			if tree != null and Time.get_ticks_usec()-slice_started >= 8000:
@@ -279,30 +530,33 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 			if other == tag or outgoing.has(other):
 				continue
 			var seller: Dictionary = s["clubs"][other]
-			if int(seller["tier"]) > tier or seller["roster"].size() <= 5:
+			if int(seller["tier"]) > tier+int(brand>0) or seller["roster"].size() < 5:
 				continue
 			for d in seller["roster"]:
 				var need:=Vacancy.position(openings,str(d["role"]))
 				if need.is_empty() or need["kind"]=="RENEW": continue
-				var same_role := 0
+				var has_reserve := false
 				var other_maps := 0
 				for mate in seller["roster"]:
-					if mate["role"] == d["role"]:
-						same_role += 1
-						if mate.id!=d.id: other_maps=maxi(other_maps,int(mate.get("maps",0)))
-				if same_role < 2:
-					continue
+					if mate.role!=d.role or mate.id==d.id: continue
+					other_maps=maxi(other_maps,int(mate.get("maps",0)))
+					if index.has(mate.id) and _available(c,index[mate.id],day): has_reserve=true
+				var needs_cover:bool=not has_reserve or seller.roster.size()==5
 				var p: Dictionary = index.get(str(d["id"]),{})
-				if Special.is_identity(str(d.get("id",""))) or (not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)) or c.get("tournaments",{}).get("pending_people",{}).has(str(d["id"])) or moved_today.has(str(d["id"])):
+				if Special.is_identity(str(d.id)) or moved_today.has(d.id) or not _available(c,p,day):
 					continue
-				var reason:=move_reason(p,d,day,int(seller.tier),tier,other_maps)
+				var reason:=move_reason(p,d,day,int(seller.tier),tier,other_maps,brand>0)
 				if reason.is_empty(): continue
+				# A regular at a more prestigious club prefers to stay.
+				# A major sponsor can compensate with a personal premium.
+				var premium:bool=appeal[other]>appeal[tag] and reason!="ROTATION" and float(d.form)>=1.05
+				if premium and brand<2: continue
 				var target_role:=str(d["role"])
-				if Injuries.blocked(p,day) or Transfers._ac_excluded(p): continue
 				var value:=Review.grade(reports,p,target_role,tier,str(tag))
 				Review.observe(reports,p,target_role)
 				var proof:=Review.report(reports,p)
 				if not Review.current(proof,day): continue
+				if not Review.signing_standard(reports,proof,tier,str(tag)): continue
 				var style:=int(Review.Staff.STAFF[tag][1])
 				var sample:=Board.sample(proof,target_role,day)
 				if not Board.direct(sample,need,Board.level(sample,day,tier,style)): continue
@@ -310,43 +564,39 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var minimum:=maxf(Review.role_baseline(squad,target_role),local_best+5.0)
 				var gain:=value-minimum+Vacancy.priority(need)
 				if value<=minimum or gain<=best_value: continue
+				# Unaffordable stars must not crowd attainable starters off the shortlist.
+				if brand>0:
+					var estimate:=salary_quote(p,tier,target_role,int(b.cash),float(d.form),int(d.maps))
+					if premium: estimate=maxi(estimate,ceili(1.50*int(d.daily)))
+					if negotiate_move(d,day,int(seller.tier),tier,reason,estimate,available,gain,brand).is_empty(): continue
 				if not targets.has(target_role): targets[target_role]=[]
 				Review.nominate(targets[target_role],{"id":p.id,"person":p,"deal":d,"origin":other,
-					"source":seller.tier,"reason":reason,"need":need},gain,str(tag))
+					"source":seller.tier,"premium":premium,"reason":reason,"need":need,"needs_cover":needs_cover},gain,str(tag))
 		for target_role in targets:
 			var picks: Array=targets[target_role]
 			var desk:=Board.transfer_round(reports,b,picks[0][1].need)
 			for pick in picks:
 				var entry: Dictionary=pick[1]
 				var gain:=float(pick[0])
-				if not Board.transfer_ready(desk,reports,str(tag),str(entry.id),tier): continue
+				var follow_up:=Board.transfer_ready(desk,reports,str(tag),str(entry.id),tier)
+				if not follow_up and (brand==0 or not _proven_starter(reports,entry.deal,tier)): continue
 				if gain<=best_value: continue
 				var d: Dictionary=entry.deal
 				var quote:=salary_quote(entry.person,tier,target_role,int(b.cash),float(d.form),int(d.maps))
-				var terms:=negotiate_move(d,day,int(entry.source),tier,entry.reason,quote,available,gain)
-				if terms.is_empty(): continue
+				if entry.premium: quote=maxi(quote,ceili(1.50*int(d.daily)))
+				var terms:=negotiate_move(d,day,int(entry.source),tier,entry.reason,quote,available,gain,brand)
+				if terms.is_empty() or (not follow_up and int(terms.fee)<int(d.buyout)): continue
+				var cover:Dictionary={}
+				if entry.needs_cover:
+					cover=_successor(c,s.clubs[entry.origin],d,reports,index,int(terms.fee))
+					if cover.is_empty(): continue
+				successor=cover
 				best_value=gain
 				best_deal=d
 				best_origin=entry.origin
 				agreed=terms
 		if not best_deal.is_empty():
-			var fee := int(agreed.fee)
-			s["clubs"][best_origin]["roster"].erase(best_deal)
-			outgoing[best_origin] = true
-			var bought := best_deal.duplicate(true)
-			bought["end"] = day+CONTRACT_DAYS[tier]
-			bought["signed_day"] = day
-			bought.daily=agreed.daily
-			bought.buyout=int(agreed.daily)*35
-			bought.maps=0
-			bought.form=1.0
-			index[bought.id]["paid_move_lock_until"]=bought.end
-			roster.append(bought)
-			Review.hired(reports,b,index[str(bought["id"])],str(bought["role"]),"TRANSFER")
-			moved_today[str(bought["id"])] = true
-			Transfers.transfer(c,best_origin,tag,fee)
-			_event(s,day,"TRANSFER",str(bought["id"]),best_origin,tag,fee)
-			s.news[0]["agreement"]=agreed
+			_complete_purchase(c,s,b,best_origin,best_deal,agreed,successor,reports,pool,index,outgoing)
 		elif not challenger.is_empty():
 			_sign_pick(c,s,b,challenger,pool,reports)
 		Review.finish_club(reports,b)
@@ -489,7 +739,7 @@ static func advance(c: Dictionary, through_day: int = -1, tree: SceneTree = null
 			for d in b["roster"]:
 				wages += int(d["daily"])
 				if index.has(str(d["id"])): Chronicle.salary(index[str(d["id"])],day,int(d["daily"]))
-			_post_club(b,"sponsor",SPONSOR[tier],day)
+			_post_club(b,"sponsor",sponsor_daily(b),day)
 			_post_club(b,"operations",-OPERATIONS[tier],day)
 			_post_club(b,"wages",-wages,day)
 		if day-int(s["last_market"]) >= 7:

@@ -116,7 +116,7 @@ func _row(e:Dictionary,i:int)->void:
 	var amount:=int(e.get("prize",0)) if Sheet.recorded(e.get("prize")) else -1
 	U.label(prize,"$"+U.Kit.grouped(amount) if amount>=0 else "—",20,U.GOLD,true,1)
 	var pay:="На игрока" if amateur else "Призовой фонд"
-	if not amateur and not winner.is_empty() and amount>0 and e.get("format","")!="PLAYOFF_8":
+	if not amateur and not winner.is_empty() and amount>0 and e.get("format","") not in ["PLAYOFF_8","GSL_16"]:
 		pay="Победителю $"+U.Kit.grouped(roundi(amount*.6))
 	U.label(prize,pay,15,U.MUTED,false,1)
 	var key:="OpenCircuitArchive_%d_%d"%[start,i] if amateur else "TournamentArchiveTitle_"+tier+"_"+str(edition)

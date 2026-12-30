@@ -27,6 +27,7 @@ static func build(ui,parent:Control,event:Dictionary,slots:Array,stage:int,route
 	var key:="%s:%d:%d"%[event.tier,event.get("edition",0),event.get("start",0)]
 	var inv:=Sheet.flow(desk,15)
 	Sheet.cell(ui,inv,"Инвайты",0,K.MUTED,false,K.START,17)
+	var groups:bool=event.get("format")=="GSL_16"
 	var direct:Array=event.get("direct",[])
 	for tag in direct:
 		var b:=D.action(ui,inv,Names.club_display_name(tag),Callable(ui,"_open_club_page").bind(tag))
@@ -36,7 +37,9 @@ static func build(ui,parent:Control,event:Dictionary,slots:Array,stage:int,route
 		b.disabled=Sheet.locked(ui)
 		b.tooltip_text="Прямой инвайт · "+b.text
 	if direct.is_empty():Sheet.cell(ui,inv,"Открытый отбор" if event.has("invite_ranks") else "Ожидается жеребьёвка",0,K.INK,true,K.START,16)
-	if event.has("invite_ranks"):
+	if groups:
+		Sheet.cell(ui,inv,"4 группы GSL · по 2 команды в плей-офф",0,K.MUTED,false,K.START,17)
+	elif event.has("invite_ranks"):
 		var count:=Sheet.cell(ui,inv,"Мест через отбор  %d"%(8-direct.size()),0,K.MUTED,false,K.START,17)
 		count.tooltip_text="Места получают лучшие по рейтингу победители BO1 без инвайта. Поражение не отменяет прямой инвайт."
 		count.mouse_filter=Control.MOUSE_FILTER_PASS
@@ -70,11 +73,13 @@ static func build(ui,parent:Control,event:Dictionary,slots:Array,stage:int,route
 					m={"a":recorded.a,"b":recorded.b,"maps":[{"map":recorded.map,"a":recorded.score_a,"b":recorded.score_b,"report_id":serial}]}
 			var status: String={"PENDING":"В расписании","PLAYED":"Завершён","WALKOVER":"Технический итог","VOID":"Итог не подтверждён"}.get(state,"Нет данных")
 			games.append({"stage":0,"slot":q,"day":stamp,"hour":Calendar.clock_text(P.LifeTime.FIXTURE_TIME),"data":m,"status":status,"active":active,"pending":state=="PENDING","winner":q.get("winner","") if state in ["PLAYED","WALKOVER"] else ""})
-		if qualifiers.is_empty() and int(event.get("qualifier_day",0))>0:
+		if qualifiers.is_empty() and int(event.get("qualifier_day",0))>0 and not (groups and event.tier=="T3"):
 			games.append({"stage":0,"slot":{},"day":event.qualifier_day,"hour":Calendar.clock_text(P.LifeTime.FIXTURE_TIME),"data":{},"status":"Пары не объявлены","active":false,"pending":event.qualifier_day>=ui.career.day,"winner":""})
-	for i in range(1,4):
+	var phases:=["OPEN","UPPER","LOWER","DECIDER","QF","SF","FINAL"] if groups else ["QF","SF","FINAL"]
+	for code in phases:
+		var i:=P.Stages.find(code)
 		if stage>=0 and stage!=i:continue
-		for slot in P.stage_slots(slots,P.Stages[i]):
+		for slot in P.stage_slots(slots,code):
 			var m:=P.match_for(slot,receipts)
 			var in_play:Dictionary=live.get("slots",{}).get(str(slot.id),{}) if m.is_empty() else {}
 			var active:=not in_play.is_empty()
@@ -105,7 +110,11 @@ static func _row(ui,rows:Control,game:Dictionary,go:Callable,details:Callable,ke
 	line.custom_minimum_size.y=72
 	var date:=Sheet.cell(ui,line,D.date(game.day).left(5)+"   "+str(game.hour) if game.day>0 else "—",147,K.MUTED,false,K.MID,17)
 	date.tooltip_text=D.date(game.day)
-	Sheet.cell(ui,line,P.StageTitles[game.stage],155,K.INK,false,K.START,17)
+	var caption:String=P.StageTitles[game.stage]
+	if game.stage<0:
+		var group:=int(slot.slot)/2 if slot.stage=="OPEN" else int(slot.slot)
+		caption="ABCD"[group]+" · "+str(preload("res://scripts/pro_circuit.gd").STAGES[slot.stage])
+	Sheet.cell(ui,line,caption,155,K.INK,false,K.START,17)
 	Sheet.cell(ui,line,"BO%d"%int(slot.get("best_of",1)),47,K.MUTED,false,K.START,15)
 	var pair:=Sheet.row(line,7)
 	pair.size_flags_stretch_ratio=1.5

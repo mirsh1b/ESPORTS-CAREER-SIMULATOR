@@ -128,6 +128,8 @@ func _mail_action(action: String,id: int) -> void:
 		var ok := false
 		if not active.is_empty() and action in ["accept","decline"]:
 			match str(m["kind"]):
+				"BATTLE":
+					ok=preload("res://scripts/streamers_battle.gd").reply(scene.career,m,action=="accept")
 				"INTRO":
 					if State.FaceitAccounts.active_id(scene.career)=="main" and State.FaceitAccounts.signed_in(scene.career):
 						ok=State.FaceitRules.respond_friend(scene.career,str(m["tag"]),action=="accept")

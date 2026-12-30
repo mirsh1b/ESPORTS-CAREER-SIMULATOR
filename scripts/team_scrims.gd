@@ -121,6 +121,7 @@ static func time_options(c: Dictionary,day: int) -> Dictionary:
 		elif int(c.pro_career.get("bench_since",0))>0: why="Сейчас ты в запасе."
 		elif Team.Injuries.blocked(c,day): why="Сначала восстановись после травмы."
 		elif Slots.on_day(c,day).size()>=2: why="Две карты уже согласованы."
+		elif at+Slots.LENGTH>Team.LifeTime.PREP_START and preload("res://scripts/battle_schedule.gd").maps(c,day,"you",true)>0: why="Время зарезервировано под Streamers Battle."
 		elif official and at+Slots.LENGTH>Team.LifeTime.PREP_START: why="Время зарезервировано под официальный матч."
 		elif Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],at,Slots.LENGTH): why="Пересечение с другим праком."
 		else:
@@ -184,6 +185,7 @@ static func _request(c: Dictionary,rival: String,day: int,start: int,map_name: S
 	var pro:=not deal.is_empty()
 	if pro and day>=int(deal.end): return _reject("Контракт заканчивается до этого прака.")
 	if Team.Injuries.blocked(c,day): return _reject("Сначала восстановись после травмы.")
+	if start+Slots.LENGTH>Team.LifeTime.PREP_START and preload("res://scripts/battle_schedule.gd").maps(c,day,"you",true)>0: return _reject("Время зарезервировано под Streamers Battle.")
 	if Slots.on_day(c,day).size()>=2: return _reject("Уже согласованы две карты на этот день.")
 	if Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],start,Slots.LENGTH):
 		return _reject("Оставь время на отдых между праками.")

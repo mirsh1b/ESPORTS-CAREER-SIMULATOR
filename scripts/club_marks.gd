@@ -5,6 +5,7 @@ extends RefCounted
 const Data = preload("res://scripts/game_data.gd")
 const ROOT := "res://assets/team_marks/"
 const MARKS := {
+	"BCG":"illustrated/bcg.svg",
 	"LBC":"9ine.png",
 	"VRS042":"alliance.png",
 	"VRS015":"astralis.svg",

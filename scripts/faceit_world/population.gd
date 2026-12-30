@@ -128,9 +128,11 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 			players=ordered
 			career["faceit_players"]=players
 	# Append catalog additions to any intact historical prefix.
-	if extra_rows.is_empty() and players.size() >= BASE_POPULATION and players.size() < POPULATION:
-		var old_size := players.size()
-		if not _ordered_prefix(players,career).is_empty():
+	var old_size:=players.size()-extra_rows.size()
+	if old_size>=BASE_POPULATION and old_size<POPULATION:
+		# Preserve returned pros and staff at the tail while adding new catalog slots.
+		if not _ordered_prefix(players,career).is_empty() and players.slice(old_size)==extra_rows:
+			players.resize(old_size)
 			career["faceit_players"] = players
 			for slot in range(old_size,POPULATION):
 				var added := Generations.newcomer(career,slot,int(career.get("day",1))) if Generations.retired(career,Streamers.identity(slot)) else Migrations._streamer(career,slot)
@@ -140,6 +142,9 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 					var account_state := Accounts.state(career)
 					account_state["minted_elo"]=int(account_state.get("minted_elo",0))+int(added["elo"])
 				Chronicle.observe(added,int(career.get("day",1)),true)
+			for extra in extra_rows:
+				extra.population_slot=players.size()
+				players.append(extra)
 			career["streamer_expansion_v1"] = true
 			career["roster_expansion_v1"] = true
 	var intact := players.size() == expected_size
@@ -178,9 +183,9 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 			var old_database := not bool(career.get("nickname_pack_v2",false))
 			Nicknames.migrate(career)
 			if old_database:
-				if career.get("living_world",{}) is Dictionary:
+				if career.get("living_world") is Dictionary:
 					career["living_world"].erase("startup_schema_v3")
-				if career.get("club_market",{}) is Dictionary:
+				if career.get("club_market") is Dictionary:
 					career["club_market"].erase("startup_schema_v2")
 		Nicknames.migrate_similar(career)
 		Life.ensure(career)

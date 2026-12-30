@@ -79,7 +79,7 @@ func _initialize() -> void:
 		assert(pair.size()==2 and pair[0].job=="Тренер" and pair[1].job=="Скаут")
 		for slot in pair:
 			if not slot.has("id"):
-				assert(tag in ["VRS036","VRS011"] and slot.job=="Тренер")
+				assert(tag in ["VRS036","VRS011","BCG"] and slot.job=="Тренер")
 				continue
 			assert(Staff.is_staff(slot.id) and not ids.has(slot.id))
 			ids[slot.id]=true
@@ -147,7 +147,7 @@ func _initialize() -> void:
 	assert(lineup.size()==5 and Market.ClubRoles.unique(lineup))
 	for member in lineup: assert(team.has(member.id))
 	var people:=preload("res://scripts/link_people.gd")
-	assert(people._coaches(c).size()==46 and Staff.Catalog.SCOUT_IDS.size()==2 and people._scouts(c).size()==48)
+	assert(people._coaches(c).size()==46 and Staff.Catalog.SCOUT_IDS.size()==2 and people._scouts(c).size()==49)
 	assert(people.Occupations.describe({"id":coach},true).kind=="COACH")
 	assert(Staff.coach_tag({"id":coach,"is_alias":true})=="")
 	var parent:=Control.new()

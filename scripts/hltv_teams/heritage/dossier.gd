@@ -2,6 +2,7 @@ extends RefCounted
 const H=preload("res://scripts/hltv_teams/heritage/kit.gd")
 const K=preload("res://scripts/hltv_teams/kit.gd")
 const Detail=preload("res://scripts/hltv_teams/detail.gd")
+const Strength=preload("res://scripts/hltv_teams/strength.gd")
 const Titles=preload("res://scripts/hltv_teams/titles.gd")
 const Names=preload("res://scripts/game_data.gd")
 const Marks=preload("res://scripts/club_marks.gd")
@@ -68,11 +69,19 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 	var chance:="—"
 	if club.get("wins")!=null and int(club.get("series",0))>0:chance="%.0f%%"%(100.0*float(club.get("wins",0))/float(club.series))
 	var wins:="—" if club.get("wins")==null else K.number(club,"wins")+" / "+K.number(club,"series")
-	var vals:=[[38,"Победы",wins],[210,"Доля побед",chance],[367,"Сила состава",K.number(club,"rating")],[534,"Титулы",K.number(club,"titles")]]
-	for i in 4:
+	var vals:=[[38,104,"Победы",wins],[148,123,"Доля побед",chance],
+		[280,92,"OVR",Strength.value(club,"ovr")],[380,140,"Боевая сила",Strength.value(club,"power")],
+		[534,103,"Титулы",K.number(club,"titles")]]
+	for i in vals.size():
 		var a:Array=vals[i]
-		g.txt(a[1],a[0],326,155,34,15,H.MUTED)
-		g.txt(a[2],a[0],354,159,47,30,H.GOLD if i==3 else H.INK,H.BOLD)
+		var title_label:=g.txt(a[2],a[0],326,a[1],34,15,H.MUTED)
+		var number:=g.txt(a[3],a[0],354,a[1],47,29,H.GOLD if i==4 else H.INK,H.BOLD)
+		g.fit_name(title_label,12)
+		g.fit_name(number,17)
+		if i in [2,3]:
+			for label in [title_label,number]:
+				label.tooltip_text=(Strength.OVR_HELP if i==2 else Strength.POWER_HELP)+"\n"+Strength.hint(club)
+				label.mouse_filter=Control.MOUSE_FILTER_PASS
 	g.icon("cup",595,366,21,H.GOLD)
 	var id:="HLTVPreviewTrophies_"+str(club.tag)
 	var count:=int(club.get("titles",-1))

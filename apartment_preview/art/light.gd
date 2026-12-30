@@ -10,9 +10,9 @@ const FloorContacts := preload("res://apartment_preview/art/floor_contacts.gd")
 const ReadingLight := preload("res://apartment_preview/art/reading_light.gd")
 const CIRCUITS := {
 	"room": {"name":"комната", "base":Vector3(1.95,2.50,2.75), "switch":Vector3(3.90,1.45,3.155),
-		"normal":Vector3.LEFT, "drop":.290, "color":"ffc793", "power":1.55,"range":4.45,"angle":76.},
+		"normal":Vector3.LEFT, "drop":.290, "color":"ffb977", "power":1.55,"range":4.45,"angle":76.},
 	"kitchen": {"name":"кухня", "base":Vector3(5.4,2.50,1.20), "switch":Vector3(5.37,1.45,2.45),
-		"normal":Vector3.FORWARD, "drop":.414, "color":"ffce9d", "power":1.04,"range":3.35,"angle":73.},
+		"normal":Vector3.FORWARD, "drop":.414, "color":"ffbd7d", "power":1.04,"range":3.35,"angle":73.},
 	"hall": {"name":"прихожая", "base":Vector3(4.59,2.50,3.8), "switch":Vector3(4.0,1.45,5.215),
 		"normal":Vector3.RIGHT,"drop":.128,"color":"ffcb8b", "power":2.04,"range":3.45,"angle":72.},
 	"bath": {"name":"ванная", "base":Vector3(6.,2.50,4.2), "switch":Vector3(5.18,1.45,4.53),
@@ -90,20 +90,20 @@ func _environment() -> void:
 		# would smear the sunlit curtain across fingers and window reveals.
 		env.ssil_enabled = true
 		env.ssil_radius = .631
-		env.ssil_intensity = .82
+		env.ssil_intensity = .58
 		env.ssil_sharpness = .958
 		env.ssil_normal_rejection = .97
 		# Soft bloom only above display white. A lamp should keep its shape.
 		env.glow_enabled = true
 		env.glow_normalized = true
-		env.glow_intensity = .64
+		env.glow_intensity = .44
 		env.glow_strength = .87
 		env.glow_hdr_threshold = 1.22
 		env.glow_hdr_scale = 1.20
 		env.glow_bloom = .0
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.046
-	env.adjustment_saturation = 1.04
+	env.adjustment_saturation = .93
 	world.environment = env
 	add_child(world)
 
@@ -134,8 +134,8 @@ func _daylight() -> void:
 	# These weak fills have no shadow map. Their spheres must die inside
 	# the divider at x=3.90..4.00 and the kitchen return at z=2.45..2.55.
 	# Otherwise a blind in one room would visibly dim its neighbour.
-	_window("room",Vector3(1.60,1.66,.51),Vector3(1.56,1.48,1.93),.57,2.38,.213,2.39)
-	_window("kitchen",Vector3(5.441,1.58,.575),Vector3(5.391,1.366,1.016),.46,1.525,.19,1.48)
+	_window("room",Vector3(1.60,1.66,.51),Vector3(1.56,1.48,1.93),.49,2.38,.179,2.39)
+	_window("kitchen",Vector3(5.441,1.58,.575),Vector3(5.391,1.366,1.016),.38,1.525,.17,1.48)
 	# A broad forward lobe approximates emission from the screen, not an
 	# omnidirectional bulb that shines through its shell onto the paper.
 	# It lives on the same electrical channel, has no shadow atlas and is

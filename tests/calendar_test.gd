@@ -60,11 +60,11 @@ func _initialize() -> void:
 	Report.day(2,2,{"phase":"calendar","npc_matches_total":int(npc.matches)-before,"npc_condition_steps_total":int(npc.condition.steps)-prior_steps})
 	Clock.advance(c,Clock.MORNING)
 	# The Wednesday qualifier issues the draw one day before the first
-	# quarter-final. Validate the actual kick-off and the four scheduled pairs.
+	# group stage. Verify all eight opening matches in T1.
 	var events: Array=Cups.state(c).events
 	assert(c.day==3 and events.size()==3)
-	var event: Dictionary=events[0]
-	assert(event.start==c.day and event.matches.is_empty() and event.teams.size()==8)
+	var event: Dictionary=events.filter(func(e):return e.tier=="T1")[0]
+	assert(event.start==c.day and event.matches.is_empty() and event.teams.size()==16)
 	var kickoff:=Cups.Schedule.club_time(c,c.day)
 	Clock.advance(c,kickoff-Clock.TRAIN_MINUTES-int(s.minute))
 	assert(event.matches.is_empty())
@@ -84,15 +84,15 @@ func _initialize() -> void:
 	assert(Clock.state(occupied_player)["history"][0]["activity"] == "MISSED CLUB MATCH")
 	occupied_player.clear()
 	Clock.advance(club_player,Clock.TRAIN_MINUTES,false)
-	var played: Array=club_player.tournaments.events[0].matches.filter(func(m):return m.player_tag==tag)
+	var played: Array=club_player.tournaments.events.filter(func(e):return e.tier=="T1")[0].matches.filter(func(m):return m.player_tag==tag)
 	assert(played.size()==1 and int(ps.matches)==1 and club_clock.energy==80)
 	assert(club_clock.minute==kickoff+Clock.LifeTime.map_minutes(played[0].maps[0].round_count))
 	club_player.clear()
 	Clock.advance(c,Clock.TRAIN_MINUTES)
-	assert(c.tournaments.last_day==3 and event.matches.size()==4)
+	assert(c.tournaments.last_day==3 and event.matches.size()==8)
 	Clock.advance(c,60)
-	assert(event.matches.size()==4 and c.tournaments.events.size()==3)
-	print("PASS quarter-final reservations, actual duration and no duplicate maps")
+	assert(event.matches.size()==8 and c.tournaments.events.size()==3)
+	print("PASS group stage reservations, actual duration and no duplicate maps")
 	var seasonal := Data.fresh_career()
 	seasonal["day"] = Rules.SEASON_DAYS
 	World.ensure_world(seasonal)

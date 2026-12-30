@@ -1,4 +1,5 @@
 extends RefCounted
+const Strength=preload("res://scripts/hltv_teams/strength.gd")
 
 const Meetings = preload("res://scripts/hltv_teams/meetings.gd")
 const K = preload("res://scripts/hltv_teams/kit.gd")
@@ -93,11 +94,11 @@ static func _summary(panel: Control, club: Dictionary, w: float, h: float, send:
 	var band:=roundf(h*0.255)
 	var ratio:="—"
 	if int(club.get("series",0))>0: ratio="%.0f%%"%(100.0*float(club.wins)/float(club.series))
-	var specs:=[["Победы",K.number(club,"wins")+" / "+K.number(club,"series")],["Доля побед",ratio],["Сила состава",K.number(club,"rating")],["Титулы",K.number(club,"titles")]]
-	var unit:=w/4
-	for j in 4:
+	var specs:=[["Победы",K.number(club,"wins")+" / "+K.number(club,"series")],["Доля побед",ratio],["OVR",Strength.value(club,"ovr")],["Боевая сила",Strength.value(club,"power")],["Титулы",K.number(club,"titles")]]
+	var unit:=w/specs.size()
+	for j in specs.size():
 		K.txt(panel,specs[j][0],j*unit,4,unit,band*0.43,18 if h>425 else 15,K.MUTED,false,K.MID)
-		K.txt(panel,specs[j][1],j*unit,band*0.41,unit,band*0.52,30 if h>425 else 22,[K.WHITE,K.GREEN,K.WHITE,K.GOLD][j],true,K.MID)
+		K.txt(panel,specs[j][1],j*unit,band*0.41,unit,band*0.52,30 if h>425 else 22,[K.WHITE,K.GREEN,K.WHITE,K.WHITE,K.GOLD][j],true,K.MID)
 		if j>0: K.block(panel,j*unit,band*0.2,1,band*0.6,K.LINE)
 	K.block(panel,0,band-1,w,1,K.LINE)
 	var box:=Control.new()

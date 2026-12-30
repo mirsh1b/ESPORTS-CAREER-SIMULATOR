@@ -27,7 +27,7 @@ func _initialize() -> void:
 			seen[digest]=tag
 	for nickname in Marks.ALIASES:
 		if Marks.resolve(nickname)!=Marks.ALIASES[nickname]: issues.append("Alias: "+nickname)
-	if seen.size()!=48 or illustrated!=31: issues.append("Incomplete roster")
+	if seen.size()!=49 or illustrated!=32: issues.append("Incomplete roster")
 	if not Marks.resolve("unregistered mix").is_empty() or Art.logo("unregistered mix")==null:
 		issues.append("Unknown teams still need the procedural fallback")
 	for error in issues: push_error(error)

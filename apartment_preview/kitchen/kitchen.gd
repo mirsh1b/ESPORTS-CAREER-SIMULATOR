@@ -543,6 +543,13 @@ func _drink(t:float):
 	var rest_elbow:=_p(.253+.072*sip,-.318+.116*sip,-.112-.038*(1.-take))
 	_place_elbow(wrist,rest_elbow,drop,clearance,t)
 
+# Delivered bottles and cans share the cabinet's calibrated opener.
+func open_delivery(camera:Camera3D,item:Dictionary,time:float):
+	var previous:=_camera
+	_camera=camera
+	_open_cap(time,item,item.has("seal"))
+	_camera=previous
+
 func _open_cap(t:float,item:Dictionary,can:bool):
 	var drink:Node3D=item.root
 	var cap:Node3D=item.cap

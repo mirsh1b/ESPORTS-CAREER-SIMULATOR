@@ -47,6 +47,7 @@ static func sleep_blocks_arrival(c: Dictionary,p: Dictionary,day: int,minute: in
 # query. Full block lists remain available for calendar/planner displays.
 static func _pending_status(c: Dictionary,p: Dictionary,day: int,minute: int,background: bool,ignore_team_reservation: bool,fixtures: Fixtures.FixtureView = null) -> String:
 	if background or (minute>=LifeTime.PREP_START and minute<1440):
+		if c.has("streamers_battle") and preload("res://scripts/battle_schedule.gd").maps(c,day,str(p.get("id","")))>0: return "TEAM MATCH DAY"
 		# Club fixtures and amateur bookings are mutually exclusive. Read
 		# the live tag even for a bench player or a mid-day transfer.
 		var life: Dictionary=p.get("career_life",_EMPTY_READ)

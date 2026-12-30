@@ -1,4 +1,5 @@
 extends RefCounted
+const Battle=preload("res://scripts/streamers_battle.gd")
 const Housing = preload("res://scripts/housing.gd")
 const SimBatch=preload("res://scripts/simulation_batches.gd")
 const RosterLookup=preload("res://scripts/roster_lookup.gd")
@@ -127,7 +128,7 @@ static func mark_activity(c: Dictionary, kind: String, count: int = 1) -> void:
 
 static func booking_minute(c: Dictionary) -> int:
 	var day:=int(c["day"])
-	if AmateurCircuit.player_reserve(c,day)>0: return CUP_TIME
+	if Battle.reserve(c,day)>0 or AmateurCircuit.player_reserve(c,day)>0: return CUP_TIME
 	return Cups.Schedule.club_time(c,day)
 
 static func reason(c: Dictionary, kind: String, cup: bool = false, duration_override: int = -1,allow_withdraw: bool=false,npc_guest_ready: bool=false) -> String:
@@ -179,6 +180,12 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 	if kind == "TRAINING" and Attributes.remaining_practice(c) <= 0.00001:
 		return "Daily learning budget exhausted."
 	var kickoff:=booking_minute(c)
+	var battle_maps:=Battle.reserve(c,c.day)
+	if battle_maps>0 and minute<CUP_TIME:
+		if minute+duration>=CUP_TIME or (kind!="REST" and minute+duration>Battle.Schedule.PREP):
+			return "В 18:00 Streamers Battle. С 16:00 оставь время на сбор команды."
+		if kind!="REST" and (int(s.energy)<cost+MATCH_ENERGY*battle_maps or float(Form.ensure(c).fatigue)+12.0*battle_maps>=FATIGUE_LIMIT):
+			return "Побереги силы для Streamers Battle в 18:00."
 	if minute < kickoff and minute + duration >= kickoff and Cups.player_reserve(c, int(c["day"])) + AmateurCircuit.player_reserve(c,int(c["day"])) > 0:
 		return "В 18:00 матч микса. Оставь время на сбор команды." if AmateurCircuit.player_reserve(c,int(c["day"]))>0 else "В %s матч клуба. Оставь время на сбор команды."%clock_text(kickoff)
 	var team_slot:=TeamLife.next_session(c,int(c["day"]),minute+1 if kind=="TEAM SCRIM" else minute)
@@ -606,6 +613,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	if trace_max: phase_us=Time.get_ticks_usec()
 	if tree!=null: await Cups.finish_due(c,initial_at,tree)
 	else: Cups.finish_due(c,initial_at)
+	if remaining>0:
+		Cups.prepare_draw(c,int(c.day))
+		if not npc_only: Battle.prepare(c,int(c.day))
 	forced_until=maxi(forced_until,LifeTime.latest_end(c))
 	if tree!=null: await TeamLife.finish_due(c,initial_at,tree)
 	else: TeamLife.finish_due(c,initial_at)
@@ -754,11 +764,17 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var evening_started := Time.get_ticks_usec()
 			var start := stamp(c)
 			var before := int(ContractData.state(c)["matches"])
+			if club_due: Cups.prepare_draw(c,int(c["day"]))
 			var amateur_reserve := AmateurCircuit.player_reserve(c,int(c["day"])) if mix_due else 0
 			var reserve := (Cups.player_reserve(c,int(c["day"])) if club_due else 0)+amateur_reserve
+			var battle_reserve:=Battle.reserve(c,c.day) if mix_due and reserve==0 else 0
 			var regular := not Cups.Activity.regular_fixture(c,int(c["day"])).is_empty()
 			var initial_reserve:=1 if clock_driven and amateur_reserve==0 and reserve>0 else reserve
 			var allowed := not npc_only and not occupied and forced_until<=LifeTime.stamp(int(c["day"]),next_minute) and not Injuries.blocked(c,int(c["day"])) and reserve > 0 and int(s["energy"]) >= MATCH_ENERGY * initial_reserve and float(Form.ensure(c)["fatigue"]) + 12.0 * float(maxi(0, initial_reserve - 1)) < FATIGUE_LIMIT
+			var battle_played:=0
+			if mix_due and not npc_only and Battle.stage(c.day,c)>=0:
+				var available_for_show:bool=battle_reserve>0 and not occupied and forced_until<=at+step and not Injuries.blocked(c,c.day) and s.energy>=MATCH_ENERGY*battle_reserve and Form.ensure(c).fatigue+12*(battle_reserve-1)<FATIGUE_LIMIT
+				battle_played=await Battle.play(c,available_for_show,cup_live)
 			if club_due:
 				if tree!=null: await Cups.advance(c,allowed,tree,clock_driven)
 				else: Cups.advance(c,allowed,null,clock_driven)
@@ -790,14 +806,14 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			# One diagnostic per slow evening, not per frame or match.
 			if club_us+amateur_us>=150000:
 				print("CLOCK_SLOW %s day=%d club_ms=%.1f amateur_ms=%.1f"%[clock_text(next_minute),int(c["day"]),float(club_us)/1000.0,float(amateur_us)/1000.0])
-			var played := maxi(0, int(ContractData.state(c)["matches"]) - before) + amateur_played
+			var played := maxi(0, int(ContractData.state(c)["matches"]) - before) + amateur_played + battle_played
 			if played > 0:
 				add_energy(c, -MATCH_ENERGY * played)
 				s["matches"] = int(s["matches"]) + played
 				mark_activity(c,"MATCH",played)
 				s["matches_since_break"] = int(s["matches_since_break"]) + played
 				forced_until=maxi(forced_until,LifeTime.latest_end(c))
-				record(c,"AMATEUR CUP" if amateur_played>0 else ("OFFICIAL" if regular else "CLUB TOURNAMENT"),start,"%d maps"%played,forced_until)
+				record(c,"Streamers Battle" if battle_played>0 else "AMATEUR CUP" if amateur_played>0 else ("OFFICIAL" if regular else "CLUB TOURNAMENT"),start,"%d maps"%played,forced_until)
 			elif reserve > 0 and (not allowed or amateur_reserve>0):
 				if amateur_reserve>0:
 					for row in event.get("results",[]):
@@ -878,6 +894,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var season := Rules.sync_season(c)
 			if int(season["number"]) != previous_season:
 				record(c, "SEASON RESET", stamp(c), "%d · -%d ELO" % [int(season["number"]), int(season.get("last_reset", 0))])
+			# Publish qualifiers before the teams plan their new day.
+			Cups.prepare_draw(c,int(c.day))
+			if not npc_only: Battle.prepare(c,int(c.day))
 			var world_started:=Time.get_ticks_usec() if trace_max else 0
 			if tree!=null:
 				await World.advance_world(c,excluded,-1,tree,clock_driven,profile)

@@ -35,7 +35,7 @@ static func nearest(c: Dictionary,tag: String) -> Dictionary:
 				if Cups.Schedule.phase_on(event,day)<0: continue
 				for box in Cups.Schedule.series_on(event,day):
 					if box.state!="READY" or tag not in [box.a,box.b]: continue
-					var label:=str({"QF":"1/4 финала","SF":"Полуфинал","FINAL":"Финал"}[box.stage])
+					var label:=str(Cups.Circuit.STAGES.get(box.stage,"Группа"))
 					return {"day":day,"minute":box.minute,"opponent":box.b if tag==box.a else box.a,"title":cup_name(event)+"  ·  "+label}
 				continue
 			var stage: int=day-int(event.get("start",0))

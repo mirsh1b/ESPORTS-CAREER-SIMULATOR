@@ -27,6 +27,19 @@ func _run()->void:
 	if not check(board.find_child("HLTVNav_SCENE",true,false)==null and (board.find_child("HLTVNav_CLUBS",true,false) as Button).get_meta("hltv_nav_active"),"В навигации осталась лишняя вкладка"):return
 	var initial:int=board.data.teams.size()
 	if not check(initial>30 and board.rows.size()==30,"Неверная выдача"):return
+	var world_places:={}
+	for team in board.data.teams:
+		world_places[team.tag]=team.rank
+		if not check(team.get("ovr")!=null and team.get("power")!=null,"Пустые показатели клуба "+str(team.tag)):return
+	for metric in ["ovr","power","rank"]:
+		if not await click(board,"HLTVSort_"+metric):return
+		if not check(board.view_state.sort==metric,"Сортировка по заголовку "+metric):return
+		for i in range(1,board.rows.size()):
+			var prev:Dictionary=board.rows[i-1]
+			var curr:Dictionary=board.rows[i]
+			if not check(curr.rank==world_places[curr.tag] and (prev.rank<curr.rank if metric=="rank" else prev[metric]>=curr[metric]),"Неверный порядок клубов или место в мире"):return
+	if not check(board.rows[0].lineup.size()==5 and board.rows[0].lineup[0].has("roles"),"Досье не загрузило игроков"):return
+	print("HLTV PASS: OVR, боевая сила, места в мире и состав клуба")
 	await snap("ranking-1920")
 	if not await window_click(root,"PageSection_T2"):return
 	if not check(board.rows.size()>0 and board.rows.all(func(r):return r.tier=="T2"),"Фильтр тира"):return
@@ -76,7 +89,7 @@ func _run()->void:
 	for raw in ["hltv","scene/scene","next-round.local/hltv/scene"]:
 		browser._address_entered(raw);await frames();board=ranking()
 		if not check(board!=null and str(board.view_state.get("tier","")).is_empty(),"Старая ссылка: "+raw):return
-	for s in [Vector2i(1280,720),Vector2i(900,900)]:
+	for s in [Vector2i(2560,1440),Vector2i(1280,720),Vector2i(900,900)]:
 		root.size=s;await frames(15);board=ranking()
 		if not check(board!=null and board.find_child("HLTVNav_SCENE",true,false)==null,"Дублирование при resize"):return
 		var btn:=board.find_child("HLTVNav_CLUBS",true,false) as Button
@@ -87,6 +100,6 @@ func _run()->void:
 		if not check(board.rows.all(func(r):return r.tier=="T1"),"Клик по фильтру после resize"):return
 		if not await window_click(root,"PageSection_"):return
 	if not check(int(c.day)==day,"Навигация промотала день"):return
-	print("UNIFIED HLTV PASS: real menu + career → HLTV ranking; club/back/forward, legacy tier/URLs, nick, ELO, cards, mixes, cup, news/generations/stats/results; 1920, 1280, narrow")
+	print("UNIFIED HLTV PASS: real menu + career → HLTV ranking; club/back/forward, legacy tier/URLs, nick, ELO, cards, mixes, cup, news/generations/stats/results; 1920, 2560, 1280, narrow")
 	var saves:=root.get_node("SaveManager")
 	game.queue_free();await frames();saves.call("leave_slot");saves.call("delete_slot",1);quit(0)

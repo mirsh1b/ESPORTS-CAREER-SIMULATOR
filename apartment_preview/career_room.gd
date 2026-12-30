@@ -26,6 +26,9 @@ var _select_physics:=false
 var _tier_changed_at:=0
 
 var game
+const Orders=preload("res://scripts/delivery/orders.gd")
+const Delivery=preload("res://apartment_preview/kitchen/delivery.gd")
+var courier:Delivery
 var back:Button
 var prior_mode:int
 var clock:Label
@@ -36,7 +39,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	prior_mode=game.process_mode
-	set_process(false)
+	set_process(true)
 	clock=Label.new()
 	clock.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	clock.add_theme_font_size_override("font_size",19)
@@ -118,6 +121,9 @@ func _sync_time() -> void:
 
 func _open_computer() -> void:
 	if state!="room" or actor.get("mode")=="busy":return
+	if actor.get("mode")=="fridge" or courier.carrying():
+		actor.call("notice","Сначала распакуй пакет и закрой холодильник")
+		return
 	var power:String=actor.call("pc_state")
 	if power!="on":
 		actor.call("notice","Компьютер запускается…" if power=="boot" else "Сначала включи компьютер за столом  ·  P")
@@ -262,6 +268,9 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool,rise_f
 	if render_budget: render_budget.apply(room_view)
 	_refresh_honors()
 	actor=apartment.get_node("Player")
+	courier=Delivery.new()
+	apartment.add_child(courier)
+	courier.setup(apartment,game.career)
 	actor.connect("career_requested",_open_computer,CONNECT_DEFERRED)
 	# Group order is not the authoring order of a packed scene. Register
 	# every live fitting once after the complete room has entered the tree.
@@ -370,7 +379,31 @@ func _swap_room(next_room:Node3D,id:StringName) -> void:
 	_mark("room")
 	_sync_time()
 
+func _delivery_tick(delta:float) -> void:
+	var c:Dictionary=game.career
+	if not Orders.pending(c): return
+	var order:Dictionary=c.delivery_order
+	# The simulation is suspended in the apartment. Count one courier
+	# minute per second there without advancing the rest of the world.
+	if state=="room" and Orders.remaining(c)>0:
+		order.waited=float(order.get("waited",0.))+delta
+		if order.waited>=1.:
+			order.arrival=int(order.arrival)-int(order.waited)
+			order.waited-=int(order.waited)
+	if Orders.remaining(c)>0: return
+	if not order.get("rang",false):
+		order.rang=true
+		var bell:=AudioStreamPlayer.new()
+		bell.stream=load("res://apartment_preview/kitchen/audio/doorbell.wav")
+		bell.volume_db=-5.
+		add_child(bell)
+		bell.finished.connect(bell.queue_free)
+		bell.play()
+	if state=="room" and is_instance_valid(courier): courier.sync_bag()
+
 func _process(_delta:float) -> void:
+	if state in ["room","computer"]: _delivery_tick(_delta)
+	if not render_budget:return
 	if state!="room" or room_view.render_target_update_mode==SubViewport.UPDATE_DISABLED:return
 	if render_budget.sample(RenderingServer.viewport_get_measured_render_time_gpu(room_view.get_viewport_rid())):
 		render_budget.apply(room_view)

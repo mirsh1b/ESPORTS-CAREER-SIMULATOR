@@ -80,6 +80,7 @@ static func tick(c: Dictionary) -> void:
 		if pro and day>=int(c.pro_career.contract.end): break
 		if pro and not _free(c,club,day): continue
 		if not pro and Room.Team.AmateurPlan.week(c.pro_career.amateur)[Activity.weekday(day)]!="SCRIM": continue
+		if not Room.home_day_reason(c,club,day).is_empty(): continue
 		var rivals:=Room.opponents(c,day)
 		if rivals.is_empty(): break
 		var seed:=("%s/%d"%[leader,day]).hash()

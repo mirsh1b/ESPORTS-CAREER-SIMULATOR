@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Circuit=preload("res://scripts/pro_circuit.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const LifePhase = preload("res://scripts/npc_life_phase.gd")
 const VERSION := 1
@@ -47,11 +48,19 @@ static func activate(s: Dictionary,today: int) -> void:
 	if s.has("pro_calendar"): return # Preserve unknown newer versions.
 	for event in s.get("events",[]):
 		if not event is Dictionary or not bool(event.get("finished",false)): return
-	var first := anchor(maxi(int(s["next_start"]),today+2))
+	var first := Circuit.anchor(maxi(int(s["next_start"]),today+2))
 	s["next_start"] = first
 	s["pro_calendar"] = {"version":VERSION,"first_anchor":first,"anchor":0}
 
+static func upgraded(s:Dictionary)->bool:
+	return enabled(s) and bool(s.pro_calendar.get("circuit_v2",false))
+
 static func active_anchor(s: Dictionary,day: int) -> int:
+	if upgraded(s) and (s.get("events",[]).is_empty() or Circuit.active(s.events[0]) or day>=int(s.next_start)-1):
+		var future:=int(s.get("next_start",0))
+		if future<=0 or day<future-1 or day>future+180: return 0
+		while day>future+5: future=Circuit.anchor(future+7)
+		return future if day>=future-1 else 0
 	if not enabled(s) or day<int(s["pro_calendar"]["first_anchor"])-1: return 0
 	var current := int(s["pro_calendar"].get("anchor",0))
 	if current>0 and day>=current-1 and day<=current+LAST_DAY: return current
@@ -108,12 +117,12 @@ static func club_time(c: Dictionary,day: int) -> int:
 static func clock(at: int) -> String:
 	return "%02d:%02d"%[at/60,at%60]
 
-# Max 99 official club maps in a valid cycle at 48 clubs: 24 shared
-# Wednesday qualifiers, three 16-map league rounds, 24–27 cup maps.
-# The dropped league rounds were chosen for cup load and recovery. No
-# extra fixtures are generated on the cup/recovery dates they replace.
+# Circuit weeks use only the assigned qualifiers, groups and placement games.
+# Keep the old rest days for draws already issued under PLAYOFF_8.
 static func regular_allowed(s: Dictionary,tier: String,day: int) -> bool:
 	if not enabled(s): return true
+	if upgraded(s) and (s.get("events",[]).is_empty() or Circuit.active(s.events[0]) or day>=int(s.next_start)-1):
+		return active_anchor(s,day)==0 and not Circuit.dedicated(s,day)
 	for event in s.get("events",[]):
 		if is_playoff(event) and event.tier==tier and phase_on(event,day)>=0: return false
 	var first := active_anchor(s,day)
@@ -125,7 +134,7 @@ static func regular_allowed(s: Dictionary,tier: String,day: int) -> bool:
 	return true
 
 static func is_playoff(event: Dictionary) -> bool:
-	return str(event.get("format",""))==FORMAT
+	return str(event.get("format",""))==FORMAT or Circuit.active(event)
 
 # JSON save round trips have numeric days, not necessarily native ints.
 static func phase_on(event: Dictionary,day: int) -> int:
@@ -145,6 +154,34 @@ static func draft(first: int,edition: int,tier: String) -> Dictionary:
 		"qualifier_day":first-1,"start":int(days[0]),"end":int(days[2]),"days":days,"prize":PURSES[tier],"status":"QUALIFYING",
 		"qualifiers":[],"teams":[],"table":{},"matches":[],"finalists":[],"champion":"","runner_up":"","finished":false}
 
+static func circuit_draft(first:int,edition:int,tier:String)->Dictionary:
+	var e:=draft(first,edition,tier)
+	# Recurring series use career dates, not a purported future real-world schedule.
+	var d:=Dates.date(first)
+	var week:=int((int(d.day)-1)/7)
+	if tier=="T1":
+		var headliners:=["BLAST Bounty","PGL Cluj-Napoca","BLAST Open Singapore","PGL Bucharest","IEM Dallas","BLAST Rivals","Esports World Cup","IEM Cologne","ESL Pro League","CS Asia Championships","FISSURE Playground","BLAST World Final"]
+		var rotation:=["IEM Kraków","PGL Astana","IEM Rio","BLAST Open Rotterdam","ESL Pro League","BLAST Rivals","IEM Beijing","IEM Chengdu","IEM Katowice","BLAST Bounty","PGL Belgrade","IEM Melbourne"]
+		var name:String=headliners[d.month-1] if week==0 else rotation[posmod((d.month-1)*4+week-1,rotation.size())]
+		if name==headliners[d.month-1]: name="BetBoom Dacha Belgrade"
+		e.name="%s %d · %02d"%[name,d.year,d.month]
+		e.prize=1000000 if week==0 else 400000
+	else:
+		var brands:Array=CIRCUITS[tier].duplicate()
+		brands.append_array(["Roman Imperium Cup","Exort Series","NODWIN Clutch Series"] if tier=="T3" else ["ESL Challenger","Pinnacle Cup","BC Game Masters Championship"])
+		e.name="%s · #%d"%[brands[posmod(edition-1,brands.size())],1+int((edition-1)/brands.size())]
+	Circuit.configure(e)
+	return e
+
+static func create_circuit(s:Dictionary,first:int,rankings:Array)->void:
+	s.edition=int(s.edition)+1
+	s.pro_calendar.circuit_v2=true
+	s.pro_calendar.anchor=first
+	s.next_start=Circuit.anchor(first+7)
+	s.events=[]
+	for tier in TIERS: s.events.append(circuit_draft(first,s.edition,tier))
+	Circuit.draw(s.events,rankings)
+
 static func create(s: Dictionary,first: int,fixtures: Array,rankings: Array=[]) -> void:
 	var edition := int(s["edition"])+1
 	s["edition"] = edition
@@ -162,8 +199,13 @@ static func create(s: Dictionary,first: int,fixtures: Array,rankings: Array=[]) 
 		if not rankings.is_empty():
 			e.invite_ranks = {}
 			e.invite_points = {}
+			# The rotating bye cannot receive an invitation to this draw.
+			var entrants:Dictionary={}
+			for q in e.qualifiers:
+				entrants[q.a]=true
+				entrants[q.b]=true
 			for row in rankings:
-				if row.tier!=tier: continue
+				if row.tier!=tier or not entrants.has(row.tag): continue
 				e.invite_ranks[row.tag] = int(row.rank)
 				e.invite_points[row.tag] = int(row.points)
 			e.direct = invitations(e)
@@ -192,7 +234,7 @@ static func seeded_field(event: Dictionary,winners: Array,participants: Dictiona
 	var seen := {}
 	for tag in ranks:
 		var rank := int(ranks[tag])
-		if rank<1 or rank>48 or seen.has(rank) or not participants.has(tag): return []
+		if rank<1 or rank>49 or seen.has(rank) or not participants.has(tag): return []
 		seen[rank]=true
 	var field := invitations(event)
 	if event.get("direct")!=field: return []
@@ -233,6 +275,7 @@ static func settle_qualifier(s: Dictionary,job: Dictionary,result: Dictionary,ma
 	return true
 
 static func seed(event: Dictionary) -> bool:
+	if Circuit.active(event): return event.status=="BRACKET"
 	if str(event.get("status",""))=="BRACKET": return true
 	if str(event.get("status",""))!="QUALIFYING" or event.qualifiers.size()!=8: return false
 	var tags := {}
@@ -258,6 +301,7 @@ static func slot_id(event: Dictionary,stage: String,slot: int) -> String:
 # Stable presentation model, including unplayed slots. Partial results
 # can only unlock their own next side, never seed an arbitrary replacement.
 static func bracket(event: Dictionary) -> Array:
+	if Circuit.active(event): return Circuit.bracket(event)
 	if not is_playoff(event): return []
 	var played := {}
 	for m in event.get("matches",[]):
@@ -291,6 +335,12 @@ static func series_on(event: Dictionary,day: int) -> Array:
 
 static func maps_on(event: Dictionary,tag: String,day: int) -> int:
 	if not is_playoff(event) or tag.is_empty(): return 0
+	if Circuit.active(event):
+		if tag not in event.teams or phase_on(event,day)<0: return 0
+		if event.has("reservations"): return int(event.reservations.get(str(day),{}).get(tag,0))
+		for box in series_on(event,day):
+			if tag in [box.a,box.b]: return int(box.best_of)
+		return 0
 	var phase := phase_on(event,day)
 	if phase<0: return 0
 	if str(event.get("status",""))=="CANCELLED":

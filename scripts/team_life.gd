@@ -242,6 +242,7 @@ static func plan(c: Dictionary,day: int,_clocked: bool=false,tree: SceneTree=nul
 	if int(s["plan"].get("day",0))==day: return
 	var p: Dictionary={"day":day,"sessions":[],"by_person":{},"reserved":{},"ends":{},"settled":false,"invites_checked":true}
 	s["plan"]=p
+	Slots.release_conflicts(c)
 	var activity=load("res://scripts/npc_activity.gd")
 	var weekday: int=activity.weekday(day)
 	# A day may be created by an instant skip before the live clock resumes.
@@ -256,7 +257,7 @@ static func plan(c: Dictionary,day: int,_clocked: bool=false,tree: SceneTree=nul
 # Both advance bookings and the daily plan must agree about days off.
 static func pro_schedule(c: Dictionary,tag: String,day: int) -> Dictionary:
 	var activity=load("res://scripts/npc_activity.gd")
-	var fixture: bool=not activity.pending_club_fixture(c,{"career_life":{"club":tag}},day).is_empty()
+	var fixture:=Slots.official(c,tag,day)
 	var bootcamp: bool=posmod(activity.week(day)+posmod(tag.hash(),6),6)==0 and activity.weekday(day) in [0,1,2]
 	var target:=0 if fixture or activity.LifePhase.offseason(day) else Slots.target(tag,day,bootcamp)
 	return {"fixture":fixture,"bootcamp":bootcamp,"target":target,"rest_day":not fixture and target==0}
@@ -291,7 +292,7 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		e["bootcamp"]=schedule.bootcamp
 		e["rest_day"]=schedule.rest_day
 		e["played"]=0
-		e["remaining"]=schedule.target
+		e["remaining"]=schedule.target if Slots.participant_reason(c,day,e.ids).is_empty() else 0
 		for slot in Slots.on_day(c,day):
 			if tag==slot.club or tag==slot.rival:
 				e.remaining-=1
@@ -373,6 +374,13 @@ static func _plan_scrims(c: Dictionary,p: Dictionary,teams: Array) -> void:
 # A proposed human pairing is an invitation only. A confirmed booking
 # takes precedence over routine practice generated at midnight.
 static func _held(c: Dictionary,p: Dictionary,teams: Array,kind: String,start: int,length: int) -> bool:
+	if kind=="SCRIM":
+		for team in teams:
+			if not Slots.participant_reason(c,p.day,team.ids).is_empty(): return true
+	elif start+length>LifeTime.PREP_START:
+		for team in teams:
+			for id in team.ids:
+				if preload("res://scripts/battle_schedule.gd").maps(c,p.day,id)>0: return true
 	if Slots.conflicts(c,p.day,teams,start,length,kind=="SCRIM"): return true
 	if kind!="SCRIM" or not teams.any(func(t):return "you" in t.ids): return false
 	var ours: int=0 if "you" in teams[0].ids else 1
@@ -380,6 +388,7 @@ static func _held(c: Dictionary,p: Dictionary,teams: Array,kind: String,start: i
 	if not p.has("invites"): p["invites"]=[]
 	p.invites.append({"club":teams[ours].key,"rival":opponent.key,"day":p.day,
 		"name":team_snapshot(c,opponent).name,"start":start,
+		"teams":[{"key":opponent.key,"tier":opponent.tier,"ids":opponent.ids}],
 		"map":Attr.MAPS[posmod(("%s/%d/%d"%[opponent.key,p.day,start]).hash(),Attr.MAPS.size())]})
 	return true
 
@@ -791,6 +800,10 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 		var session: Dictionary=scheduled[cursor]
 		cursor+=1
 		if bool(session.get("done",false)) or int(session.get("start",TIME))!=minute: continue
+		if session.kind=="SCRIM" and not Slots.day_reason(c,day,session.teams).is_empty():
+			session["done"]=true
+			session["cancelled"]=true
+			continue
 		var candidate:=_parallel_scrim_ids(session) if parallel else []
 		# Never batch malformed owner references or repeated team identities.
 		for id in candidate:
@@ -827,6 +840,7 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 				if p.sessions[i].start==minute: scheduled.append(p.sessions[i])
 			if teams.is_empty(): continue
 			session["teams"]=teams
+		if session.kind=="SCRIM" and session.get("flexible",false) and not Slots.day_reason(c,day,teams).is_empty(): continue
 		var lineups: Array=[]
 		var blocked:=false
 		var human:=false
@@ -841,6 +855,7 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 			if members.size()!=5 and t.has("fallback") and (not includes or allow_human):
 				teams[lineups.size()]=t.fallback
 				members=lineup(c,t.fallback,day,live,minute)
+				if session.kind=="SCRIM" and not Slots.day_reason(c,day,[t.fallback]).is_empty(): blocked=true
 			if members.size()!=5: blocked=true
 			lineups.append(members)
 		# A malformed roster or alias must not occupy two seats. Check actual

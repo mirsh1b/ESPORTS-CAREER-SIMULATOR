@@ -60,6 +60,8 @@ static func invitations(c: Dictionary) -> Array:
 	var plan: Dictionary=c.get("team_life",{}).get("plan",{})
 	for offer in plan.get("invites",[]):
 		if offer.club!=key(c) or offer.day!=c.day or offer.start<int(c.calendar.minute)+15: continue
+		if not home_day_reason(c,offer.club,offer.day).is_empty(): continue
+		if not Slots.day_reason(c,offer.day,offer.get("teams",[])).is_empty(): continue
 		if not offer.get("answered",false) and not Slots.reserved(c,"you",offer.day,offer.start,false):
 			result.append(offer)
 	return result
@@ -107,12 +109,23 @@ static func _answer(slot: Dictionary,c: Dictionary) -> String:
 
 # The time picker can explain known calendar conflicts before a request.
 # Captain preferences and individual calendars are evaluated on submission.
+static func home_day_reason(c: Dictionary,tag: String,day: int) -> String:
+	var ids: Array=["you"]
+	if not c.pro_career.contract.is_empty():
+		if Slots.official(c,tag,day): return "В день официального матча команда не играет праки."
+		if c.has("streamers_battle") or not c.get("aim_hub",{}).get("daily_cups",[]).is_empty():
+			var market=load("res://scripts/club_market.gd")
+			for member in market.lineup(c,tag,true,Callable(),market.lineup_context(c,true),true):
+				if member.id!="you": ids.append(member.id)
+	else:
+		ids.append_array(c.pro_career.get("amateur",{}).get("roster",[]))
+	return Slots.participant_reason(c,day,ids)
+
 static func time_options(c: Dictionary,day: int) -> Dictionary:
 	var tag:=key(c)
 	var sessions:=Team.day_sessions(c,tag,day)
-	var activity=load("res://scripts/npc_activity.gd")
 	var deal: Dictionary=c.pro_career.contract
-	var official: bool=not deal.is_empty() and not activity.pending_club_fixture(c,{"career_life":{"club":tag}},day).is_empty()
+	var blocked:=home_day_reason(c,tag,day)
 	var full:=Slots.daily_count(c,tag,day)>=Slots.STARTS.size()
 	var options: Dictionary={}
 	for at in range(600,1261,30):
@@ -122,7 +135,7 @@ static func time_options(c: Dictionary,day: int) -> Dictionary:
 		elif int(c.pro_career.get("bench_since",0))>0: why="Сейчас ты в запасе."
 		elif Team.Injuries.blocked(c,day): why="Сначала восстановись после травмы."
 		elif full: why="Четыре карты уже согласованы."
-		elif official and at+Slots.LENGTH>Team.LifeTime.PREP_START: why="Время зарезервировано под официальный матч."
+		elif not blocked.is_empty(): why=blocked
 		elif Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],at,Slots.LENGTH,true): why="Пересечение с другим праком."
 		else:
 			for session in sessions:
@@ -136,6 +149,8 @@ static func time_options(c: Dictionary,day: int) -> Dictionary:
 
 static func _conflict(c: Dictionary,team: Dictionary,day: int,start: int) -> String:
 	var activity=load("res://scripts/npc_activity.gd")
+	var blocked:=Slots.day_reason(c,day,[team])
+	if not blocked.is_empty(): return blocked
 	var end:=start+Slots.LENGTH
 	var planned:=0
 	for session in Team.day_sessions(c,team.key,day):
@@ -191,6 +206,8 @@ static func _request(c: Dictionary,rival: String,day: int,start: int,map_name: S
 	var pro:=not deal.is_empty()
 	if pro and day>=int(deal.end): return _reject("Контракт заканчивается до этого прака.")
 	if Team.Injuries.blocked(c,day): return _reject("Сначала восстановись после травмы.")
+	var blocked:=home_day_reason(c,tag,day)
+	if not blocked.is_empty(): return _reject(blocked)
 	if Slots.daily_count(c,tag,day)>=Slots.STARTS.size(): return _reject("Уже согласованы четыре карты на этот день.")
 	if Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],start,Slots.LENGTH,true):
 		return _reject("Оставь время на отдых между праками.")
@@ -245,7 +262,8 @@ static func cancel(c: Dictionary,id: String) -> bool:
 
 static func ready(c: Dictionary,slot: Dictionary) -> String:
 	if key(c)!=slot.club: return "Ты больше не в этой команде."
-	var blocked:=reason(c)
+	var blocked:=Slots.day_reason(c,slot.day,slot.teams)
+	if blocked.is_empty(): blocked=reason(c)
 	if not blocked.is_empty(): return blocked
 	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
 	for i in slot.teams.size():
@@ -265,6 +283,7 @@ static func prepare(c: Dictionary,id: String) -> Dictionary:
 	var minute:=int(c.calendar.minute)
 	var slot:=Slots.next(c,day,minute)
 	if slot.is_empty() or slot.id!=id or slot.start!=minute or slot.club!=key(c): return {}
+	if not Slots.day_reason(c,day,slot.teams).is_empty(): return {}
 	var home: Dictionary=slot.teams[0]
 	var away: Dictionary=slot.teams[1]
 	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
@@ -314,6 +333,10 @@ static func finish(c: Dictionary,session: Dictionary) -> bool:
 static func arrive(c: Dictionary,slot: Dictionary,prompt: Callable,busy: bool) -> void:
 	if slot.club!=key(c):
 		Slots.close(c,slot,"CANCEL","Смена команды")
+		return
+	var blocked:=Slots.day_reason(c,slot.day,slot.teams)
+	if not blocked.is_empty():
+		Slots.close(c,slot,"CANCEL",blocked)
 		return
 	if c.calendar.minute<slot.start:
 		if prompt.is_valid() and not busy:

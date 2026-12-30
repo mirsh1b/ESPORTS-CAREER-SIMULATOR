@@ -91,7 +91,10 @@ static func window(c: Dictionary,day: int,personal: bool=false) -> Dictionary:
 	var played:=int(career.get("matches",0))>0
 	for division in TIERS:
 		if int(appearances.get(division,0))>0: played=true
-	return {"top_faceit":_top_faceit(c,main),"played_pro":played,
+	var titles:={}
+	for tag in Desk._dict(Desk._dict(c.get("tournaments")).get("clubs")):
+		titles[tag]=int(c.tournaments.clubs[tag].get("titles",0))
+	return {"top_faceit":_top_faceit(c,main),"played_pro":played,"titles":titles,
 		"day":day,"official":pro,"personal":personal,"main":main,"cards":cards if cards is Dictionary else {},
 		"stamps":stamps if stamps is Dictionary else {},"sides":{},"reports":{}}
 
@@ -238,9 +241,11 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 	var tier_sum:=0
 	var tiers:=0
 	var recent_pro:=0
+	var pro_sum:=0.0
 	signals["after"]=-1.0
 	for entry in official:
 		var value:=clampf(float(entry[1]),0.0,2.0)
+		pro_sum+=value
 		var event: Dictionary=entry[5]
 		var side:=int(entry[6])
 		var a:=int(event["score_a"] if side==0 else event["score_b"])
@@ -281,7 +286,7 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 	var played:=bool(w.get("played_pro",false)) if id=="you" else int(Desk._dict(p.get("career_life")).get("pro_maps",0))>0
 	var t2_access: bool=not official.is_empty() or played or w.get("top_faceit",{}).has(id)
 	var summary:={"t2_access":t2_access,"samples":ranked+official.size(),"pro":official.size(),"ranked":ranked,
-		"signals":signals,
+		"signals":signals,"pro_mean":pro_sum/maxi(1,official.size()),
 		"mean":mean,"spread":spread,"trend":trend,"confidence":fresh*weight/(weight+8.0),
 		"opposition":context_sum/context_n if context_n>0.0 else 0.0,
 		"context_n":context_n,"division":float(tier_sum)/float(tiers) if tiers>0 else -1.0,
@@ -289,6 +294,15 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 		"by_role":by_role,"role_sum":role_sum,"preferred":Plan.preferred(p),"grades":{}}
 	w["reports"][id]=summary
 	return summary
+
+## Sporting minimum for new signings, independent of how weak the incumbent is.
+## A small sample still goes through the usual role and trial checks.
+static func signing_standard(w:Dictionary,r:Dictionary,tier:int,tag:String)->bool:
+	if int(r.get("pro",0))<4 or not r.has("pro_mean"): return true
+	var honours:=clampi(int(w.get("titles",{}).get(tag,0)),0,3)
+	var minimum:=float([0.78,0.87,0.94][tier])+0.02*honours
+	var step_up:=maxf(0.0,tier-float(r.division)) if float(r.division)>=0.0 else 0.0
+	return float(r.pro_mean)+0.000001>=minimum+0.05*step_up
 
 # ELO is a smooth, bounded piece of evidence, never a pass/fail condition.
 # Confirmed team play can outweigh it. A specialty shifts how a scout reads
@@ -312,7 +326,13 @@ static func _base(r: Dictionary,p: Dictionary,role: String,tier: int,style: int)
 	var target:=float(TARGETS[tier])
 	var ladder:=tanh((float(p["elo"])-target)/850.0) if _number(p.get("elo")) and float(p["elo"])>0.0 else 0.0
 	var confidence:=float(r["confidence"])
-	var form:=clampf((float(r["mean"])-1.0)*28.0,-11.0,11.0)
+	var mean:=float(r["mean"])
+	if tier>0 and int(r.pro)>0 and r.has("pro_mean"):
+		# Four verified maps carry at least 70% (T2) or 80% (T1) of form.
+		var share:=minf(1.0,float(r.pro)/4.0)*(0.8 if tier==2 else 0.7)
+		mean=lerpf(mean,float(r.pro_mean),share)
+		ladder*=1.0-share
+	var form:=clampf((mean-1.0)*28.0,-11.0,11.0)
 	var consistency:=clampf((0.23-float(r["spread"]))*14.0,-5.0,2.5)
 	var trend:=clampf(float(r["trend"])*19.0,-4.0,4.0)
 	var pressure:=tanh((float(r["opposition"])-target)/800.0)*minf(1.0,float(r["context_n"])/8.0)
@@ -394,7 +414,7 @@ static func contenders(w: Dictionary,role: String,tier: int,tag: String,position
 	if positioned and w.has("observed"): return w["observed"][role]
 	if not bool(w.get("personal",false)) or not Staff.STAFF.has(tag): return pool
 	var style:=int(Staff.STAFF[tag][1])+1
-	var key:="%s:%d:%d:%d"%[role,tier,style,int(positioned)]
+	var key:="%s:%d:%d:%d:%d"%[role,tier,style,int(positioned),clampi(int(w.get("titles",{}).get(tag,0)),0,3)]
 	if not w.has("front"): w["front"]={}
 	if w["front"].has(key): return w["front"][key]
 	var leaders: Array=[]
@@ -403,6 +423,7 @@ static func contenders(w: Dictionary,role: String,tier: int,tag: String,position
 		var r:=report(w,p)
 		if not current(r,int(w["day"])): continue
 		if positioned and not in_field(r,role,int(w.day),tier,style-1): continue
+		if positioned and not signing_standard(w,r,tier,tag): continue
 		var score:=_base(r,p,role,tier,style)
 		if leaders.size()==3 and score<float(leaders[0])-2.0*Method.MAX_SHIFT: continue
 		candidates.append([score,p])
@@ -566,11 +587,14 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 		baseline=maxf(baseline,float(list[2][0])-(Vacancy.TRIAL_RANGE if trial_mean<0.0 else 0.0))
 	var margin:=own+delta-baseline
 	var proven:=current(confirmed,int(w["day"])) or trial_mean>=0.0
-	var approved:=role_seen(confirmed,role) and proven and margin>=0.0 and (trial_mean<0.0 or place<=3)
+	var meets_standard:=signing_standard(w,confirmed,tier,tag)
+	var approved:=meets_standard and role_seen(confirmed,role) and proven and margin>=0.0 and (trial_mean<0.0 or place<=3)
 	var reason:="По нашей оценке, ты подходишь на эту роль."
 	if not role_seen(confirmed,role): reason="Роль изменилась, а опыта на прежней позиции пока не хватает."
 	elif not proven:
 		reason="Для решения нужны недавние подтверждённые матчи. Счётчик игр без протоколов не заменяет просмотр."
+	elif not meets_standard:
+		reason="Результаты на последних официальных картах ниже требований клуба с учётом уровня соперников."
 	elif trial_mean>=0.0 and place>3:
 		reason="Даже с учётом просмотра три других кандидата на эту роль оказались сильнее."
 	elif not approved:

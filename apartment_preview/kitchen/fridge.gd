@@ -257,38 +257,39 @@ func _store():
 		else:
 			Drinks.flash(c,spare,false,tag=="ultra")
 		rear[tag]=spare
-	_jar(chamber,Vector3(.177,.514,-.135),.044,.143,"pickle")
-	_jar(chamber,Vector3(-.187,.514,-.133),.041,.121,"preserves")
+	var pantry:=c.part(chamber,"Pantry")
+	_jar(pantry,Vector3(.177,.514,-.135),.044,.143,"pickle")
+	_jar(pantry,Vector3(-.187,.514,-.133),.041,.121,"preserves")
 	# Stack of plates, leftover soup in a small enamel pot, milk, jam.
-	ColdCase.plates(c,chamber)
-	ColdCase.half_lemon(c,chamber)
-	_apple(Vector3(.121,.84452,-.047),.048,.038,"apple_red",-.168)
-	_apple(Vector3(.093,.85333,.03725),.042,.035,"apple",.13)
+	ColdCase.plates(c,pantry)
+	ColdCase.half_lemon(c,pantry)
+	_apple(pantry,Vector3(.121,.84452,-.047),.048,.038,"apple_red",-.168)
+	_apple(pantry,Vector3(.093,.85333,.03725),.042,.035,"apple",.13)
 	var milk:=Vector3(-.113,.779,.022)
-	c.box(chamber,milk+Vector3(0,.076,0),Vector3(.077,.151,.078),"milk_glaze",.002)
-	c.box(chamber,milk+Vector3(0,.076,0),Vector3(.0778,.067,.0788),"milk_blue")
-	c.box(chamber,milk+Vector3(0,.017,0),Vector3(.0777,.015,.0787),"milk_blue")
+	c.box(pantry,milk+Vector3(0,.076,0),Vector3(.077,.151,.078),"milk_glaze",.002)
+	c.box(pantry,milk+Vector3(0,.076,0),Vector3(.0778,.067,.0788),"milk_blue")
+	c.box(pantry,milk+Vector3(0,.017,0),Vector3(.0777,.015,.0787),"milk_blue")
 	for s in [-1,1]:
-		c.box(chamber,milk+Vector3(s*.019,.17,0),Vector3(.054,.003,.077),"milk_glaze",0.,Basis(Vector3.BACK,-s*.75))
-	c.box(chamber,milk+Vector3(0,.193,0),Vector3(.003,.017,.077),"milk_blue")
+		c.box(pantry,milk+Vector3(s*.019,.17,0),Vector3(.054,.003,.077),"milk_glaze",0.,Basis(Vector3.BACK,-s*.75))
+	c.box(pantry,milk+Vector3(0,.193,0),Vector3(.003,.017,.077),"milk_blue")
 	# Folded end flaps on a waxed-paper carton, different front and sides.
 	for side in [-1,1]:
 		var edge:=Basis(Vector3.UP,PI if side==-1 else 0.)
 		var rise:=milk+edge.z*.0385
-		c.quad(chamber,rise-edge.x*.038+Vector3.UP*.15,rise+edge.x*.038+Vector3.UP*.15,
+		c.quad(pantry,rise-edge.x*.038+Vector3.UP*.15,rise+edge.x*.038+Vector3.UP*.15,
 			rise+edge.x*.001+Vector3.UP*.187,rise-edge.x*.001+Vector3.UP*.187,"milk_glaze")
-		Paper.flat(c,chamber,milk+Vector3(side*.0394,.076,0),Vector2(.076,.15),"side",Basis(Vector3.UP,side*PI*.5))
-	Paper.flat(c,chamber,milk+Vector3(0,.076,.0399),Vector2(.077,.150),"dairy")
-	_jar(chamber,Vector3(-.19,.779,-.106),.04,.148,"preserves")
-	_jar(chamber,Vector3(-.077,.779,-.123),.046,.102,"pickle")
+		Paper.flat(c,pantry,milk+Vector3(side*.0394,.076,0),Vector2(.076,.15),"side",Basis(Vector3.UP,side*PI*.5))
+	Paper.flat(c,pantry,milk+Vector3(0,.076,.0399),Vector2(.077,.150),"dairy")
+	_jar(pantry,Vector3(-.19,.779,-.106),.04,.148,"preserves")
+	_jar(pantry,Vector3(-.077,.779,-.123),.046,.102,"pickle")
 	var pan:=Vector3(-.035,.514,-.01)
-	c.lathe(chamber,pan,[Vector2(0,0),Vector2(.094,0),Vector2(.112,.009),Vector2(.113,.106),Vector2(.119,.112),Vector2(.119,.118),Vector2(0,.118)],"enamel_mint",28)
-	c.cyl(chamber,pan+Vector3(0,.113,0),.121,.008,"dark_blue",24)
-	c.lathe(chamber,pan,[Vector2(.118,.118),Vector2(.11,.127),Vector2(.062,.14),Vector2(.016,.143),Vector2(0,.143)],"milk_glaze",28)
-	c.cyl(chamber,pan+Vector3(0,.153,0),.023,.021,"rubber",14)
+	c.lathe(pantry,pan,[Vector2(0,0),Vector2(.094,0),Vector2(.112,.009),Vector2(.113,.106),Vector2(.119,.112),Vector2(.119,.118),Vector2(0,.118)],"enamel_mint",28)
+	c.cyl(pantry,pan+Vector3(0,.113,0),.121,.008,"dark_blue",24)
+	c.lathe(pantry,pan,[Vector2(.118,.118),Vector2(.11,.127),Vector2(.062,.14),Vector2(.016,.143),Vector2(0,.143)],"milk_glaze",28)
+	c.cyl(pantry,pan+Vector3(0,.153,0),.023,.021,"rubber",14)
 	for s in [-1,1]:
-		c.pipe(chamber,[pan+Vector3(.109*s,.076,-.034),pan+Vector3(.153*s,.081,-.034),pan+Vector3(.153*s,.081,.034),pan+Vector3(.109*s,.076,.034)],.008,"dark_blue",8)
-	_jar(chamber,Vector3(.17,.514,.037),.048,.136,"brine")
+		c.pipe(pantry,[pan+Vector3(.109*s,.076,-.034),pan+Vector3(.153*s,.081,-.034),pan+Vector3(.153*s,.081,.034),pan+Vector3(.109*s,.076,.034)],.008,"dark_blue",8)
+	_jar(pantry,Vector3(.17,.514,.037),.048,.136,"brine")
 	c.egg(chamber,Vector3(-.108,.343,.039),Vector3(.102,.092,.098),"vegetable",18,12)
 	for i in 5:
 		var a:=TAU*i/5.
@@ -303,7 +304,7 @@ func _lamp():
 	light=OmniLight3D.new()
 	light.name="DoorContact"
 	light.position=Vector3(-.127,1.26,.185)
-	light.light_color=Color("ffe1ad")
+	light.light_color=Color("ffedd4")
 	light.omni_range=.94
 	light.omni_attenuation=1.7
 	light.light_size=.031
@@ -345,9 +346,9 @@ func set_open(progress:float):
 	plunger.position.z=.2655+raised
 	var lit:=smoothstep(.012,.085,opening) if raised>.0075 else 0.
 	light.visible=lit>.001
-	light.light_energy=.706*lit
+	light.light_energy=.29*lit
 	bounce.visible=light.visible
-	bounce.light_energy=.067*lit
+	bounce.light_energy=.052*lit
 	lamp.emission_energy_multiplier=.98*lit
 
 func handle_global() -> Vector3:
@@ -468,7 +469,7 @@ func _egg_rack():
 			Vector2(.004,.030),Vector2(0,.031)]
 		c.turned(trays,p+Vector3.UP*.032,shape,shell,15,{},rot)
 
-func _apple(p:Vector3,w:float,h:float,skin:String,tilt:float):
+func _apple(pantry:Node3D,p:Vector3,w:float,h:float,skin:String,tilt:float):
 	# A shallow dimple, a dry bent stem, one folded leaf and a softer
 	# flattened shoulder distinguish the two apples from billiard balls.
 	var shape:=[]
@@ -478,9 +479,9 @@ func _apple(p:Vector3,w:float,h:float,skin:String,tilt:float):
 			Vector2(.907,.589),Vector2(.742,.845),Vector2(.529,.978),Vector2(.352,.947),
 			Vector2(.192,.836),Vector2(.108,.734),Vector2(0,.719)]:
 		shape.append(Vector2(point.x*w,point.y*h))
-	c.turned(chamber,p,shape,skin,20,{},b)
+	c.turned(pantry,p,shape,skin,20,{},b)
 	var stem:=p+b.y*(h*.711)
-	c.tube(chamber,[stem-b.y*.001,stem+b*Vector3(.001,.009,.0004),stem+b*Vector3(.003,.014,.001),
+	c.tube(pantry,[stem-b.y*.001,stem+b*Vector3(.001,.009,.0004),stem+b*Vector3(.003,.014,.001),
 		stem+b*Vector3(.0042,.019,-.0002)],.0018,"join",7,[.00184,.0016,.00122,.00085])
 	var leaf:=stem+b*Vector3(.002,.013,.0007)
 	var tip:=leaf+b*Vector3(.021,.001,.006)
@@ -488,10 +489,10 @@ func _apple(p:Vector3,w:float,h:float,skin:String,tilt:float):
 	for side in [-1,1]:
 		var point:=rib+b*Vector3(-.002*side,.0007,.005*side)
 		if side==1:
-			c.triangle(chamber,leaf,point,rib,"branch")
-			c.triangle(chamber,rib,point,tip,"branch")
+			c.triangle(pantry,leaf,point,rib,"branch")
+			c.triangle(pantry,rib,point,tip,"branch")
 		else:
-			c.triangle(chamber,leaf,rib,point,"branch")
-			c.triangle(chamber,rib,tip,point,"branch")
-	c.rod(chamber,leaf,rib,.00045,"sage_lid",5,.00025)
-	c.rod(chamber,rib,tip,.00025,"sage_lid",5,.00007)
+			c.triangle(pantry,leaf,rib,point,"branch")
+			c.triangle(pantry,rib,tip,point,"branch")
+	c.rod(pantry,leaf,rib,.00045,"sage_lid",5,.00025)
+	c.rod(pantry,rib,tip,.00025,"sage_lid",5,.00007)

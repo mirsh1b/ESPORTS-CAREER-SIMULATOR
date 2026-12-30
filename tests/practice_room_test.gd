@@ -7,6 +7,7 @@ const Fixture = preload("res://tests/club_scout_fixture.gd")
 
 const Action = preload("res://scripts/career/match_action.gd")
 const Room = preload("res://scripts/team_scrims.gd")
+const Slots=Room.Slots
 const Captain = preload("res://scripts/scrim_captain.gd")
 const Page = preload("res://scripts/scrims_ui.gd")
 const Team = preload("res://scripts/team_life.gd")
@@ -154,7 +155,6 @@ func _odd_pool() -> void:
 	print("PASS lone intensive team, four different opponents, rest day protected")
 
 func _daily(original: Dictionary) -> void:
-	const Slots=Room.Slots
 	var histogram:=[0,0,0,0,0]
 	for tag in original.club_market.clubs:
 		var rest:=0
@@ -219,7 +219,6 @@ func _confirm(mode: String,slot: Dictionary,why: String,_command) -> bool:
 
 func _four(original: Dictionary) -> void:
 	var c:=original.duplicate(true)
-	const Slots=Room.Slots
 	var times:=Slots.STARTS.duplicate()
 	times.reverse()
 	for at in times:
@@ -265,9 +264,55 @@ func _four(original: Dictionary) -> void:
 	assert(not Room.request(c,first.rival,c.day,600,"NUKE").ok)
 	print("PASS four reverse-order bookings and daily cap including completed maps")
 
+func _blocked_dates(original: Dictionary) -> void:
+	var c:=original.duplicate(true)
+	var slot: Dictionary={}
+	for opp in Room.opponents(c,c.day):
+		var response:=Room.request(c,opp.tag,c.day,600,"MIRAGE")
+		if response.ok:
+			slot=response.slot
+			break
+	assert(not slot.is_empty())
+	var battle=preload("res://scripts/battle_schedule.gd")
+	for id in ["you",slot.teams[1].ids[0]]:
+		var e:={"start":c.day,"round":0,"answer":"ACCEPTED" if id=="you" else "DECLINED",
+			"human":0,"alive":[0],"booked":{id:true},"matches":[]}
+		c.streamers_battle=e
+		assert(Room.ready(c,slot).contains("Streamers Battle"))
+		if id=="you":
+			assert(not Room.time_options(c,c.day).values().has(""))
+			assert(not Room.request(c,slot.rival,c.day,1260,"NUKE").ok)
+		battle.release_scrims(c,e)
+		assert(Room.upcoming(c).is_empty() and c.team_life.scrim_log[0].state=="CANCEL")
+		e.round=3
+		e.matches=[{"day":c.day,"lineups":[[id]]}]
+		assert(Room.ready(c,slot).contains("Streamers Battle"))
+		c.erase("streamers_battle")
+		Slots.add(c,slot)
+	var cup:={"results":[{"day":c.day,"participants":["you"]}]}
+	c.pro_career.amateur_circuit={"archive":[cup]}
+	assert(Room.ready(c,slot).contains("любительском кубке"))
+	c.pro_career.erase("amateur_circuit")
+	var event:=preload("res://scripts/pro_cup_schedule.gd").circuit_draft(c.day,1,"T3")
+	event.direct=[slot.rival]
+	c.tournaments={"events":[event]}
+	assert(Slots.official(c,slot.rival,c.day))
+	assert(not Slots.official(c,slot.club,c.day))
+	c.calendar.minute=600
+	await Room.arrive(c,slot,Callable(),true)
+	assert(Room.upcoming(c).is_empty() and c.team_life.scrim_log[0].state=="CANCEL")
+	Slots.add(c,slot)
+	c.calendar.minute=601
+	Room.reconcile(c)
+	assert(Room.upcoming(c).is_empty() and c.team_life.scrim_log[0].state=="CANCEL")
+	print("PASS morning scrim cancelled for either side, late draw and played Streamers Battle")
+
 func _future(original: Dictionary) -> void:
 	var c:=original.duplicate(true)
 	var target_day:=int(c.day)+1
+	assert(Slots.official(c,Room.key(c),target_day))
+	assert(not Room.time_options(c,target_day).values().has(""))
+	target_day+=1
 	var booked: Dictionary={}
 	for opp in Room.opponents(c,target_day):
 		var response:=Room.request(c,opp.tag,target_day,810,"NUKE")
@@ -339,6 +384,7 @@ func _run() -> void:
 	Captain.tick(c)
 	assert(Room.upcoming(c).is_empty())
 	await _four(c)
+	await _blocked_dates(c)
 	_future(c)
 	var before: Array=[c.elo,c.matches]
 	var slot: Dictionary={}

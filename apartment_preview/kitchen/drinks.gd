@@ -55,7 +55,7 @@ static func word(copy:String,x:float,y:float,w:float,h:float,ink:String,italic:f
 			result+='<path transform="translate(%f 0)" d="%s"/>'%[advance*i,TYPE[copy[i]]]
 	return result+'</g>'
 
-static func garage_label() -> String:
+static func garage_label(cherry:=false) -> String:
 	var s:="""<svg width="490" height="580" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 490 580">
 	<path d="M245 5 444 89 473 148V424L411 499 245 575 79 499 17 424V148L46 89Z" fill="#121e34"/>
 	<path d="M245 14 436 95 465 153V420L406 492 245 566 84 492 25 420V153L54 95Z" fill="#ffdb6a"/>
@@ -69,24 +69,26 @@ static func garage_label() -> String:
 	</g>
 	<path d="M90 173H167M328 173H400M65 405H110M380 405H425" stroke="#172747" stroke-width="6"/>
 	<path d="M122 473H368M176 504H314" stroke="#172747" stroke-width="4"/>"""
+	if cherry:
+		s+='<ellipse cx="245" cy="122" rx="84" ry="52" fill="#ffdb6a"/><path d="M217 143Q240 125 262 73Q255 107 271 143" stroke="#35172a" stroke-width="7" fill="none"/><circle cx="218" cy="144" r="20" fill="#571229"/><circle cx="270" cy="144" r="22" fill="#7b112e"/>'
 	s+=word("GARAGE",39,236,412,89,"#e7ab3a",0.,.66)
 	s+=word("GARAGE",39,231,412,89,"#ffec96",0.,.66)
 	s+=word("HARD DRINK",123,382,244,31,"#182841",0.,1.5)
-	s+=word("LEMON",146,427,198,32,"#182841",0.,2.2)
+	s+=word("CHERRY" if cherry else "LEMON",146,427,198,32,"#fff4d2" if cherry else "#182841",0.,2.2)
 	s+=word("18+",212,476,66,21,"#182841")
 	return s+'</svg>'
 
-static func neck_label() -> String:
+static func neck_label(cherry:=false) -> String:
 	var s:="""<svg width="290" height="192" xmlns="http://www.w3.org/2000/svg">
 	<path d="M0 0H290V129L145 188 0 129Z" fill="#172747"/>
 	<path d="M8 6H282V123L145 178 8 123Z" fill="#ffdb6a"/>
 	<path d="M13 18H277V64H13Z" fill="#172747"/>
 	<path d="M25 121 145 168 265 121" fill="none" stroke="#172747" stroke-width="7"/>"""
 	s+=word("HARD DRINK",32,26,226,28,"#fff5b0")
-	s+=word("LEMON",44,75,202,37,"#192744",0.,2.6)
+	s+=word("CHERRY" if cherry else "LEMON",44,75,202,37,"#fff4d2" if cherry else "#192744",0.,2.6)
 	return s+'</svg>'
 
-static func flash_label() -> String:
+static func flash_label(flavour:="ULTRA ENERGY") -> String:
 	var s:="""<svg width="1024" height="648" xmlns="http://www.w3.org/2000/svg">
 	<defs><linearGradient id="can" x1="0%" y1="0%" x2="95%" y2="100%"><stop offset="0" stop-color="#213656"/><stop offset="0.5" stop-color="#101829"/><stop offset="1" stop-color="#182544"/></linearGradient></defs>
 	<rect width="1024" height="648" fill="url(#can)"/>
@@ -100,11 +102,11 @@ static func flash_label() -> String:
 	<g transform="rotate(-5 512 316)">"""
 	s+=word("FLASH",331,246,398,96,"#0596da",-14.,.45)
 	s+=word("FLASH",327,238,398,96,"#f9fcff",-14.,.45)
-	s+=word("ULTRA ENERGY",357,354,317,31,"#69deff",-10.,1.4)
+	s+=word(flavour,357,354,317,31,"#69deff",-10.,1.4)
 	s+='</g>'
 	s+=word("FLASH",432,65,161,33,"#9edfff",-10.)
 	s+=word("450 ML",450,586,124,20,"#c6def9",-8.,2.)
-	s+=word("ULTRA ENERGY",810,154,168,24,"#b2cee9")
+	s+=word(flavour,810,154,168,24,"#b2cee9")
 	s+=word("FLASH",79,92,124,43,"#7191c2",-12.)
 	for i in range(20):
 		var length:=118+(i*91)%76

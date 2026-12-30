@@ -14,6 +14,7 @@ const STYLES := [
 # profiles are linked only when a public scouting role is documented.
 const Catalog=preload("res://scripts/club_staff_catalog.gd")
 const STAFF := {
+	"BCG":["Скаутинг · BC.Game",0,12,null,3],
 	"POL":["Скаутинг · K27",2,11,null,4],
 	"LBC":["Скаутинг · 9INE",0,9,null,0],
 	"NTH":["Скаутинг · BIG",1,10,null,7],

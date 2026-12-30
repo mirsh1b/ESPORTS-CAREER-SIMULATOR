@@ -29,7 +29,7 @@ func _begin(c: Dictionary,first: int) -> Dictionary:
 	state.next_start = first
 	if not S.enabled(state): S.activate(state,int(c.day))
 	var fixtures := A.regular_fixtures(c,first-1)
-	_require(fixtures.size()==24,"The existing Wednesday round qualifies all 48 clubs")
+	_require(fixtures.size()==24,"The existing Wednesday round qualifies 48 clubs with one rotating bye")
 	S.create(state,first,fixtures)
 	return state
 
@@ -250,9 +250,9 @@ func _test_movement() -> void:
 		c = JSON.parse_string(JSON.stringify(c))
 		first = S.anchor(first+S.DAYS_BETWEEN)
 	var pools := _slots(c)
-	_require(pools.T3.size()==16 and pools.T2.size()==16 and pools.T1.size()==16)
+	_require(pools.T3.size()==16 and pools.T2.size()==17 and pools.T1.size()==16)
 	var all: Array = pools.T1+pools.T2+pools.T3
-	_require(Array(all).filter(func(t):return all.count(t)==1).size()==48)
+	_require(Array(all).filter(func(t):return all.count(t)==1).size()==49)
 	_require(D.current_tier({},best,"T3")=="T3","A view or another save can't inherit movement")
 
 func _rank_item(rows: Array,tag: String) -> Dictionary:
@@ -341,7 +341,7 @@ func _test_world_archive() -> void:
 	_require(JSON.stringify(c)==before,"Ranking projection cannot change old points, results, purse, histories, titles or career")
 	var restored: Dictionary = JSON.parse_string(before)
 	var restored_rows := Cups.rankings(restored,scene)
-	_require(restored_rows.size()==ranked.size(),"All 48 rows survive save reload")
+	_require(restored_rows.size()==ranked.size(),"All 49 rows survive save reload")
 	for i in range(mini(restored_rows.size(),ranked.size())):
 		var old: Dictionary = ranked[i]
 		var current: Dictionary = restored_rows[i]

@@ -153,7 +153,7 @@ static func sync(c: Dictionary) -> void:
 		_restore_network(c,mix_key,"MIX",inviter,"NETWORK_MIX",mix_key,mix_expires,mix)
 	# Reconcile status with authoritative career state, including choices made in Transfers.
 	for m in s["messages"]:
-		if not m is Dictionary or str(m.get("kind","")) not in ["TRIAL","OFFER","INTRO","MIX"] or not str(m.get("status","")).is_empty(): continue
+		if not m is Dictionary or str(m.get("kind","")) not in ["TRIAL","OFFER","INTRO","MIX","BATTLE"] or not str(m.get("status","")).is_empty(): continue
 		var active := opportunity(c,m)
 		if not active.is_empty():
 			if m.get("terms",{})!=active: m["terms"]=active.duplicate(true)
@@ -212,6 +212,10 @@ static func network_status(c: Dictionary,m: Dictionary) -> String:
 
 static func opportunity(c: Dictionary,m: Dictionary) -> Dictionary:
 	if not str(m.get("status","")).is_empty(): return {}
+	if m.get("kind")=="BATTLE":
+		var e:Dictionary=c.get("streamers_battle",{})
+		if e.get("answer")=="PENDING" and e.get("key")==m.get("tag") and int(e.start)==int(m.expires) and int(c.day)<int(e.start): return m.terms
+		return {}
 	if str(m.get("kind","")) in ["INTRO","MIX"]:
 		var entry := _network_entry(c,m)
 		var pending := "INCOMING" if m["kind"]=="INTRO" else "PENDING"

@@ -7,6 +7,7 @@ const World = preload("res://scripts/faceit_world.gd")
 const Cups = preload("res://scripts/tournaments.gd")
 const S = preload("res://scripts/pro_cup_schedule.gd")
 const T = preload("res://scripts/life_activity_time.gd")
+const Report=preload("res://tests/daily_test_report.gd")
 const FIRST := 45
 
 func _initialize() -> void:
@@ -22,6 +23,8 @@ func _exercise() -> void:
 	var state := Cups.state(c)
 	state.next_start = FIRST
 	S.activate(state,int(c["day"]))
+	# Exercise an already issued PLAYOFF_8 draw through the migration.
+	S.create(state,FIRST,Cups.Activity.regular_fixtures(c,FIRST-1))
 	var serials := {}
 	for day in range(FIRST-1,FIRST+S.LAST_DAY+1):
 		c["day"] = day
@@ -45,7 +48,7 @@ func _exercise() -> void:
 			printerr("OFFICIAL_TEST replay on same day ",day)
 			quit(1)
 			return
-		print("OFFICIAL_DAY ",day," maps=",after-before)
+		Report.day(day-FIRST+2,S.LAST_DAY+2,{"phase":"legacy","day_finished":day,"maps_daily":after-before,"maps_total":after,"elapsed_ms":Time.get_ticks_msec()-started})
 		if day==FIRST+1:
 			var model := str(JSON.stringify(c.get("tournaments",{})))
 			c["tournaments"] = JSON.parse_string(model)

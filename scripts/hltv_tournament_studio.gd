@@ -123,6 +123,14 @@ func _render() -> void:
 		remove_child(n)
 		n.queue_free()
 	body = _surface()
+	if variant in [1,3] and "career" in ui:
+		var battle:Dictionary=ui.career.get("streamers_battle",{})
+		var key:=str(ui.get_meta("battle_destination",""))
+		if key!="" and battle.get("key")!=key:
+			for old in ui.career.get("battle_archive",[]):
+				if old.key==key: battle=old
+		if not battle.is_empty(): _battle_panel(battle,key==battle.key)
+		if key!="": ui.remove_meta("battle_destination")
 	if events.is_empty():
 		_page_title(body,"Турниры")
 		_para(body,"Турниры пока не опубликованы.")
@@ -140,6 +148,31 @@ func _render() -> void:
 		var control_name:=restore_focus.validate_node_name()
 		restore_focus = ""
 		_focus_control.call_deferred(control_name)
+
+func _battle_panel(e:Dictionary,expanded:bool=false)->void:
+	var champion:=int(e.champion)
+	var schedule=preload("res://scripts/battle_schedule.gd")
+	var title:="BetBoom Streamers Battle CS  ·  "+Dates.date_text(schedule.date_of(e,0))
+	if champion>=0: title+="  ·  Победитель — "+str(e.teams[champion].name)
+	elif e.get("cancelled",false): title+="  ·  Отменён"
+	else: title+="  ·  "+["Четвертьфинал","Полуфинал","Финал"][int(e.round)]
+	var panel:=_block(body,SURFACE,EDGE,15,10,8)
+	var line:=Sheet.flow(panel,12)
+	_lbl(line,title,19,GOLD,true)
+	var details:=_v(panel,6)
+	details.visible=expanded
+	_btn(line,"Составы и результаты",func(): details.visible=not details.visible,"ShowBattle",false,BLUE,40,16)
+	_para(details,"Восемь команд · четвертьфиналы и полуфиналы BO1 · финал BO3 · победителям по $5 000",16,SECOND)
+	_para(details,"Начало в 18:00 · 1/4 — %s · 1/2 — %s · Финал — %s"%[Dates.date_text(schedule.date_of(e,0)),Dates.date_text(schedule.date_of(e,1)),Dates.date_text(schedule.date_of(e,2))],16,SKY)
+	if e.round<3:
+		for k in range(0,e.alive.size(),2):
+			_para(details,"%s — %s"%[e.teams[int(e.alive[k])].name,e.teams[int(e.alive[k+1])].name],17,GOLD)
+	for team in e.teams:
+		_para(details,"  ·  ".join(team.names),17,MINT if "you" in team.ids else INK)
+	for game in e.matches:
+		var score:String=", ".join(game.maps) if not game.maps.is_empty() else "технический результат"
+		if not game.get("changes",[]).is_empty(): score+=" · Замены "+", ".join(game.changes)
+		_para(details,"%s   %s — %s   %s   ·   Победа %s"%[Dates.date_text(game.day),e.teams[int(game.a)].name,e.teams[int(game.b)].name,score,e.teams[int(game.winner)].name],16,SKY)
 
 func _focus_control(control_name: String) -> void:
 	if not is_inside_tree(): return
@@ -360,7 +393,7 @@ func _month_index(bounds: Vector2i) -> Dictionary:
 		# The qualification date is known before the draw. Only one link
 		# per competition until actual pairings are published.
 		var qualifier:=int(e.source.get("qualifier_day",0))
-		if e.origin=="preview" and e.qualifiers.is_empty() and qualifier>0:
+		if e.origin=="preview" and e.qualifiers.is_empty() and qualifier>0 and not (e.source.get("format")=="GSL_16" and e.tier=="T3"):
 			matches.append(F.match_row(str(e.id)+"-qualifier","Квалификация",qualifier,1,"","","next",{},"18:00",0))
 		for m in matches:
 			var day:=int(m.day)
@@ -566,7 +599,7 @@ func _tiers() -> void:
 	for m in _all_series(current):
 		if int(m.day)>0 and not stages.has(m.day): stages[m.day]=m
 	var qualifier:=int(current.source.get("qualifier_day",0))
-	if current.origin=="preview" and qualifier>0: stages[qualifier]=F.match_row("","Квалификация",qualifier,1,"","","next",{},"18:00",0)
+	if current.origin=="preview" and qualifier>0 and not (current.source.get("format")=="GSL_16" and current.tier=="T3"): stages[qualifier]=F.match_row("","Квалификация",qualifier,1,"","","next",{},"18:00",0)
 	var days:=stages.keys()
 	days.sort()
 	for day in days:
@@ -574,8 +607,14 @@ func _tiers() -> void:
 		var line:=_h(detail,7)
 		var cc:=GOLD if m.stage=="Финал" else SKY
 		_lbl(line,str(m.date)+"     "+str(m.time),18,cc,true).custom_minimum_size.x=227
-		_wide(_lbl(line,str(m.stage),16,INK,true,true))
-		_lbl(line,str(m.format),16,MUTED,true)
+		var caption:=str(m.stage)
+		var series_format:=str(m.format)
+		if m.has("group"):
+			var phase:int=current.source.days.find(day)
+			if phase>=0: caption=preload("res://scripts/pro_circuit.gd").LABELS[phase]
+			if phase==1 and current.tier=="T1": series_format="BO1 / BO3"
+		_wide(_lbl(line,caption,16,INK,true,true))
+		_lbl(line,series_format,16,MUTED,true)
 		var stage_link:=_btn(line,"К матчам  ›",_open_series.bind(current,m,""),"DivisionStage_"+str(day),false,cc,40,17)
 		stage_link.custom_minimum_size.x=152
 		stage_link.tooltip_text="К матчам этапа"
@@ -644,7 +683,17 @@ func _match_tile(p: Control,m: Dictionary) -> Button:
 	return tile
 
 func _bracket(p: Control,e: Dictionary) -> void:
-	if e.source.has("invite_ranks"):
+	if e.source.get("format")=="GSL_16":
+		_para(p,"Две победы выводят в четвертьфинал. После двух поражений команда покидает турнир.",16,SKY)
+		var groups:=Sheet.grid(p,320,4,10)
+		for group in 4:
+			var column:=_v(groups,6)
+			_lbl(column,"Группа "+"ABCD"[group],18,SKY,true)
+			for m in e.series:
+				if m.get("group",-1)!=group: continue
+				_lbl(column,str(m.stage).get_slice(" · ",1),14,SECOND,true)
+				_match_tile(column,m)
+	elif e.source.has("invite_ranks"):
 		var direct: Array=e.source.get("direct",[])
 		var names := []
 		for tag in direct:

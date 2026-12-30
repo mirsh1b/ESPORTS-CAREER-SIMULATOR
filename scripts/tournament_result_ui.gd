@@ -330,7 +330,7 @@ static func build(parent: Control,data: Dictionary,series: Array,day: int,ru: bo
 		else: groups.append(entry)
 	var f_done: bool=bool(data.get("finished",false)) or not str(data.get("champion","")).is_empty()
 	var start:=int(data.get("start",0))
-	var playoff: bool=str(data.get("format",""))=="PLAYOFF_8"
+	var playoff: bool=str(data.get("format","")) in ["PLAYOFF_8","GSL_16"]
 	var banner: BoxContainer=HBoxContainer.new() if width>=875.0 and f_done else VBoxContainer.new()
 	banner.add_theme_constant_override("separation",8)
 	parent.add_child(banner)
@@ -424,7 +424,7 @@ static func open_event(ui, data: Dictionary, series: Array, day: int,routes: Dic
 	nav.name="CupReportNavigation"
 	var ru: bool=ui.ui_language=="ru"
 	var nav_items: Array=[[words(ru,"К группе","Group"),"CupGroupAnchor"],[words(ru,"К финалу","Final"),"CupFinalAnchor"]]
-	if str(data.get("format",""))=="PLAYOFF_8": nav_items=[["К отбору","PlayoffQualification"],["К сетке","Playoff8Bracket"],["К финалу","CupPlayoffAnchor_FINAL"]]
+	if str(data.get("format","")) in ["PLAYOFF_8","GSL_16"]: nav_items=[["К отбору","PlayoffQualification"],["К сетке","Playoff8Bracket"],["К финалу","CupPlayoffAnchor_FINAL"]]
 	if not str(data.get("champion","")).is_empty(): nav_items.append([words(ru,"К победителю","Champion"),"CupChampion"])
 	for dest in nav_items:
 		var jump:=Sheet.action(ui,nav,str(dest[0]),_jump.bind(scroll,body,str(dest[1])),CYAN)

@@ -1,0 +1,113 @@
+extends "res://tests/apartment_career_switch_test.gd"
+
+const Orders=preload("res://scripts/delivery/orders.gd")
+
+func _run() -> void:
+	create_timer(90.).timeout.connect(func():quit(1))
+	for home in ["starter","middle","high"]:
+		await _check_delivery(home)
+	quit()
+
+func _check_delivery(home:String) -> void:
+	var game:=Career.new()
+	game.career.housing={"home":home,"owned":["middle","high"]}
+	var host:=_start(game,false)
+	game.career.delivery_order={"place":"Додо Пицца","contents":{"pizza":3},"arrival":Orders.stamp(game.career)+2}
+	host.back.pressed.emit()
+	while host.state=="return_wait": await process_frame
+	var player=host.actor
+	var courier=host.courier
+	assert(not courier.bag)
+	host._delivery_tick(2.)
+	assert(courier.bag and game.career.delivery_order.rang)
+	assert(host.current_tier==StringName(home))
+	var bell:=host.get_child(host.get_child_count()-1) as AudioStreamPlayer
+	assert(bell and bell.stream and bell.stream.get_length()>2.)
+	var original=courier.bag
+	host._delivery_tick(2.)
+	assert(courier.bag==original and not player.perform("unpack"))
+	var door:Dictionary=player.station("tier_select")
+	player.global_position=door.approach-Vector3(0,0,.4)
+	await physics_frame
+	player._eye=player.global_position+Vector3.UP*1.6
+	player._angles=player.Poses.direction(player._eye,player.station("parcel").target)
+	player._update_view()
+	assert(player.perform("use") and courier.carrying())
+	player._draw_player()
+	assert(not player.perform("unpack"))
+	await create_timer(.48).timeout
+	assert(original.global_position.y>.6)
+	var start:Vector3=player.global_position
+	assert(player.perform("bring_bag"))
+	assert(player.perform("unpack"))
+	var frames:=0
+	while player.mode=="busy" and frames<480:
+		await physics_frame
+		frames+=1
+	assert(player.mode=="fridge" and start.distance_to(player.global_position)>.6)
+	await physics_frame
+	assert(courier.chamber.global_position.distance_to(original.global_position)<1.3)
+	assert(not original.get_node("Seal").visible)
+	print(home," door to fridge frames ",frames)
+	courier.panel.show()
+	courier.panel.queue_redraw()
+	await process_frame
+	assert(courier.shelf.get_child_count()==2 and courier.carrying())
+	await create_timer(.34).timeout
+	assert(courier.kitchen.right.visible and courier.kitchen.left.visible)
+	assert(player.perform("unpack") and game.career.delivery_order.bag=={"pizza":1})
+	assert(courier.shelf.get_child_count()==2)
+	assert(player.perform("park") and courier.parked() and not courier.carrying())
+	assert(not player.station("parcel").is_empty())
+	var loaded:Dictionary=JSON.parse_string(JSON.stringify(game.career))
+	assert(loaded.delivery_order.parked and not Orders.carrying(loaded))
+	assert(Orders.pickup(loaded) and Orders.unpack(loaded)==0)
+	assert(loaded.delivery_order.bag=={"pizza":1})
+	assert(player.perform("park") and courier.carrying())
+	assert(player.perform("next_item") and courier.selection==1)
+	assert(player.perform("take_item") and game.career.cold_stock.size()==2)
+	assert(player.perform("take_item") and player.perform("unpack"))
+	assert(not courier.carrying() and game.career.cold_stock.size()==2)
+	assert(player.perform("consume") and courier.serving)
+	assert(not player.perform("close"))
+	await create_timer(.38).timeout
+	assert(courier.kitchen.right.visible and courier.kitchen.right.global_transform.is_finite())
+	while courier.serving: await process_frame
+	assert(not courier.kitchen.right.visible)
+	assert(game.career.cold_stock[0].portions==3)
+	assert(Orders.portions(game.career.cold_stock[1])==4)
+	game.career.cold_stock=[{"id":"energy","title":"Flash","slot":0}]
+	courier.refresh()
+	assert(player.perform("move_item") and game.career.cold_stock[0].slot==1)
+	assert(player.perform("consume"))
+	assert(not player.perform("consume"))
+	while courier.serving: await process_frame
+	assert(game.career.cold_stock.is_empty())
+	for id in ["cherry","california","double"]:
+		game.career.cold_stock=[{"id":id,"title":Orders.ITEMS[id].title,"slot":0}]
+		courier.refresh()
+		assert(player.perform("consume"))
+		if id=="cherry":
+			await create_timer(.94).timeout
+			assert(courier.kitchen.left.visible and courier._drink_parts.has("liquid"))
+		while courier.serving: await process_frame
+		assert(not courier.kitchen.right.visible and not courier.kitchen.left.visible)
+		assert(game.career.cold_stock.is_empty() if id!="california" else Orders.portions(game.career.cold_stock[0])==3)
+	assert(player.perform("close"))
+	while player.mode=="busy": await physics_frame
+	assert(player.mode=="walk")
+	for id in Orders.ITEMS:
+		var model=host.Delivery.Parcels.product(courier.shelf,{"id":id,"slot":0,"title":Orders.ITEMS[id].title})
+		assert(model.get_node("Craft").mesh.get_surface_count()>0)
+		if Orders.use_label(id)=="Выпить":
+			var parts:Dictionary=model.get_meta("beverage")
+			assert(parts.has("cap") and parts.has("lip"))
+			assert(parts.has("liquid") if id in ["beer","cherry"] else parts.has("seal"))
+		model.free()
+		if Orders.use_label(id)=="Съесть":
+			var serving=host.Delivery.Parcels.portion(courier,id)
+			assert(serving.get_node("Craft").mesh.get_surface_count()>0)
+			serving.free()
+	print("PASS ",home," delivery: door, carry, fridge, overflow, removal, 24 models")
+	game.queue_free()
+	await process_frame

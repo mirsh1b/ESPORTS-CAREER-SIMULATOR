@@ -147,6 +147,7 @@ static func plan_day(c: Dictionary,plan: Dictionary,day: int,weekday: int,tree: 
 			mark=Time.get_ticks_usec()
 		var human: bool="you" in base.ids
 		var kind:=own_kind if human else "SCRIM"
+		if kind=="SCRIM" and not Slots.participant_reason(c,day,base.ids).is_empty(): continue
 		if taken.has(base.key) or kind not in ["TRAIN","SCRIM"]: continue
 		var best: Dictionary={}
 		var best_at:=-1
@@ -164,6 +165,7 @@ static func plan_day(c: Dictionary,plan: Dictionary,day: int,weekday: int,tree: 
 			if kind!="SCRIM" or t.ids.size()!=5 or _has_slot(c,plan,t,at,100): continue
 			for other in pool:
 				if other.key==base.key or taken.has(other.key) or "you" in other.ids or other.ids.size()!=5: continue
+				if not Slots.participant_reason(c,day,other.ids).is_empty(): continue
 				var rival_key:="%s/%d/SCRIM"%[other.key,at]
 				if not candidates.has(rival_key): candidates[rival_key]=select(c,other,day,at,100)
 				var rival: Dictionary=candidates[rival_key]

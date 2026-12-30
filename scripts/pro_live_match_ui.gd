@@ -460,11 +460,12 @@ static func _render(ui,parent: Control,session: Dictionary,stage: String) -> voi
 		return
 	var result: Dictionary=simulator.result
 	var ct:=_team_zero_is_ct(result,session,stage)
+	var standalone:bool=parent.has_meta("match_broadcast") or parent.get_window()!=ui.get_window()
 	var width:=parent.size.x
 	if width<100:
-		width=parent.get_viewport_rect().size.x-48 if parent.get_window()!=ui.get_window() else preload("res://scripts/interface_ui.gd").workspace_size(ui).x
+		width=parent.get_viewport_rect().size.x*0.94-48 if standalone else preload("res://scripts/interface_ui.gd").workspace_size(ui).x
 	var root:=K.column(parent,14)
-	if parent.get_window()==ui.get_window() and not session.get("scrim",false):
+	if not standalone and not session.get("scrim",false):
 		var bar:=K.row(root,12)
 		K.icon(bar,"brand",25,K.tint(0))
 		K.txt(bar,"HLTV",23,K.FG,true)

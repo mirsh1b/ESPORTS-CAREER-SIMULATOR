@@ -266,7 +266,8 @@ func _schedule(c: Dictionary) -> void:
 	else:
 		var hero:=U.cover(right,featured.map,225 if wide else 188)
 		U.label(hero,"СОГЛАСОВАНО     /     "+Dates.display_date(featured.day),13,U.MINT,true)
-		var bar:=U.row(hero,8)
+		var bar:=U.row(hero,12)
+		U.logo(bar,featured.rival,48)
 		U.label(bar,featured.name,32,U.INK,true,true)
 		U.label(hero,Dates.clock_text(featured.start)+"   /   "+Dates.weekday_text(int(featured.day)),20,U.MINT,true)
 		U.label(hero,"%s     /     5 × 5     /     1 карта     /     20 энергии"%featured.map,14,U.INK,true)

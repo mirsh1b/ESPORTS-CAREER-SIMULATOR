@@ -11,6 +11,7 @@ const LILAC=Color("#c1adff")
 
 static func label(parent:Control,value:String,px:int,color:Color,bold:=false)->Label:
 	var l:=Label.new()
+	l.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	l.text=value
 	l.add_theme_font_override("font",Desk.BOLD if bold else Desk.REGULAR)
 	l.add_theme_font_size_override("font_size",px)
@@ -131,6 +132,7 @@ static func build(parent:Control,c:Dictionary,p:Dictionary,index:int)->Button:
 	body.add_child(line)
 	_form(body,profile,stats)
 	var button:=Button.new()
+	button.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	button.name="CoverCandidate%d"%index
 	button.text="Взять на серию"
 	button.accessibility_name="Взять на серию · "+str(p.name)

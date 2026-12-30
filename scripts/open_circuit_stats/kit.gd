@@ -28,7 +28,8 @@ static func margin(parent:Control,x:int,y:int)->MarginContainer:
 	for k in ["top","bottom"]:c.add_theme_constant_override("margin_"+k,y)
 	parent.add_child(c);return c
 static func txt(p:Control,v:String,px:int,clr:Color=FG,b:bool=false,expand:bool=false,w:int=0,align:HorizontalAlignment=HORIZONTAL_ALIGNMENT_LEFT)->Label:
-	var l:=Label.new();l.text=v;l.tooltip_text=v;l.horizontal_alignment=align;l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	var l:=Label.new();l.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	l.text=v;l.tooltip_text=v;l.horizontal_alignment=align;l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	l.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;l.clip_text=true;l.mouse_filter=Control.MOUSE_FILTER_IGNORE;l.custom_minimum_size.x=w
 	if expand:l.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	elif w==0 and p is HBoxContainer:

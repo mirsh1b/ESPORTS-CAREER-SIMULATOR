@@ -19,21 +19,21 @@ func _frame_settle() -> void:
 func _request(fixture: Dictionary,warning: bool,reason: String) -> void:
 	result["choice"]=await Prompt.ask(ui,fixture,warning,reason)
 
-func _open(fixture: Dictionary,warning: bool=false,reason: String="") -> Window:
+func _open(fixture: Dictionary,warning: bool=false,reason: String="") -> Prompt:
 	result.clear()
 	_request(fixture,warning,reason)
 	await _frame_settle()
-	var prompt:=ui.get_node_or_null("MixMatchPrompt") as Window
-	assert(is_instance_valid(prompt) and prompt.visible and prompt.exclusive)
-	assert(not prompt.wrap_controls)
+	var prompt:=ui.get_node_or_null("MixMatchPrompt") as Prompt
+	assert(is_instance_valid(prompt) and prompt.visible and prompt._owns_modal_input())
+	assert(prompt._screen.mouse_filter==Control.MOUSE_FILTER_STOP and prompt.get_viewport()==ui.get_viewport())
 	_check_layout(prompt)
 	return prompt
 
-func _check_layout(prompt: Window) -> void:
+func _check_layout(prompt: Prompt) -> void:
 	var viewport:=root.get_visible_rect().size
-	_check(prompt.size.x==mini(640,maxi(1,int(viewport.x)-48)) and prompt.size.y==mini(410,maxi(1,int(viewport.y)-48)),"window must fill the bounded target")
-	_check(prompt.position.x>=0 and prompt.position.y>=0,"window position must be on screen")
-	_check(prompt.position.x+prompt.size.x<=viewport.x+1.0 and prompt.position.y+prompt.size.y<=viewport.y+1.0,"window must fit the viewport")
+	_check(prompt._panel.size.x==mini(740,maxi(1,int(viewport.x)-48)) and prompt._panel.size.y==mini(410,maxi(1,int(viewport.y)-48)),"window must fill the bounded target")
+	_check(prompt._panel.position.x>=0 and prompt._panel.position.y>=0,"window position must be on screen")
+	_check(prompt._panel.position.x+prompt._panel.size.x<=viewport.x+1.0 and prompt._panel.position.y+prompt._panel.size.y<=viewport.y+1.0,"window must fit the viewport")
 	var scroll:=prompt.find_child("MixMatchPromptScroll",true,false) as ScrollContainer
 	var actions:=prompt.find_child("MixMatchPromptActions",true,false) as BoxContainer
 	_check(is_instance_valid(scroll) and scroll.size.y>0.0,"scroll body must be visible")
@@ -42,9 +42,10 @@ func _check_layout(prompt: Window) -> void:
 		var button:=child as Button
 		_check(is_instance_valid(button) and button.is_visible_in_tree() and not button.disabled,"decision button must be visible and enabled")
 		var rect:=button.get_global_rect()
+		rect.position-=prompt._panel.global_position
 		_check(rect.position.x>=0 and rect.position.y>=0,"button starts inside the window")
-		_check(rect.end.x<=prompt.size.x+1.0 and rect.end.y<=prompt.size.y+1.0,"button ends inside the window")
-	print("LINK_PROMPT_LAYOUT viewport=",viewport," window=",prompt.size," position=",prompt.position," actions=",actions.get_child_count())
+		_check(rect.end.x<=prompt._panel.size.x+1.0 and rect.end.y<=prompt._panel.size.y+1.0,"button ends inside the window")
+	print("LINK_PROMPT_LAYOUT viewport=",viewport," window=",prompt._panel.size," position=",prompt._panel.position," actions=",actions.get_child_count())
 
 func _closed(choice: bool) -> void:
 	await _frame_settle()
@@ -70,16 +71,20 @@ func _cover_test()->void:
 	result.clear()
 	_pick(offer)
 	await _frame_settle()
-	var popup:=ui.get_node("MixMatchPrompt") as Window
+	var popup:=ui.get_node("MixMatchPrompt") as Prompt
 	var first:=popup.find_child("Candidate0",true,false)
 	_check(first.find_child("Value",true,false).text=="21.0","AVG только по последним двадцати")
 	_check(first.find_child("Portrait",true,false).texture!=null,"Портрет")
 	for dims in [Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1920,1080)]:
 		root.size=dims
 		await _frame_settle()
+		var card_rect:=popup._panel.get_global_rect()
+		_check(root.get_visible_rect().encloses(card_rect),"Панель замены должна помещаться на экране")
+		var cancel:=popup.find_child("CoverDecline",true,false) as Button
+		_check(card_rect.encloses(cancel.get_global_rect()),"Кнопка отказа должна оставаться видимой")
 		for i in 3:
 			var option:=popup.find_child("CoverCandidate%d"%i,true,false) as Button
-			_check(option!=null and option.is_visible_in_tree() and option.get_global_rect().end.y<=popup.size.y,"Кандидат в пределах окна")
+			_check(option!=null and option.is_visible_in_tree() and popup.scroll.get_global_rect().encloses(option.get_global_rect()),"Кандидат в пределах окна")
 		if DisplayServer.get_name()!="headless" and "--cover-frames" in OS.get_cmdline_user_args():
 			await RenderingServer.frame_post_draw
 			_check(root.size==dims,"Размер окна "+str(root.size))

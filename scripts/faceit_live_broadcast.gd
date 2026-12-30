@@ -245,7 +245,7 @@ func _compose() -> void:
 			hint="Счёт и составы появятся после загрузки."
 		var area:=_rect(inset,y,full,maxi(112,h-y-6))
 		_box(area,SURFACE,STROKE)
-		_art(preload("res://assets/maps/mirage.webp"),area.grow(-1),0.38)
+		_art(preload("res://scripts/visual_assets.gd").map_art("MIRAGE"),area.grow(-1),0.38)
 		_surface.draw_texture_rect(_map_gradient,area.grow(-1),false)
 		var center:=area.get_center().y
 		_box(_rect(inset+38,center-66,58,4),FIRE)

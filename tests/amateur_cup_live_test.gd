@@ -1,6 +1,7 @@
 extends SceneTree
 
 # Independent kickoff snapshots. No calendar days elapse.
+const Prompt=preload("res://scripts/scrim_prompt.gd")
 const Fixture=preload("res://tests/amateur_cup_cover_test.gd")
 const C=Fixture.C
 const Calendar=Fixture.Calendar
@@ -27,6 +28,8 @@ func _run() -> void:
 	clock=Clock.new(game)
 	game.add_child(clock)
 	var c:=Fixture.fixture()
+	# Like rest_match_test, this isolated four-mix career has no pro market.
+	c.streamers_battle={"start":10,"round":0,"answer":"NONE","teams":[],"alive":[]}
 	game.career=c
 	var e:=C.current(c)
 	e.teams[0].name="ХРАНИТЕЛИ СЕМЕНИ"
@@ -82,7 +85,8 @@ func _live(session: Dictionary) -> void:
 
 func _operate(session: Dictionary) -> void:
 	await process_frame
-	var popup: Window=game.get_node("MixCupLive")
+	var popup:=game.get_node("MixCupLive") as Prompt
+	assert(popup._owns_modal_input())
 	var action: Button=popup.find_child("LiveMapAction",true,false)
 	assert(popup.find_child("ProBroadcastHero",true,false)!=null)
 	assert(popup.find_child("ProLiveTeamHome",true,false)!=null and popup.find_child("ProLiveTeamAway",true,false)!=null)

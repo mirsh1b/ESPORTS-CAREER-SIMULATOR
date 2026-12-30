@@ -56,6 +56,7 @@ static func card(parent: Node,color: Color=TILE,line: Color=EDGE,pad: int=12) ->
 static func label(parent: Control,title: String,px: int=14,tint: Color=INK,strong: bool=false,flex: bool=false) -> Label:
 	px=readable(parent,px)
 	var l:=H.label(parent,title,px,tint,strong)
+	l.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	if flex:
 		l.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -81,6 +82,7 @@ static func note(parent: Control,title: String,color: Color=DIM) -> Label:
 
 static func button(parent: Control,title: String,cb: Callable,chosen: bool=false,solid: bool=false,flex: bool=false) -> Button:
 	var b:=Button.new()
+	b.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	b.text=title
 	b.custom_minimum_size.y=floor_size(parent,36,29)
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
@@ -110,6 +112,7 @@ static func logo(parent: Control,tag: String,extent: int=30) -> void:
 	icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture=Art.logo(tag)
+	icon.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(icon)
 
@@ -130,8 +133,8 @@ static func cover(parent: Control,map_name: String,height: int=148,selected: boo
 	frame.add_child(photo)
 	var gradient:=GradientTexture2D.new()
 	gradient.gradient=Gradient.new()
-	gradient.gradient.colors=PackedColorArray([Color("#071220fa"),Color("#0b172bcb"),Color("#0b142343")])
-	gradient.gradient.offsets=PackedFloat32Array([0.0,0.48,1.0])
+	gradient.gradient.colors=PackedColorArray([Color("#071220fc"),Color("#0b172be5"),Color("#0b142366")])
+	gradient.gradient.offsets=PackedFloat32Array([0.0,0.55,1.0])
 	gradient.fill_from=Vector2(0,0.9)
 	gradient.fill_to=Vector2(1,0.15)
 	var shade:=TextureRect.new()
@@ -178,6 +181,7 @@ static func map_pick(parent: Control,title: String,cb: Callable,chosen: bool)->B
 	b.clip_contents=true
 	var image:=TextureRect.new()
 	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	image.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	image.texture=Art.map_art(title)
 	image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	image.mouse_filter=Control.MOUSE_FILTER_IGNORE

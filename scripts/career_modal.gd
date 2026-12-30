@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## Scene-owned, viewport-relative modal. No embedded Window coordinates or
 ## OS popup size. Only presentation/input here; callbacks own game rules.
+const Fonts = preload("res://scripts/career_home_kit.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const BG := Color("#101a2a")
 const EDGE := Color("#30435e")
@@ -67,6 +68,14 @@ func _ready() -> void:
 	_panel.add_theme_stylebox_override("panel",shell)
 	_screen.add_child(_panel)
 	_panel.resized.connect(_center_panel)
+	_build_panel()
+	_screen.resized.connect(_schedule_layout)
+	visibility_changed.connect(_on_visibility)
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+	_on_visibility()
+	_schedule_layout()
+
+func _build_panel() -> void:
 	var margins := MarginContainer.new()
 	for side in ["left","right"]: margins.add_theme_constant_override("margin_"+side,24)
 	for side in ["top","bottom"]: margins.add_theme_constant_override("margin_"+side,18)
@@ -104,11 +113,6 @@ func _ready() -> void:
 	_actions.add_theme_constant_override("separation",8)
 	_footer.add_child(_actions)
 	_build_content()
-	_screen.resized.connect(_schedule_layout)
-	visibility_changed.connect(_on_visibility)
-	get_viewport().gui_focus_changed.connect(_on_focus_changed)
-	_on_visibility()
-	_schedule_layout()
 
 func _build_content() -> void:
 	_body.add_child(caption(message_text,22,MUTED))
@@ -273,6 +277,9 @@ func _cancel() -> void:
 
 func caption(value: String,points: int,color: Color,strong: bool=false) -> Label:
 	var label := Label.new()
+	# Godot rasterizes Inter at the canvas scale. Keep that antialiasing
+	# without a second bilinear pass over the glyphs at fractional positions.
+	label.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	label.text=value
 	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -280,21 +287,20 @@ func caption(value: String,points: int,color: Color,strong: bool=false) -> Label
 	label.add_theme_font_size_override("font_size",points)
 	label.add_theme_color_override("font_color",color)
 	label.add_theme_constant_override("outline_size",0)
-	if strong:
-		var font := FontVariation.new()
-		font.base_font=label.get_theme_font("font")
-		font.variation_embolden=0.35
-		label.add_theme_font_override("font",font)
+	label.add_theme_font_override("font",Fonts.BOLD if strong else Fonts.FONT)
 	return label
 
 func action(value: String,kind: String,callback: Callable) -> Button:
 	var button := Button.new()
+	button.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	button.text=value
 	button.custom_minimum_size.y=54
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button.clip_text=true
 	button.tooltip_text=value
-	button.add_theme_font_size_override("font_size",21)
+	button.add_theme_font_override("font",Fonts.BOLD)
+	button.add_theme_font_size_override("font_size",22)
+	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	var fill := Color("#19273e")
 	var edge := Color("#405773")
 	var foreground := INK

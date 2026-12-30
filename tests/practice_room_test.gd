@@ -54,7 +54,7 @@ func _answer(mode: String) -> void:
 		assert(game.scrim_live==null)
 		return
 	var popup=game.get_node("ScrimCheckIn")
-	assert(popup.size.x>=500 and popup.size.y>=270)
+	assert(popup._panel.size.x>=500 and popup._panel.size.y>=270 and popup._owns_modal_input())
 	if mode=="CHECKIN":
 		popup.find_child("ScrimConfirm",true,false).pressed.emit()
 	else: popup.close_requested.emit()

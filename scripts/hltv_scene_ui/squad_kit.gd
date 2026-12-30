@@ -92,7 +92,7 @@ static func action(ui,p:Control,id:String,caption:String,cb:Callable,primary:boo
 	b.add_theme_font_override("font",K.BOLD)
 	b.add_theme_font_size_override("font_size",font_px(p,17))
 	var fg:=Color("#101e2c") if primary else INK
-	for key in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color"]:b.add_theme_color_override(key,fg)
+	for key in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:b.add_theme_color_override(key,fg)
 	for state in ["normal","hover","pressed","focus"]:
 		var sk:=style(ICE if primary else RAISED,Color.TRANSPARENT if primary else RULE,9,4)
 		if state=="hover":sk.bg_color=Color("#b4dfff") if primary else Color("#243952")
@@ -104,6 +104,7 @@ static func action(ui,p:Control,id:String,caption:String,cb:Callable,primary:boo
 		b.icon=K.symbol(icon_key);b.expand_icon=true;b.add_theme_constant_override("icon_max_width",19)
 		b.add_theme_constant_override("h_separation",9)
 		b.add_theme_color_override("icon_normal_color",fg)
+		b.add_theme_color_override("icon_focus_color",fg)
 		b.add_theme_color_override("icon_hover_color",fg)
 		b.add_theme_color_override("icon_pressed_color",fg)
 	b.disabled=not cb.is_valid()

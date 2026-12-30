@@ -32,6 +32,8 @@ var invite_reason:String
 var band:=-1
 var queued:=false
 var density:=-1
+var scrims:=false
+var table_host:BoxContainer
 
 func setup(host,on_team:bool,entries:Array,report:Dictionary,team_tag:String,callbacks:Dictionary)->void:
 	ui=host;tag=team_tag;active=on_team;signed=not tag.is_empty();routes=callbacks
@@ -41,7 +43,7 @@ func setup(host,on_team:bool,entries:Array,report:Dictionary,team_tag:String,cal
 	tier=str(s.contract.get("tier","")) if signed else ""
 	title=Names.club_display_name(tag) if signed else (str(amateur.get("name","")) if active else "Сбор команды")
 	if title.strip_edges().is_empty():title="Любительская команда" if active else "Сбор команды"
-	members=Table.snapshot(ui.career,entries,signed,active and not signed and not str(amateur.get("origin_mix","")).is_empty())
+	members=Table.snapshot(ui,entries,tag,active and not signed and not str(amateur.get("origin_mix","")).is_empty())
 	assessment=report
 	if signed:fixture=Fixtures.nearest(ui.career,tag)
 	else:
@@ -80,8 +82,8 @@ func _reflow()->void:
 	var split:=S.box(body,band==2,14)
 	var left:=S.box(split,false,14)
 	left.size_flags_stretch_ratio=2.55
-	var invite:Callable=routes.invite if not signed and invite_reason.is_empty() and Pro.AmateurRoster.can_recruit(ui.career) else Callable()
-	Table.build(ui,left,members,band==0,invite,invite_reason)
+	table_host=left
+	_table()
 	var rail:=S.box(split,band==1,12)
 	rail.size_flags_stretch_ratio=1.0
 	_controls(rail)
@@ -92,6 +94,18 @@ func _reflow()->void:
 	if not old.is_empty():
 		var next:=find_child(old,true,false) as Control
 		if is_instance_valid(next):next.grab_focus.call_deferred()
+
+func _table()->void:
+	var invite:Callable=routes.invite if not signed and invite_reason.is_empty() and Pro.AmateurRoster.can_recruit(ui.career) else Callable()
+	Table.build(ui,table_host,members,band==0,invite,invite_reason,_switch_stats if signed else Callable(),scrims)
+
+func _switch_stats(practice:bool)->void:
+	if practice==scrims:return
+	scrims=practice
+	K.wipe(table_host)
+	_table()
+	var selected:=table_host.find_child("SquadScrims" if scrims else "SquadHLTV",true,false) as Button
+	selected.grab_focus.call_deferred()
 
 func _hero(p:Control)->void:
 	var hero:=S.panel(p,Color("#13243b"),Color("#314863"))
@@ -206,7 +220,10 @@ func _fixture(p:Control)->void:
 func _staff(p:Control)->void:
 	var body:=S.box(S.panel(p,S.BG,S.RULE,13),true,14)
 	var title_cell:=S.text(body,"ШТАБ",16,S.ICE,true);title_cell.custom_minimum_size.x=57
-	Staff.bar(body,tag,true)
+	Staff.bar(body,tag,true,_talk if signed else Callable())
+
+func _talk(slot:Dictionary)->void:
+	preload("res://scripts/hltv_scene_ui/staff_talk.gd").open(ui,tag,slot,scrims)
 
 func _calendar(p:Control)->void:
 	var split:=S.box(p,band!=0,12)

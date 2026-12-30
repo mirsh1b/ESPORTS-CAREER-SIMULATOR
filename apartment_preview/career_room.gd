@@ -115,6 +115,11 @@ func _sync_time() -> void:
 	if installed.has("secondary"):
 		var side_clock:=apartment.find_child("SideClock",true,false) as Label3D
 		if side_clock:side_clock.text="%02d:%02d"%[minute/60,minute%60]
+	courier.intoxication=Orders.alcohol_level(game.career)
+	if courier.intoxication>0: clock.text+="     |     Опьянение  %d / 6"%courier.intoxication
+	var alert:=int(game.career.get("calendar",{}).get("alert_minutes",0))
+	if alert>0: clock.text+="     |     Бодрость  %d мин"%alert
+	clock.reset_size()
 	clock.show()
 	var street:=apartment.get_node_or_null("Lighting/Street")
 	if street:street.call("set_clock_minute",minute)
@@ -180,6 +185,69 @@ func _return_to_room() -> void:
 		actor.call("notice","Не удалось загрузить квартиру. Повтори вход в карьеру.")
 	if browser_frame:_desktop().call("set_browser_texture",browser_frame)
 	_refresh_honors()
+	_take_room()
+
+func _blackout() -> void:
+	if state!="room": return
+	state="fall"
+	_actor_input_owned(false)
+	clock.hide()
+	courier.panel.hide()
+	var player=actor
+	player.set_physics_process(false)
+	player._hud.hide()
+	player._actor.hide()
+	var camera:Camera3D=player.camera
+	var feet:Vector3=player.global_position
+	var yaw:float=player._angles.y
+	var ground:=Transform3D(Basis.from_euler(Vector3(.08,yaw+.48,1.31)),feet+Vector3.UP*.15)
+	var standing:=Transform3D(Basis(Vector3.UP,yaw),feet+Vector3.UP*player.Poses.STANDING_EYE)
+	var shade:=ColorRect.new()
+	shade.color=Color(0,0,0,0)
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var fall:=create_tween()
+	fall.tween_property(camera,"global_transform",Transform3D(Basis.from_euler(Vector3(-.55,yaw-.15,-.19)),feet+Vector3.UP*1.18),.38).set_trans(Tween.TRANS_SINE)
+	fall.tween_property(camera,"global_transform",ground,.47).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	fall.tween_callback(player.sound_effect.bind("cloth",feet,1.))
+	fall.tween_property(camera,"global_position:y",feet.y+.20,.07)
+	fall.tween_property(camera,"global_transform",ground,.13)
+	fall.tween_property(shade,"color:a",1.,.34)
+	await fall.finished
+	state="blackout"
+	# Settle the fridge latch out of sight, without the walk-away track.
+	var door:float=courier.kitchen.apt_action("close",camera,true)
+	if door>0: courier.kitchen.apt_seek(door)
+	player._finish_walk()
+	player._angles=Vector3(0,yaw,0)
+	player._eye=standing.origin
+	room_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	clock.text="Потеря сознания  ·  8 часов"
+	clock.show()
+	move_child(clock,-1)
+	game.process_mode=prior_mode
+	await game._blackout_sleep()
+	if not is_inside_tree(): return
+	game._pause_clock(false)
+	game.process_mode=Node.PROCESS_MODE_DISABLED
+	room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	state="waking"
+	_sync_time()
+	clock.text=clock.text.get_slice("     |",0)+"     |     На полу  ·  Прошло 8 часов"
+	var wake:=create_tween()
+	wake.tween_property(shade,"color:a",0.,.66)
+	await wake.finished
+	state="floor"
+	await get_tree().create_timer(1.05).timeout
+	if not is_inside_tree(): return
+	var rise:=create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	rise.tween_property(camera,"global_transform",Transform3D(Basis.from_euler(Vector3(-.48,yaw+.16,.17)),feet+Vector3.UP*.78),.61)
+	rise.tween_property(camera,"global_transform",standing,.68)
+	await rise.finished
+	shade.queue_free()
+	player._actor.show()
+	player._hud.show()
+	player.set_physics_process(true)
 	_take_room()
 
 func _sleep() -> void:
@@ -271,6 +339,8 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool,rise_f
 	courier=Delivery.new()
 	apartment.add_child(courier)
 	courier.setup(apartment,game.career)
+	courier.blackout.connect(_blackout)
+	courier.condition_changed.connect(_sync_time)
 	actor.connect("career_requested",_open_computer,CONNECT_DEFERRED)
 	# Group order is not the authoring order of a packed scene. Register
 	# every live fitting once after the complete room has entered the tree.
@@ -402,6 +472,10 @@ func _delivery_tick(delta:float) -> void:
 	if state=="room" and is_instance_valid(courier): courier.sync_bag()
 
 func _process(_delta:float) -> void:
+	if state=="blackout":
+		var minute:int=posmod(game._live_page_stamp(),1440)
+		clock.text="Потеря сознания  ·  %02d:%02d"%[minute/60,minute%60]
+		return
 	if state in ["room","computer"]: _delivery_tick(_delta)
 	if not render_budget:return
 	if state!="room" or room_view.render_target_update_mode==SubViewport.UPDATE_DISABLED:return

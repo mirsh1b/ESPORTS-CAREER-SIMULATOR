@@ -128,6 +128,45 @@ static func use_label(id:String) -> String:
 	if id in PLACES[3].items or id in PLACES[5].items or id in ["ice","wine"]: return "Выпить"
 	return "Съесть"
 
+const BLACKOUT_MINUTES := 480
+const BLACKOUT_LEVEL := 6
+const SOBER_INTERVAL := 60
+
+static func alcohol_level(c:Dictionary) -> int:
+	var remaining:=int(c.get("sober_at",0))-stamp(c)
+	return clampi(ceili(float(remaining)/SOBER_INTERVAL),0,BLACKOUT_LEVEL)
+
+static func alcohol(id:String) -> bool:
+	return id in PLACES[5].items or id in ["wine","garage"]
+
+static func relief(id:String) -> int:
+	if id in PLACES[0].items: return 12
+	if id in PLACES[1].items: return 5
+	if id in PLACES[2].items: return 4
+	return 0
+
+static func effect_hint(c:Dictionary,id:String) -> String:
+	if alcohol(id):
+		return "Ещё одна — потеря сознания" if alcohol_level(c)>=5 else "Опьянение  %d / 6"%alcohol_level(c)
+	if relief(id)>0: return "Усталость  −%d за порцию"%relief(id)
+	return "Энергия  +25   ·   Бодрость  2 ч"
+
+static func apply_effect(c:Dictionary,id:String) -> String:
+	if alcohol(id):
+		c.sober_at=maxi(stamp(c),int(c.get("sober_at",0)))+SOBER_INTERVAL
+		return effect_hint(c,id)
+	if id in PLACES[3].items or id in ["ice","flash"]:
+		Calendar.add_energy(c,25)
+		Calendar.state(c)["alert_minutes"]=120
+		Calendar.sync_sleep_debt(c)
+		return effect_hint(c,id)
+	if relief(id)==0: return ""
+	var condition:=Calendar.Form.ensure(c)
+	var before:=float(condition.fatigue)
+	var floor_value:=Calendar.Form.minimum_fatigue(Calendar.Form.strain(condition))
+	condition.fatigue=minf(before,maxf(floor_value,before-relief(id)))
+	return "Усталость  %.1f → %.1f"%[before,condition.fatigue]
+
 static func portions(item:Dictionary) -> int:
 	return int(item.get("portions",4 if shape(item.id).x>1 else 1))
 

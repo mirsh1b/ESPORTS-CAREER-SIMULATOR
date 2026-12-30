@@ -856,6 +856,9 @@ func _morning_segment_committed(stamp: int) -> void:
 func _morning_stop_requested() -> bool:
 	return activities_controller._morning_stop_requested()
 
+func _blackout_sleep() -> void:
+	await activities_controller.blackout_sleep()
+
 func _calendar_sleep() -> void:
 	await activities_controller._calendar_sleep()
 

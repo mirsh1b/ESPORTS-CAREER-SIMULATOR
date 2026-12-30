@@ -83,7 +83,9 @@ func _draw():
 		var item:Dictionary=stock[courier.selection]
 		line(19,313,item.title,LIGHT,19)
 		var detail:String=Orders.ITEMS.get(item.id,{}).get("detail","")
-		line(19,333,detail,MUTED,13)
+		var warning:=Orders.alcohol(item.id) and Orders.alcohol_level(courier.career)>=5
+		if not Orders.use_label(item.id).is_empty(): detail=Orders.effect_hint(courier.career,item.id)
+		line(19,333,detail,Color("ff917a") if warning else MUTED,13)
 		var verb:=Orders.use_label(item.id)
 		if not verb.is_empty():
 			panel(Rect2(19,347,254,36),MINT,8)

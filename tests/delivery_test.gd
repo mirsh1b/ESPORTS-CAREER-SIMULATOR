@@ -82,5 +82,27 @@ func _initialize() -> void:
 			assert(Orders.receipt_title(copy.delivery_order,id)==Orders.ITEMS[id].title)
 			assert(Orders.ITEMS.has(id) and ResourceLoader.exists("res://assets/delivery/"+id+".webp"))
 	assert(seen.size()==24)
+	for index in [0,1,2,3,5]:
+		for id in Orders.PLACES[index].items:
+			var career:={"day":1,"calendar":{"minute":1430,"energy":80},"condition":{"fatigue":55.0}}
+			Orders.apply_effect(career,id)
+			if index<3:
+				assert(career.condition.fatigue==55.-[12,5,4][index])
+				career.condition.strain=60.
+				career.condition.fatigue=13.
+				Orders.apply_effect(career,id)
+				assert(career.condition.fatigue==12.)
+			elif index==3:
+				assert(career.calendar.energy==100 and career.calendar.alert_minutes==120)
+				Orders.apply_effect(career,id)
+				assert(career.calendar.alert_minutes==120 and career.condition.fatigue==55.)
+			else:
+				assert(career.condition.fatigue==55. and career.calendar.energy==80)
+				var saved:Dictionary=JSON.parse_string(JSON.stringify(career))
+				saved.day=2
+				saved.calendar.minute=49
+				assert(Orders.alcohol_level(saved)==1)
+				saved.calendar.minute=50
+				assert(Orders.alcohol_level(saved)==0)
 	print("PASS delivery: catalog, quotes, funds, age, rollback, persistence and midnight")
 	quit()

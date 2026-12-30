@@ -2,6 +2,9 @@ extends Node3D
 const Orders=preload("res://scripts/delivery/orders.gd")
 const Parcels=preload("res://apartment_preview/kitchen/parcels.gd")
 
+signal blackout
+signal condition_changed
+var intoxication:=0
 var career:Dictionary
 var player
 var chamber:Node3D
@@ -24,6 +27,7 @@ var panel:=preload("res://apartment_preview/kitchen/shelf_map.gd").new()
 
 func setup(room:Node3D,c:Dictionary):
 	career=c
+	intoxication=Orders.alcohol_level(c)
 	player=room.get_node("Player")
 	player.delivery=self
 	panel.courier=self
@@ -318,7 +322,7 @@ func _serve(item:Dictionary):
 			_drink_parts={}
 		portion.queue_free()
 		serving=false
-		player.notice(("Выпито · " if drink else "Съедено · ")+str(item.title),1.)
+		finish_consumption(item.id)
 	)
 	var sounds:=create_tween()
 	sounds.tween_interval(length*.15)
@@ -403,6 +407,17 @@ func _serve_pose(u:float,portion:Node3D,pickup:Transform3D,id:String):
 		portion.get_node("Second").visible=u<.756
 	elif u>.765:
 		portion.hide()
+
+func finish_consumption(id:String):
+	var message:=Orders.apply_effect(career,id)
+	intoxication=Orders.alcohol_level(career)
+	panel.queue_redraw()
+	condition_changed.emit()
+	if intoxication>=Orders.BLACKOUT_LEVEL:
+		if carrying(): _park()
+		blackout.emit()
+	else:
+		player.notice(message,2.4)
 
 func hint() -> String:
 	if serving: return ""

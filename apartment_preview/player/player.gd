@@ -735,6 +735,7 @@ func _animate(delta:float) -> void:
 				_set_phase("retreat",.57)
 				notice("Не удалось открыть дверцу")
 		"open","garage","flash","ultra":
+			var completed:=phase
 			if _carry_active:
 				_release_carry()
 			else:
@@ -742,6 +743,7 @@ func _animate(delta:float) -> void:
 				if _unpack_on_open:
 					_unpack_on_open=false
 					_request="unpack"
+			if delivery and completed!="open": delivery.finish_consumption(completed)
 		"close":
 			_track = Poses.track(_station,true,_eye,_angles,_fov)
 			_set_phase("retreat",.58)
@@ -966,7 +968,13 @@ func _update_view() -> void:
 	# voices inherit this origin, even when the hinge plays simultaneously.
 	if phase in ["flash","ultra"]:
 		_foley.global_position = _eye
-	camera.global_transform = Transform3D(Basis.from_euler(_angles),_eye)
+	var view:=_angles
+	if delivery and delivery.intoxication>0:
+		var sway:=pow(delivery.intoxication/5.,1.4)
+		view.z+=sway*(.085*sin(_clock*1.72)+.036*sin(_clock*.73))
+		view.x+=sway*.029*sin(_clock*1.91)
+		view.y+=sway*.045*cos(_clock*1.28)
+	camera.global_transform = Transform3D(Basis.from_euler(view),_eye)
 	camera.fov = _fov
 
 func _draw_player() -> void:

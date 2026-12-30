@@ -262,6 +262,8 @@ static func complete_rest(c: Dictionary, minutes: int = REST_MINUTES) -> void:
 
 static func sync_sleep_debt(c: Dictionary) -> void:
 	var awake := int(state(c)["awake_minutes"])
+	# A stimulant masks up to two hours of extended wakefulness, never real sleep debt.
+	if int(c.calendar.get("alert_minutes",0))>0: awake=maxi(0,awake-120)
 	Form.sync_awake(c,awake)
 
 # One requirement per wake date. Recompute from the opening debt so
@@ -292,6 +294,7 @@ static func complete_sleep(c: Dictionary, minutes: int, nap: bool=false) -> void
 	s["last_sleep_minutes"] = slept
 	if slept <= 0:
 		return
+	s.erase("alert_minutes")
 	add_energy(c, roundi(float(slept) * 100.0 / 480.0))
 	Form.update(c, "SLEEP", int(c.get("day", 1)), 1.0, false, 24, false, slept)
 	var credit:=sleep_projection(c,int(c["day"]),slept,nap)
@@ -716,6 +719,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		var next_minute := minute + step
 		s["minute"] = mini(next_minute, 1439)
 		if not npc_only:
+			if s.has("alert_minutes"):
+				s.alert_minutes=int(s.alert_minutes)-step
+				if s.alert_minutes<=0: s.erase("alert_minutes")
 			s["awake_minutes"] = mini(4320,int(s["awake_minutes"])+step)
 			sync_sleep_debt(c)
 		remaining = maxi(0,remaining-step)

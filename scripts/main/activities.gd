@@ -89,5 +89,21 @@ func _morning_segment_committed(stamp: int) -> void:
 func _morning_stop_requested() -> bool:
 	return scene.clock_morning.morning_stop_requested()
 
+# Forced sleep keeps the apartment mounted. No planner, morning cutoff or nap dialog.
+func blackout_sleep() -> void:
+	const Orders=preload("res://scripts/delivery/orders.gd")
+	scene.activity_busy=true
+	scene.activity_name="SLEEP"
+	scene._leave_party_for_sleep()
+	var start:=State.Calendar.stamp(scene.career)
+	await scene._advance_clock(Orders.BLACKOUT_MINUTES,true,[],true,false,Callable(),Callable(),true)
+	State.Calendar.complete_sleep(scene.career,Orders.BLACKOUT_MINUTES)
+	State.DynamicCareer.activity(scene.career,"SLEEP")
+	State.Calendar.record(scene.career,"SLEEP",start,"Потеря сознания · 8 ч")
+	scene.activity_busy=false
+	scene.activity_name=""
+	scene._refresh_clock()
+	SaveManager.stage_career(scene.career)
+
 func _calendar_sleep() -> void:
 	await scene.clock_morning.sleep_until_morning()

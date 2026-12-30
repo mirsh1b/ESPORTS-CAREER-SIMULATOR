@@ -31,6 +31,10 @@ const Delivery=preload("res://apartment_preview/kitchen/delivery.gd")
 var courier:Delivery
 var back:Button
 var prior_mode:int
+var _room_clock:=false
+var _computer_speed:=1.0
+var _last_stamp:=-1
+var _prompt:Window
 var clock:Label
 const Role = preload("res://scripts/role_choice.gd")
 
@@ -39,6 +43,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	prior_mode=game.process_mode
+	game.child_entered_tree.connect(_watch_prompt)
 	set_process(true)
 	clock=Label.new()
 	clock.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -106,12 +111,57 @@ func _take_room() -> void:
 	_actor_input_owned(true)
 	room_panel.grab_focus()
 	state="room"
+	_start_room_clock()
 	_sync_time()
 
+# Only the normal idle coordinator runs under the suspended desktop.
+# It owns step admission, autosaves, live events and the calendar boundary.
+func _start_room_clock() -> void:
+	if _room_clock or not game.get("clock_idle") or not game._can_start_rest(): return
+	_computer_speed=game.clock_speed
+	game.clock_speed=1.0
+	game.clock_accumulator=0.
+	game.clock_running=true
+	game.clock_idle.process_mode=Node.PROCESS_MODE_PAUSABLE
+	_room_clock=true
+
+func _stop_room_clock() -> void:
+	if not _room_clock: return
+	_room_clock=false
+	await game.clock_idle.await_idle_clock_boundary()
+	if not is_inside_tree(): return
+	game.clock_idle.process_mode=Node.PROCESS_MODE_INHERIT
+	game.clock_speed=_computer_speed
+	game._pause_clock(false)
+
+# Interactive calendar events can arrive even with the PC turned off.
+func _watch_prompt(node:Node) -> void:
+	if not node is Window or not node.exclusive or state not in ["room","leaving","tier_wait","fall"]: return
+	node.process_mode=Node.PROCESS_MODE_PAUSABLE
+	node.visibility_changed.connect(_prompt_visibility.bind(node))
+
+func _prompt_visibility(window:Window) -> void:
+	if window.visible:
+		_prompt=window
+		_actor_input_owned(false)
+		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	elif window==_prompt:
+		_prompt=null
+		if state=="room":
+			_actor_input_owned(true)
+			room_panel.grab_focus()
+
+func _room_stamp() -> int:
+	if _room_clock:
+		var settled:int=game.clock_idle.visible_idle_stamp()
+		if settled>=0: return settled
+	return game._live_page_stamp()
+
 func _sync_time() -> void:
-	var stamp:int=game._live_page_stamp()
+	var stamp:=_room_stamp()
+	_last_stamp=stamp
 	var minute:=posmod(stamp,1440)
-	clock.text="День %d   ·   %02d:%02d     |     F6  За компьютер     ·     E  Действие     ·     WASD / стрелки  ·  Идти" % [stamp/1440+1,minute/60,minute%60]
+	clock.text="День %d   ·   %02d:%02d%s     |     F6  За компьютер     ·     E  Действие     ·     WASD / стрелки  ·  Идти" % [stamp/1440+1,minute/60,minute%60,"  ×1" if _room_clock else ""]
 	if installed.has("secondary"):
 		var side_clock:=apartment.find_child("SideClock",true,false) as Label3D
 		if side_clock:side_clock.text="%02d:%02d"%[minute/60,minute%60]
@@ -125,7 +175,7 @@ func _sync_time() -> void:
 	if street:street.call("set_clock_minute",minute)
 
 func _open_computer() -> void:
-	if state!="room" or actor.get("mode")=="busy":return
+	if state!="room" or actor.get("mode")=="busy" or is_instance_valid(_prompt):return
 	if actor.get("mode")=="fridge" or courier.carrying():
 		actor.call("notice","Сначала распакуй пакет и закрой холодильник")
 		return
@@ -133,7 +183,10 @@ func _open_computer() -> void:
 	if power!="on":
 		actor.call("notice","Компьютер запускается…" if power=="boot" else "Сначала включи компьютер за столом  ·  P")
 		return
-	_show_career()
+	state="leaving"
+	_actor_input_owned(false)
+	await _stop_room_clock()
+	if is_inside_tree(): _show_career()
 
 func _show_career() -> void:
 	state="computer"
@@ -191,6 +244,8 @@ func _blackout() -> void:
 	if state!="room": return
 	state="fall"
 	_actor_input_owned(false)
+	await _stop_room_clock()
+	if not is_inside_tree(): return
 	clock.hide()
 	courier.panel.hide()
 	var player=actor
@@ -254,6 +309,10 @@ func _sleep() -> void:
 	if not game._can_start_rest():
 		actor.call("notice","Сначала выбери роль за компьютером" if Role.needs_choice(game.career) else "Сначала заверши дела за компьютером")
 		return
+	state="leaving"
+	_actor_input_owned(false)
+	await _stop_room_clock()
+	if not is_inside_tree():return
 	_show_career()
 	state="sleep"
 	back.hide()
@@ -263,7 +322,7 @@ func _sleep() -> void:
 	back.show()
 
 func _input(event:InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:return
+	if is_instance_valid(_prompt) or not event is InputEventKey or not event.pressed or event.echo:return
 	if event.keycode==KEY_F6 or event.physical_keycode==KEY_F6:
 		get_viewport().set_input_as_handled()
 		if state=="computer":_return_to_room()
@@ -374,6 +433,9 @@ func _show_tiers(actor_id:int) -> void:
 	_select_physics=actor.is_physics_processing()
 	_actor_input_owned(false)
 	actor.set_physics_process(false)
+	state="tier_wait"
+	await _stop_room_clock()
+	if not is_inside_tree(): return
 	tier_sheet.open_here(current_tier,game.career)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	_mark("tier_choose")
@@ -385,6 +447,8 @@ func _tier_back() -> void:
 	_actor_input_owned(true)
 	room_panel.grab_focus()
 	_mark("room")
+	_start_room_clock()
+	_sync_time()
 
 func _tier_chosen(id:StringName) -> void:
 	if state!="tier_choose" or id==current_tier or not ApartmentSpec.valid(id):return
@@ -447,19 +511,14 @@ func _swap_room(next_room:Node3D,id:StringName) -> void:
 	_actor_input_owned(true)
 	room_panel.grab_focus()
 	_mark("room")
+	_start_room_clock()
 	_sync_time()
 
-func _delivery_tick(delta:float) -> void:
+func _delivery_tick() -> void:
+	if game.clock_step_active: return
 	var c:Dictionary=game.career
 	if not Orders.pending(c): return
 	var order:Dictionary=c.delivery_order
-	# The simulation is suspended in the apartment. Count one courier
-	# minute per second there without advancing the rest of the world.
-	if state=="room" and Orders.remaining(c)>0:
-		order.waited=float(order.get("waited",0.))+delta
-		if order.waited>=1.:
-			order.arrival=int(order.arrival)-int(order.waited)
-			order.waited-=int(order.waited)
 	if Orders.remaining(c)>0: return
 	if not order.get("rang",false):
 		order.rang=true
@@ -476,7 +535,10 @@ func _process(_delta:float) -> void:
 		var minute:int=posmod(game._live_page_stamp(),1440)
 		clock.text="Потеря сознания  ·  %02d:%02d"%[minute/60,minute%60]
 		return
-	if state in ["room","computer"]: _delivery_tick(_delta)
+	if state=="room" and _room_clock:
+		game.clock_idle.paint(_delta)
+		if _last_stamp!=_room_stamp(): _sync_time()
+	if state in ["room","computer"]: _delivery_tick()
 	if not render_budget:return
 	if state!="room" or room_view.render_target_update_mode==SubViewport.UPDATE_DISABLED:return
 	if render_budget.sample(RenderingServer.viewport_get_measured_render_time_gpu(room_view.get_viewport_rid())):

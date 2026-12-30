@@ -39,13 +39,26 @@ func _initialize() -> void:
 	assert(loaded.cold_stock.size()==3 and not Orders.pending(loaded))
 	var full:=loaded.duplicate(true)
 	full.cold_stock=[]
-	full.delivery_order={"contents":{"pizza":3},"arrival":0}
-	assert(Orders.pickup(full) and Orders.unpack(full)==2)
-	assert(Orders.occupied(full.cold_stock).size()==Orders.CAPACITY)
+	full.delivery_order={"contents":{"pizza":4},"arrival":0}
+	assert(Orders.pickup(full) and Orders.unpack(full)==3)
+	assert(Orders.occupied(full.cold_stock).size()==Orders.SHELF_CAPACITY)
 	assert(Orders.unpack(full)==0 and full.delivery_order.bag=={"pizza":1})
 	full.cold_stock.remove_at(0)
 	assert(Orders.unpack(full)==1 and not Orders.pending(full))
-	assert(Orders.find_slot("rolls",[1,4,7,10])==-1)
+	assert(Orders.find_slot("rolls",[1,4,7,10,13,16])==-1)
+	assert(Orders.cells("pizza",12)==[12,13,14,15,16,17])
+	assert(Orders.cells("pizza",18).is_empty() and Orders.cells("beer",18).is_empty())
+	assert(Orders.cells("energy",23).is_empty() and Orders.cells("burger",-1).is_empty())
+	full.delivery_order={"contents":{"energy":6},"arrival":0}
+	assert(Orders.pickup(full) and Orders.unpack(full)==5)
+	assert(Orders.occupied(full.cold_stock).size()==Orders.CAPACITY)
+	assert(full.delivery_order.bag=={"energy":1})
+	assert(not Orders.relocate(full.cold_stock,3))
+	var restored:Dictionary=JSON.parse_string(JSON.stringify(full))
+	assert(Orders.consume(restored,3) and Orders.unpack(restored)==1)
+	assert(Orders.occupied(restored.cold_stock).size()==Orders.CAPACITY)
+	assert(Orders.find_slot("energy",[18,19,20,21,22])==15)
+	print("PASS fridge: three shelves, door-only cans, overflow and reload")
 	before=loaded.duplicate(true)
 	assert(not Orders.purchase(loaded,3,[1,0,0,0],4,reject))
 	assert(loaded==before)
@@ -56,7 +69,10 @@ func _initialize() -> void:
 	assert(Orders.receipt_title({"contents":{"energy":1}},"energy")=="Энергетик «Лайм»")
 	assert(Orders.total(5,[1,1,1,1])==16)
 	var inventory:={"cold_stock":[{"id":"pizza","slot":0},{"id":"rolls","slot":6},{"id":"burger","slot":8}]}
+	assert(Orders.relocate(inventory.cold_stock,0) and inventory.cold_stock[0].slot==12)
+	inventory.cold_stock.append({"id":"burger","slot":0})
 	assert(not Orders.relocate(inventory.cold_stock,0))
+	inventory.cold_stock.pop_back()
 	assert(Orders.relocate(inventory.cold_stock,1))
 	assert(Orders.occupied(inventory.cold_stock).size()==9)
 	for portion in 3:

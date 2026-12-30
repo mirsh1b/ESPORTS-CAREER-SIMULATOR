@@ -12,19 +12,25 @@ func _check_delivery(home:String) -> void:
 	var game:=Career.new()
 	game.career.housing={"home":home,"owned":["middle","high"]}
 	var host:=_start(game,false)
-	game.career.delivery_order={"place":"Додо Пицца","contents":{"pizza":3},"arrival":Orders.stamp(game.career)+2}
+	game.career.delivery_order={"place":"Додо Пицца","contents":{"pizza":4},"arrival":Orders.stamp(game.career)+2}
 	host.back.pressed.emit()
 	while host.state=="return_wait": await process_frame
 	var player=host.actor
 	var courier=host.courier
 	assert(not courier.bag)
-	host._delivery_tick(2.)
+	assert(courier.kitchen.fridge.stock.is_empty() and courier.kitchen.fridge.rear.is_empty())
+	assert(courier.models.is_empty() and not courier.chamber.has_node("Pantry"))
+	var arrival:int=game.career.delivery_order.arrival
+	host._delivery_tick()
+	assert(not courier.bag and game.career.delivery_order.arrival==arrival)
+	game.career.calendar={"minute":arrival%1440}
+	host._delivery_tick()
 	assert(courier.bag and game.career.delivery_order.rang)
 	assert(host.current_tier==StringName(home))
 	var bell:=host.get_child(host.get_child_count()-1) as AudioStreamPlayer
 	assert(bell and bell.stream and bell.stream.get_length()>2.)
 	var original=courier.bag
-	host._delivery_tick(2.)
+	host._delivery_tick()
 	assert(courier.bag==original and not player.perform("unpack"))
 	var door:Dictionary=player.station("tier_select")
 	player.global_position=door.approach-Vector3(0,0,.4)
@@ -52,11 +58,12 @@ func _check_delivery(home:String) -> void:
 	courier.panel.show()
 	courier.panel.queue_redraw()
 	await process_frame
-	assert(courier.shelf.get_child_count()==2 and courier.carrying())
+	assert(courier.shelf.get_child_count()==3 and courier.carrying())
+	assert(not player.perform("flash") and not player.perform("garage") and not player.perform("ultra"))
 	await create_timer(.34).timeout
 	assert(courier.kitchen.right.visible and courier.kitchen.left.visible)
 	assert(player.perform("unpack") and game.career.delivery_order.bag=={"pizza":1})
-	assert(courier.shelf.get_child_count()==2)
+	assert(courier.shelf.get_child_count()==3)
 	assert(player.perform("park") and courier.parked() and not courier.carrying())
 	assert(not player.station("parcel").is_empty())
 	var loaded:Dictionary=JSON.parse_string(JSON.stringify(game.career))
@@ -65,20 +72,30 @@ func _check_delivery(home:String) -> void:
 	assert(loaded.delivery_order.bag=={"pizza":1})
 	assert(player.perform("park") and courier.carrying())
 	assert(player.perform("next_item") and courier.selection==1)
-	assert(player.perform("take_item") and game.career.cold_stock.size()==2)
+	assert(player.perform("take_item") and game.career.cold_stock.size()==3)
 	assert(player.perform("take_item") and player.perform("unpack"))
-	assert(not courier.carrying() and game.career.cold_stock.size()==2)
+	assert(not courier.carrying() and game.career.cold_stock.size()==3)
 	assert(player.perform("consume") and courier.serving)
 	assert(not player.perform("close"))
 	await create_timer(.38).timeout
 	assert(courier.kitchen.right.visible and courier.kitchen.right.global_transform.is_finite())
 	while courier.serving: await process_frame
 	assert(not courier.kitchen.right.visible)
-	assert(game.career.cold_stock[0].portions==3)
-	assert(Orders.portions(game.career.cold_stock[1])==4)
+	assert(courier.selection==1 and game.career.cold_stock[1].portions==3)
+	assert(Orders.portions(game.career.cold_stock[0])==4 and Orders.portions(game.career.cold_stock[2])==4)
 	game.career.cold_stock=[{"id":"energy","title":"Flash","slot":0}]
 	courier.refresh()
 	assert(player.perform("move_item") and game.career.cold_stock[0].slot==1)
+	assert(player.perform("swap_door"))
+	courier.finish_transfer()
+	assert(courier.rack.get_child_count()==1 and courier.shelf.get_child_count()==0)
+	assert(Orders.on_door(game.career.cold_stock[0].slot))
+	var open_pos:Vector3=courier.models[0].global_position
+	courier.kitchen.fridge.set_open(.2)
+	assert(open_pos.distance_to(courier.models[0].global_position)>.08)
+	courier.kitchen.fridge.set_open(1.)
+	assert(player.perform("swap_door") and courier.rack.get_child_count()==0)
+	assert(player.perform("swap_door") and courier.rack.get_child_count()==1)
 	assert(player.perform("consume"))
 	assert(not player.perform("consume"))
 	while courier.serving: await process_frame

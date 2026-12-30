@@ -36,36 +36,45 @@ func key(x:float,y:float,shortcut:String,copy:String,end:float):
 	draw_string(font,Vector2(x,y),shortcut,HORIZONTAL_ALIGNMENT_CENTER,width,12,LIGHT)
 	line(x+width+6,y,copy,MUTED,13,end-x-width-6)
 
+func _slot_rect(slot:int,shape:=Vector2i.ONE) -> Rect2:
+	if Orders.on_door(slot):
+		return Rect2(19+52*(slot-Orders.SHELF_CAPACITY),366,48,36)
+	var level:=Orders.SHELVES.find(slot/6*6)
+	return Rect2(19+86*(slot%3),86+94*level+33*(2-(slot/3)%2-shape.y),86*shape.x-4,33*shape.y-4)
+
 func _draw():
 	if not is_instance_valid(courier): return
 	var stock:Array=courier.career.get("cold_stock",[])
 	var used:=Orders.occupied(stock)
+	var cans:=used.filter(func(slot):return Orders.on_door(slot)).size()
 	var factor:=minf(size.y/790.,size.x/1250.)
 	var bag:bool=courier.carrying() or courier.parked()
-	var h:=326 if stock.is_empty() else 466
+	var h:=454 if stock.is_empty() else 594
 	if bag: h+=67 if courier.carrying() else 39
 	draw_set_transform(Vector2(size.x-316*factor,(size.y-h*factor)*.46),0.,Vector2.ONE*factor)
 	panel(Rect2(0,0,292,h),Color("0e1821f5"),16,Color("47545d"))
 	line(19,34,"Холодильник",LIGHT,21)
-	line(215,33,"%d / 12"%used.size(),MINT,16,63)
-	for i in 12:
-		panel(Rect2(19+21.4*i,48,18.5,4),MINT if i<used.size() else Color("34424d"),2)
-	for level in 2:
-		var y:=78+level*111
-		line(19,y,"Средняя полка" if level==0 else "Нижняя полка",MUTED,14)
-		for j in 6:
-			if level*6+j not in used:
-				var pos:=Vector2(19+86*(j%3),y+9+39*(1-j/3))
-				panel(Rect2(pos,Vector2(82,35)),Color("1e2c36"),6)
-				draw_circle(pos+Vector2(41,17),2,Color("425461"))
+	line(210,33,"%d / %d"%[used.size(),Orders.CAPACITY],MINT,16,65)
+	for i in Orders.CAPACITY:
+		panel(Rect2(19+11*i,48,9,4),MINT if i<used.size() else Color("34424d"),2)
+	for level in Orders.SHELVES.size():
+		var y:=78+level*94
+		line(19,y,["Верхняя полка","Средняя полка","Нижняя полка"][level],MUTED,14)
+	line(19,357,"Дверца · энергетики",MUTED,14)
+	line(234,357,"%d / %d"%[cans,Orders.DOOR_CAPACITY],MINT,14,44)
+	for slot in Orders.CAPACITY:
+		if slot in used: continue
+		var cell:=_slot_rect(slot)
+		panel(cell,Color("1e2c36"),6)
+		draw_circle(cell.get_center(),2,Color("425461"))
 	for i in stock.size():
 		var item:Dictionary=stock[i]
 		var slot:=int(item.slot)
-		var shape:=Orders.shape(item.id)
-		var rect:=Rect2(19+86*(slot%3),87+111*(slot/6)+39*(2-(slot/3)%2-shape.y),86*shape.x-4,39*shape.y-4)
+		var rect:=_slot_rect(slot,Orders.shape(item.id))
 		var chosen:bool=i==courier.selection
 		panel(rect,Color("225049") if chosen else Color("22313e"),6,MINT if chosen else Color("334451"))
-		var path:="res://assets/delivery/"+str(item.id)+".webp"
+		var icon_id:String={"ice":"energy","wine":"cherry"}.get(item.id,item.id)
+		var path:="res://assets/delivery/"+icon_id+".webp"
 		if ResourceLoader.exists(path):
 			if not _icons.has(path): _icons[path]=load(path)
 			var tex:Texture2D=_icons[path]
@@ -76,29 +85,34 @@ func _draw():
 			var fit:=crop*scale_to_fit*1.25
 			draw_texture_rect_region(tex,Rect2(rect.get_center()-fit*.5,fit),Rect2((dims-crop)*.5,crop))
 		if chosen: draw_circle(rect.position+Vector2(8,8),3,MINT)
-	draw_line(Vector2(19,285),Vector2(273,285),Color("354650"))
+	draw_line(Vector2(19,413),Vector2(273,413),Color("354650"))
 	if stock.is_empty():
-		line(19,311,"На полках есть место",MUTED,15)
+		line(19,439,"На полках есть место",MUTED,15)
 	else:
 		var item:Dictionary=stock[courier.selection]
-		line(19,313,item.title,LIGHT,19)
+		line(19,441,item.title,LIGHT,19)
 		var detail:String=Orders.ITEMS.get(item.id,{}).get("detail","")
 		var warning:=Orders.alcohol(item.id) and Orders.alcohol_level(courier.career)>=5
 		if not Orders.use_label(item.id).is_empty(): detail=Orders.effect_hint(courier.career,item.id)
-		line(19,333,detail,Color("ff917a") if warning else MUTED,13)
+		line(19,461,detail,Color("ff917a") if warning else MUTED,13)
 		var verb:=Orders.use_label(item.id)
 		if not verb.is_empty():
-			panel(Rect2(19,347,254,36),MINT,8)
-			panel(Rect2(26,354,65,22),Color("195549"),5)
-			line(33,370,"Пробел",LIGHT,13,54)
-			line(103,371,verb,INK,16)
+			panel(Rect2(19,475,254,36),MINT,8)
+			panel(Rect2(26,482,65,22),Color("195549"),5)
+			line(33,498,"Пробел",LIGHT,13,54)
+			line(103,499,verb,INK,16)
 			if Orders.shape(item.id).x>1:
-				line(217,371,"%d / 4"%Orders.portions(item),INK,14,49)
-		else: line(19,371,"Только хранение",MUTED,14)
-		key(19,410,"R","Выбрать",128)
-		key(137,410,"T","Переставить",276)
-		key(19,440,"X ×2","Выбросить",167)
-		key(172,440,"E","Закрыть",276)
+				line(217,499,"%d / 4"%Orders.portions(item),INK,14,49)
+		else: line(19,499,"Только хранение",MUTED,14)
+		if Orders.energy_drink(item.id):
+			key(19,538,"R","Выбор",98)
+			key(100,538,"T","Сдвиг",176)
+			key(178,538,"B","На полку" if Orders.on_door(int(item.slot)) else "На дверцу",278)
+		else:
+			key(19,538,"R","Выбрать",128)
+			key(137,538,"T","Переставить",276)
+		key(19,568,"X ×2","Выбросить",167)
+		key(172,568,"E","Закрыть",276)
 	if courier.carrying():
 		key(19,h-48,"F","Разложить из пакета",276)
 		key(19,h-19,"Q","Оставить у холодильника",276)

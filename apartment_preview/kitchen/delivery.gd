@@ -10,9 +10,12 @@ var player
 var chamber:Node3D
 var bag:Node3D
 var shelf:Node3D
+var rack:Node3D
+var models:Array[Node3D]=[]
 var selection:=0
 var marker:Label3D
 var serving:=false
+var _pending_action:=false
 var _drink_parts:Dictionary={}
 var _juice:=preload("res://apartment_preview/kitchen/liquid.gd").new()
 const Fizz=preload("res://apartment_preview/kitchen/effervescence.gd")
@@ -35,6 +38,10 @@ func setup(room:Node3D,c:Dictionary):
 	player.get_node("Controls").add_child(panel)
 	kitchen=room.get_node("Kitchen")
 	chamber=kitchen.fridge.chamber
+	shelf=Node3D.new()
+	chamber.add_child(shelf)
+	rack=Node3D.new()
+	kitchen.fridge.trays.add_child(rack)
 	var front:Vector3=room.get_node("TierDoor").rules.front
 	position=Vector3(front.x-.23,.014,front.z-.27)
 	add_to_group("apt_station")
@@ -61,12 +68,26 @@ func get_apt_station() -> Dictionary:
 	return {"id":"parcel","label":"Взять пакет","target":bag.global_position+Vector3.UP*.29,"radius":2.04}
 
 func apt_interact(actor:Node3D) -> bool:
-	if actor!=player or not is_instance_valid(bag) or not Orders.pickup(career): return false
+	if actor!=player or not is_instance_valid(bag) or _pending_action: return false
+	if Orders.Checkpoint.blocked(career):
+		_pickup_after_step()
+		return true
+	if not Orders.pickup(career): return false
 	player._actor.lift_parcel(bag)
 	panel.queue_redraw()
 	player.sound_effect("cloth",bag.global_position,-3.)
 	player.notice("G  Донести до холодильника    ·    F  Распаковать после открытия",4.)
 	return true
+
+func _wait_for_step():
+	_pending_action=true
+	while Orders.Checkpoint.blocked(career): await get_tree().process_frame
+	_pending_action=false
+
+func _pickup_after_step():
+	await _wait_for_step()
+	if player.mode=="walk" and is_instance_valid(bag) and player._within_reach(player.station("parcel")):
+		apt_interact(player)
 
 func _bag_target() -> Transform3D:
 	return chamber.global_transform*Transform3D(Basis(Vector3.UP,.13),Vector3(-.397,.646,.544))
@@ -126,7 +147,7 @@ func finish_transfer():
 	for move in _transfers:
 		if move.tween.is_valid(): move.tween.kill()
 		if is_instance_valid(move.model):
-			move.model.position=move.home
+			move.model.transform=move.home
 			move.model.show()
 	_transfers.clear()
 
@@ -156,9 +177,18 @@ func _guide_pose(u:float,model:Node3D,id:String):
 	var pole:=eye*Vector3(.28,-.35,-.10)
 	hand.set_elbow(wrist+wrist.direction_to(pole)*.306)
 
+func _holder(slot:int) -> Node3D:
+	return rack if Orders.on_door(slot) else shelf
+
+# Positions are local to the destination. Lift cans over the door rail.
+func _approach(holder:Node3D,pos:Vector3,bottle:bool) -> Vector3:
+	if holder==rack: return pos+Vector3(0,.086,-.13)
+	return Vector3(pos.x,pos.y+(.004 if bottle else .019),.37)
+
 func _slide_in(model:Node3D,delay:float):
-	var home:=model.position
-	var source:=chamber.to_local(bag.global_position)
+	var holder:=model.get_parent() as Node3D
+	var home:=model.transform
+	var source:=holder.to_local(bag.global_position)
 	var lift:=.004 if model.has_node("TwistOff") else .012
 	model.position=source+Vector3.UP*.13
 	model.hide()
@@ -167,22 +197,21 @@ func _slide_in(model:Node3D,delay:float):
 	t.tween_interval(delay)
 	t.tween_callback(model.show)
 	t.tween_property(model,"position",source+Vector3.UP*.34,.11)
-	t.tween_property(model,"position",Vector3(home.x,home.y+.027,.37),.14)
-	t.tween_property(model,"position",home+Vector3.UP*lift,.15)
-	t.tween_property(model,"position",home,.055)
+	t.tween_property(model,"position",_approach(holder,home.origin,model.has_node("TwistOff")),.14)
+	t.tween_property(model,"position",home.origin+Vector3.UP*(.086 if holder==rack else lift),.15)
+	t.tween_property(model,"position",home.origin,.09 if holder==rack else .055)
 
 func refresh(animate_from:=-1):
 	finish_transfer()
 	if is_instance_valid(marker): marker.free()
-	if animate_from<0 or not is_instance_valid(shelf):
-		if is_instance_valid(shelf): shelf.free()
-		shelf=Node3D.new()
-		chamber.add_child(shelf)
+	if animate_from<0:
+		for model in models: model.free()
+		models.clear()
 	var stock:Array=career.get("cold_stock",[])
-	chamber.get_node("Pantry").visible=not career.has("cold_stock")
 	selection=clampi(selection,0,maxi(0,stock.size()-1))
-	for i in range(shelf.get_child_count(),stock.size()):
-		var model:=Parcels.product(shelf,stock[i])
+	for i in range(models.size(),stock.size()):
+		var model:=Parcels.product(_holder(int(stock[i].slot)),stock[i])
+		models.append(model)
 		if animate_from>=0:
 			var delay:=.09+.095*(i-animate_from)
 			_slide_in(model,delay)
@@ -196,13 +225,15 @@ func refresh(animate_from:=-1):
 		marker.font_size=52
 		marker.no_depth_test=true
 		marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		shelf.get_child(selection).add_child(marker)
+		models[selection].add_child(marker)
 		_mark_selected()
 	panel.queue_redraw()
 
 func _mark_selected():
 	var slot:=int(career.cold_stock[selection].slot)
-	marker.position=Vector3(0,-.006,.17-(.068-((slot/3)%2+(Orders.shape(career.cold_stock[selection].id).y-1)*.5)*.176))
+	var home:=Parcels.placement(career.cold_stock[selection])
+	var offset:=Vector3(0,.006,-.047) if Orders.on_door(slot) else Vector3(0,-.006,.17-home.origin.z)
+	marker.position=home.basis.inverse()*offset
 
 func parked() -> bool:
 	return career.get("delivery_order",{}).get("parked",false)
@@ -226,7 +257,10 @@ func _park():
 
 func interact(action:String):
 	var stock:Array=career.get("cold_stock",[])
-	if serving or Orders.Checkpoint.blocked(career): return
+	if serving or _pending_action: return
+	if Orders.Checkpoint.blocked(career):
+		await _wait_for_step()
+		if player.mode!="fridge": return
 	if action=="park":
 		_park()
 		return
@@ -248,33 +282,19 @@ func interact(action:String):
 			fold.tween_property(bag,"scale",Vector3(.88,.09,.3),.24).set_trans(Tween.TRANS_QUAD)
 			fold.tween_callback(bag.queue_free)
 			bag=null
-			player.notice("Заказ распакован · на полках %d из 12 мест занято"%Orders.occupied(career.cold_stock).size())
+			player.notice("Заказ распакован")
 		else:
 			player.notice("Не помещается · T переставить · Q оставить пакет",3.)
 	elif not stock.is_empty():
 		match action:
 			"next_item","prev_item":
 				selection=posmod(selection+(1 if action=="next_item" else -1),stock.size())
-				marker.reparent(shelf.get_child(selection),false)
+				marker.reparent(models[selection],false)
 				_mark_selected()
 				panel.queue_redraw()
 				player.notice(stock[selection].title,.7)
-			"move_item":
-				var from:Vector3=shelf.get_child(selection).position
-				if not Orders.relocate(stock,selection):
-					player.notice("Нет другого места для этой упаковки")
-					return
-				player.sound_effect("fridge_tray",chamber.global_position,-2.)
-				refresh()
-				var moved:=shelf.get_child(selection) as Node3D
-				var dest:=moved.position
-				moved.position=from
-				var t:=moved.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-				t.tween_property(moved,"position",Vector3(from.x,from.y+.019,.36),.12)
-				t.tween_property(moved,"position",Vector3(dest.x,dest.y+.019,.36),.14)
-				t.tween_property(moved,"position",dest,.14)
-				_transfers.append({"model":moved,"home":dest,"tween":t})
-				_guide_item(moved,stock[selection].id,0.,.48)
+			"move_item","swap_door":
+				_move_item(stock,action=="swap_door")
 			"consume":
 				_serve(stock[selection])
 			"take_item":
@@ -288,17 +308,46 @@ func interact(action:String):
 				player.notice("Выброшено · "+str(item.title))
 				refresh()
 
+func _move_item(stock:Array,swap_door:bool):
+	var item:Dictionary=stock[selection]
+	if swap_door and not Orders.energy_drink(item.id): return
+	if not Orders.relocate(stock,selection,swap_door):
+		player.notice("Нет другого места для этой упаковки")
+		return
+	finish_transfer()
+	player.sound_effect("fridge_tray",chamber.global_position,-2.)
+	var model:=models[selection]
+	var old:=model.get_parent() as Node3D
+	var holder:=_holder(int(item.slot))
+	var home:=Parcels.placement(item)
+	var bottle:=model.has_node("TwistOff")
+	var out:=holder.to_local(old.to_global(_approach(old,model.position,bottle)))
+	var raised:=holder.to_local(old.to_global(model.position+Vector3.UP*.086))
+	if old!=holder: model.reparent(holder)
+	model.name="Parcel_"+str(item.slot)
+	var t:=model.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if old==rack: t.tween_property(model,"position",raised,.09)
+	t.tween_property(model,"position",out,.12)
+	t.tween_property(model,"transform",Transform3D(home.basis,_approach(holder,home.origin,bottle)),.14)
+	if holder==rack: t.tween_property(model,"position",home.origin+Vector3.UP*.086,.1)
+	t.tween_property(model,"position",home.origin,.14)
+	_transfers.append({"model":model,"home":home,"tween":t})
+	_guide_item(model,item.id,0.,.48+(.09 if old==rack else 0.)+(.1 if holder==rack else 0.))
+	_mark_selected()
+	panel.queue_redraw()
+
 func _serve(item:Dictionary):
 	finish_transfer()
 	var verb:=Orders.use_label(item.id)
 	if verb.is_empty() or not Orders.consume(career,selection): return
 	serving=true
 	var drink:=verb=="Выпить"
-	var model:=shelf.get_child(selection) as Node3D
+	var model:=models[selection] as Node3D
 	var origin:=model.global_position
 	var portion:Node3D
 	if drink:
 		marker.free()
+		models.remove_at(selection)
 		model.reparent(self,true)
 		portion=model
 		_drink_parts=model.get_meta("beverage").duplicate()
@@ -314,14 +363,13 @@ func _serve(item:Dictionary):
 	var t:=portion.create_tween()
 	var pickup:=portion.global_transform
 	var length:=2.08 if drink else (1.63 if Orders.shape(item.id).x==2 else 1.38)
-	t.tween_method(_serve_pose.bind(portion,pickup,item.id),0.,1.,length)
+	t.tween_method(_serve_pose.bind(portion,pickup,item.id,Orders.on_door(int(item.slot))),0.,1.,length)
 	t.tween_callback(func():
 		kitchen.right.hide()
 		if drink:
 			kitchen.left.hide()
 			_drink_parts={}
 		portion.queue_free()
-		serving=false
 		finish_consumption(item.id)
 	)
 	var sounds:=create_tween()
@@ -335,7 +383,7 @@ func _serve(item:Dictionary):
 
 # Track the rim rather than rotating a can about its base. The wrist uses
 # the same cylinder centre as the finger solver in Hand.
-func _serve_pose(u:float,portion:Node3D,pickup:Transform3D,id:String):
+func _serve_pose(u:float,portion:Node3D,pickup:Transform3D,id:String,from_door:bool):
 	var eye:Transform3D=player.camera.global_transform
 	var drink:=not _drink_parts.is_empty()
 	var bottle:=_drink_parts.has("liquid")
@@ -380,6 +428,9 @@ func _serve_pose(u:float,portion:Node3D,pickup:Transform3D,id:String):
 		lips.z-=.028
 	var start:=pickup.origin+upright.z*(.34-chamber.to_local(pickup.origin).z)*clear
 	start.y+=(.005 if bottle else .023)*clear
+	if from_door:
+		start=pickup.origin+Vector3.UP*.086*smoothstep(.115,.17,u)-rack.global_basis.z*.13*smoothstep(.17,.24,u)
+		frame=pickup.basis.slerp(frame,clear)
 	var presented:=eye*held
 	var end:=presented.lerp(eye*lips-frame.y*height,bite)
 	var pos:=start.lerp(end,lift)+Vector3.UP*.029*arc
@@ -409,6 +460,8 @@ func _serve_pose(u:float,portion:Node3D,pickup:Transform3D,id:String):
 		portion.hide()
 
 func finish_consumption(id:String):
+	if Orders.Checkpoint.blocked(career): await _wait_for_step()
+	serving=false
 	var message:=Orders.apply_effect(career,id)
 	intoxication=Orders.alcohol_level(career)
 	panel.queue_redraw()

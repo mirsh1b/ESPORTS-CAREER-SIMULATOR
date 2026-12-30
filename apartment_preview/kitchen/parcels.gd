@@ -64,13 +64,22 @@ static func label(parent:Node3D,p:Vector3,title:String,width:float,frame:=Basis.
 	tag.transform=Transform3D(frame,p)
 	parent.add_child(tag)
 
+static func placement(item:Dictionary) -> Transform3D:
+	var slot:=int(item.slot)
+	if Orders.on_door(slot):
+		var x:=(2-(slot-Orders.SHELF_CAPACITY))*.080
+		return Transform3D(Basis(Vector3.UP,PI+.68),Vector3(x,1.073,.190))
+	var size:=Orders.shape(item.id)
+	var height:=1.044 if slot>=12 else (.779 if slot<6 else .514)
+	var pos:=Vector3((slot%3-1+(size.x-1)*.5)*.148,height,.068-((slot/3)%2+(size.y-1)*.5)*.176)
+	return Transform3D(Basis(Vector3.UP,.014*sin(slot*4.3)),pos)
+
 static func product(parent:Node3D,item:Dictionary) -> Node3D:
 	var c:=materials()
 	var id:String=item.id
 	var size:=Orders.shape(id)
-	var slot:=int(item.slot)
-	var p:=Vector3((slot%3-1+(size.x-1)*.5)*.148,.779 if slot<6 else .514,.068-((slot/3)%2+(size.y-1)*.5)*.176)
-	var root:=c.part(parent,"Parcel_"+str(slot),p,.014*sin(slot*4.3))
+	var root:=c.part(parent,"Parcel_"+str(item.slot))
+	root.transform=placement(item)
 	var accent:="cf6532"
 	for place in Orders.PLACES:
 		if id in place.items: accent=place.accent

@@ -113,6 +113,7 @@ static func time_options(c: Dictionary,day: int) -> Dictionary:
 	var activity=load("res://scripts/npc_activity.gd")
 	var deal: Dictionary=c.pro_career.contract
 	var official: bool=not deal.is_empty() and not activity.pending_club_fixture(c,{"career_life":{"club":tag}},day).is_empty()
+	var full:=Slots.daily_count(c,tag,day)>=Slots.STARTS.size()
 	var options: Dictionary={}
 	for at in range(600,1261,30):
 		var why:=""
@@ -120,7 +121,7 @@ static func time_options(c: Dictionary,day: int) -> Dictionary:
 		elif not deal.is_empty() and day>=int(deal.end): why="Контракт заканчивается до этой даты."
 		elif int(c.pro_career.get("bench_since",0))>0: why="Сейчас ты в запасе."
 		elif Team.Injuries.blocked(c,day): why="Сначала восстановись после травмы."
-		elif Slots.daily_count(c,tag,day)>=Slots.STARTS.size(): why="Четыре карты уже согласованы."
+		elif full: why="Четыре карты уже согласованы."
 		elif official and at+Slots.LENGTH>Team.LifeTime.PREP_START: why="Время зарезервировано под официальный матч."
 		elif Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],at,Slots.LENGTH,true): why="Пересечение с другим праком."
 		else:
@@ -136,10 +137,13 @@ static func time_options(c: Dictionary,day: int) -> Dictionary:
 static func _conflict(c: Dictionary,team: Dictionary,day: int,start: int) -> String:
 	var activity=load("res://scripts/npc_activity.gd")
 	var end:=start+Slots.LENGTH
+	var planned:=0
 	for session in Team.day_sessions(c,team.key,day):
+		if session.kind=="SCRIM": planned+=1
 		if session.get("done",false): continue
 		var minute:=int(session.get("start",Team.TIME))
 		if minute<end+30 and minute+int(session.get("duration",100))>start-30: return "У команды уже назначен сбор."
+	if planned>=Slots.STARTS.size(): return "У команды уже четыре прака на этот день."
 	for id in team.ids:
 		var person: Dictionary=c if id=="you" else Team.A.owner(c,id)
 		if person.is_empty(): return "Состав изменился."

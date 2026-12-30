@@ -110,7 +110,9 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 				var late_finish := previous_window.x>previous_window.y and minute>=previous_window.y and minute<mini(1440,previous_window.y+7*60)
 				if (weekend(day) and late_finish) or (not scheduled and (late_finish or (mode=="NIGHT" and hour>=7 and hour<14) or (mode!="NIGHT" and hour<8))):
 					return "SLEEPING"
-			if not clocked_day and hour>=11 and hour<(17 if kind in PRO_KINDS else 13) and not marathon(p,day) and Presence._training_eligible(p,day,kind):
+			# The generic daytime practice estimate must not block the team's
+			# actual appointment. Real obligations were checked above.
+			if not clocked_day and not (ignore_team_reservation and kind in PRO_KINDS) and hour>=11 and hour<(17 if kind in PRO_KINDS else 13) and not marathon(p,day) and Presence._training_eligible(p,day,kind):
 				return "TEAM PRACTICE" if kind in ["T1","T2","T3","SEMI_PRO"] else "TRAINING"
 		if not scheduled:
 			return "STREAMING" if kind=="STREAMER" and hour>=14 and hour<22 else "OFFLINE"

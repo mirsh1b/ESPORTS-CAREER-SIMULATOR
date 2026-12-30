@@ -70,12 +70,13 @@ static func tick(c: Dictionary) -> void:
 		if result.ok:
 			_announce(c,result.slot)
 			today+=1
-	if today>0: return
-	# Try today first if the daily draw left this club without an opponent.
+	if today>0 and (not pro or today>=target): return
+	# Replace rejected invitations even when another map is already booked.
+	# Reserve only one future slot until that day's lineups are known.
 	var first:=int(c.day) if pro and target>0 else int(c.day)+1
 	var times: Array=Room.Slots.STARTS if pro else [1080,1140,1200,1110]
 	for day in range(first,int(c.day)+Room.Slots.DAYS):
-		if day>c.day and not booked.is_empty(): break
+		if day>c.day and (today>0 or not booked.is_empty()): break
 		if pro and day>=int(c.pro_career.contract.end): break
 		if pro and not _free(c,club,day): continue
 		if not pro and Room.Team.AmateurPlan.week(c.pro_career.amateur)[Activity.weekday(day)]!="SCRIM": continue
@@ -84,11 +85,15 @@ static func tick(c: Dictionary) -> void:
 		var seed:=("%s/%d"%[leader,day]).hash()
 		for i in 12:
 			var at: int=times[posmod(seed+i,times.size())]
-			if day==c.day and at<int(c.calendar.minute)+Room.Slots.LEAD: continue
+			if day==c.day:
+				if at<int(c.calendar.minute)+Room.Slots.LEAD: continue
+				if Room.Slots.conflicts(c,day,[{"key":club,"ids":["you"]}],at,Room.Slots.LENGTH,true): continue
 			var rival: Dictionary=rivals[i%rivals.size()]
 			if pro and not _free(c,rival.tag,day): continue
 			var map_name: String=Room.Team.Attr.MAPS[posmod(seed+i,Room.Team.Attr.MAPS.size())]
 			var result:=Room._request(c,rival.tag,day,at,map_name,false,leader,context)
 			if result.ok:
 				_announce(c,result.slot)
-				return
+				if day>c.day: return
+				today+=1
+				if today>=target: return

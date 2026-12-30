@@ -100,6 +100,11 @@ func _daily(original: Dictionary) -> void:
 		if Team.pro_schedule(c,club,day).target<2: continue
 		c.day=day
 		Team.plan(c,day,true)
+		var instant:=original.duplicate(true)
+		instant.day=day
+		Team.plan(instant,day,false)
+		assert(instant.team_life.plan.get("invites",[])==c.team_life.plan.get("invites",[]))
+		assert(instant.team_life.plan.sessions.size()==c.team_life.plan.sessions.size())
 		var counts: Dictionary={}
 		for session in c.team_life.plan.sessions:
 			if session.kind!="SCRIM" or session.teams[0].tier=="AMATEUR": continue
@@ -114,11 +119,29 @@ func _daily(original: Dictionary) -> void:
 		for i in range(1,booked.size()):
 			assert(booked[i].start-booked[i-1].start>=Slots.LENGTH+Slots.BREAK_MINUTES)
 		print("PASS captain accepted ",booked.size()," on day ",day)
+		# A captain who has already secured one map can find another even
+		# before the calendar creates the new team plan (e.g. after signing).
+		var partial:=original.duplicate(true)
+		partial.day=day
+		Team.state(partial)
+		Slots.add(partial,booked[0].duplicate(true))
+		Captain.tick(partial)
+		var total:=Slots.daily_count(partial,club,day)
+		assert(total>=2 and total<=Team.pro_schedule(partial,club,day).target)
+		print("PASS captain filled partial day to ",total)
 		checked=true
 		break
 	assert(checked)
 	assert(peak==4)
 	print("PASS NPC calendar peak ",peak)
+
+var checkins: Array=[]
+
+func _confirm(mode: String,slot: Dictionary,why: String,_command) -> bool:
+	if mode=="CHECKIN":
+		checkins.append(int(slot.start))
+		assert(why.is_empty(),why)
+	return true
 
 func _four(original: Dictionary) -> void:
 	var c:=original.duplicate(true)
@@ -131,8 +154,34 @@ func _four(original: Dictionary) -> void:
 			if result.ok: break
 	assert(Room.upcoming(c).size()==4)
 	assert(Room.time_options(c,c.day)[600].contains("Четыре"))
+	var live:=c.duplicate(true)
+	Team.plan(c,c.day,true)
+	assert(Team.day_sessions(c,Room.key(c),c.day).size()==4)
+	# The signing fixture has just played three trials. Start the block rested.
+	var rested: Dictionary={}
+	for slot in Room.upcoming(live):
+		for team in slot.teams:
+			for id in team.ids:
+				if rested.has(id): continue
+				rested[id]=true
+				Team.Form.update(live if id=="you" else Team.A.owner(live,id),"SLEEP",live.day,1.0,false,24,id!="you",480)
+	var club:=Room.key(live)
+	var before:=int(Team.summary(live,club).get("scrims",0))
+	live.calendar.minute=Room.Slots.STARTS.front()-31
+	for at in Slots.STARTS:
+		live.team_life=JSON.parse_string(JSON.stringify(live.team_life))
+		await Room.Calendar.advance(live,at-live.calendar.minute,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),_confirm)
+		print("Resolved ",live.team_life.scrim_log[0].state," ",live.calendar.minute," energy ",live.calendar.energy," fatigue ",Team.Form.ensure(live).fatigue)
+		assert(live.team_life.scrim_log[0].state=="PLAYED")
+		assert(Slots.daily_count(live,club,live.day)==4)
+	assert(checkins==Slots.STARTS and Room.upcoming(live).is_empty())
+	assert(Team.summary(live,club).scrims==before+4)
+	assert(live.calendar.energy==20)
+	print("PASS four calendar check-ins, live settlements and reloads")
 	var first: Dictionary=Room.upcoming(c)[0]
 	Slots.close(c,first,"PLAYED","")
+	for i in 45: Slots.log_event(c,first,"DECLINED","")
+	assert(c.team_life.scrim_log.size()==40)
 	assert(Slots.daily_count(c,Room.key(c),c.day)==4)
 	assert(not Room.request(c,first.rival,c.day,600,"NUKE").ok)
 	print("PASS four reverse-order bookings and daily cap including completed maps")
@@ -209,7 +258,7 @@ func _run() -> void:
 	Market.state(c).clubs[tag]["captain"]="you"
 	Captain.tick(c)
 	assert(Room.upcoming(c).is_empty())
-	_four(c)
+	await _four(c)
 	_future(c)
 	var before: Array=[c.elo,c.matches]
 	var slot: Dictionary={}
@@ -272,6 +321,17 @@ func _run() -> void:
 		await process_frame
 		assert(desk.get_combined_minimum_size().x<=1280)
 		print("Tab ",i," ",desk.get_combined_minimum_size())
+		if i==1:
+			# One map is settled. Two more must leave the fourth offer enabled.
+			for at in [900,1050,1200]:
+				for opp in Room.opponents(c,c.day):
+					if Room.request(c,opp.tag,c.day,at,"NUKE").ok: break
+				assert(Room.Slots.daily_count(c,tag,c.day)==2+(at-900)/150)
+				desk.refresh_from_clock()
+				await process_frame
+				var send:=desk.find_child("Propose_*",true,false) as Button
+				assert(send!=null and send.disabled==(at==1200))
+			print("PASS practice desk allows fourth proposal and disables fifth")
 	assert(desk.find_children("*","OptionButton",true,false).size()==1)
 	assert(desk.get_combined_minimum_size().x<=1280)
 	print("PASS live view, practice desk and 1280px layout ",desk.get_combined_minimum_size())

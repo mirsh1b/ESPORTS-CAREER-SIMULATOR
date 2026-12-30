@@ -94,7 +94,13 @@ static func log_event(c: Dictionary,slot: Dictionary,state: String,detail: Strin
 	log.push_front({"id":slot.id,"club":slot.club,"rival":slot.rival,"name":slot.name,
 		"day":slot.day,"start":slot.start,"map":slot.map,"state":state,"detail":detail,
 		"at":int(c.day)*1440+int(c.calendar.minute)})
-	if log.size()>40: log.resize(40)
+	# Today's played maps still count after many negotiations. Retain them
+	# until midnight even when a run of declines fills the visible history.
+	if log.size()>40:
+		var oldest:=log.size()-1
+		while oldest>0 and log[oldest].day==c.day and log[oldest].state=="PLAYED":
+			oldest-=1
+		log.remove_at(oldest)
 
 static func close(c: Dictionary,slot: Dictionary,state: String,detail: String) -> void:
 	var list:=on_day(c,slot.day)

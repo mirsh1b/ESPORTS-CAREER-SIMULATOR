@@ -49,9 +49,18 @@ func _run() -> void:
 	var restored: Dictionary = JSON.parse_string(JSON.stringify(c))
 	var restored_days: Dictionary = LinkSections._calendar_data(restored,"you",profile,11,100)
 	assert(int(restored_days[100]["pro_team_minutes"])==75,"Calendar survives JSON save/load")
-	print("STAGE: сохранение и 90-дневное хранение")
-	Activity.record_calendar(restored,190,"pro_scrims")
-	assert(not restored["npc_activity"]["calendar"].has("100"),"Only the rolling 90-day window is retained")
+	print("STAGE: архив карьеры и 90-дневное окно LINK")
+	restored.day=190
+	Activity.record_calendar(restored,101,"pro_scrims")
+	for i in 4:
+		Activity.record_calendar(restored,190,"pro_scrims")
+		restored.team_life.teams.VRS044.history.push_front({"day":190,"kind":"SCRIM","report":{"board":[{"id":"you"}]}})
+	# The career ledger is permanent. Only the LINK view rolls forward.
+	assert(restored.npc_activity.calendar["100"].pro_scrims==3)
+	var recent:=LinkSections._calendar_data(restored,"you",profile,101,190)
+	assert(not recent.has(100) and not recent.has(99))
+	assert(recent[101].pro_scrims==1 and recent[190].pro_scrims==4)
+	assert(LinkSections._calendar_detail(DummyUI.new(),190,recent[190]).contains("Прак: 4 карты"))
 	assert(restored["npc_activity"]["calendar"].has("190"))
 
 	var npc: Dictionary = {"id":"npc_calendar_probe","history":[],"npc_activity":{}}
@@ -103,5 +112,5 @@ func _run() -> void:
 	var dated_buckets := LinkSections._calendar_data(dated_career,"you",profile,11,100)
 	assert(int(dated_buckets[99]["aim"])==2 and int(dated_buckets[99]["dm"])==198,"Dates still use their original daily counters even when individual results are missing")
 	assert(JSON.stringify(dated_career)==serialized,"Reading dates and receipts must not rewrite career data")
-	print("PASS: professional activity calendar storage, exact participants, legacy scrim recovery, 90-day retention and Russian pluralization")
+	print("PASS: professional activity calendar storage, exact participants, legacy scrim recovery, career archive and 90-day view and Russian pluralization")
 	quit()

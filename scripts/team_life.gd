@@ -230,72 +230,28 @@ static func entry(c: Dictionary,key: String,tier: String,lineup: Array,day: int,
 		if not available(c,p,day,true,minute): return {}
 	return {"key":key,"tier":tier,"ids":ids,"roles":roles}
 
-# Tuesday/Thursday are preferred; Wednesday/Friday retry a missed session.
-# A retry never grants a second successful session of the same kind that week.
+# History query only. Prior sessions do not prevent today's booking.
 static func completed_this_week(c: Dictionary,key: String,day: int,kind: String) -> bool:
 	for event in summary(c,key).get("history",[]):
 		if Dates.week(int(event.get("day",0)))!=Dates.week(day): continue
 		if event.get("kind","")==kind: return true
 	return false
 
-static func plan(c: Dictionary,day: int,clocked: bool=false,tree: SceneTree=null) -> void:
+static func plan(c: Dictionary,day: int,_clocked: bool=false,tree: SceneTree=null) -> void:
 	var s:=state(c)
 	if int(s["plan"].get("day",0))==day: return
 	var p: Dictionary={"day":day,"sessions":[],"by_person":{},"reserved":{},"ends":{},"settled":false,"invites_checked":true}
 	s["plan"]=p
 	var activity=load("res://scripts/npc_activity.gd")
 	var weekday: int=activity.weekday(day)
-	if clocked:
-		if tree!=null: await _plan_pro_day(c,p,day,weekday,tree)
-		else: _plan_pro_day(c,p,day,weekday)
-	if tree!=null: await AmateurPlan.plan_day(c,p,day,weekday,tree)
-	else: AmateurPlan.plan_day(c,p,day,weekday)
-	if clocked or not weekday in [1,2,3,4]: return
-	var kind: String="TRAIN" if weekday<=2 else "SCRIM"
-	var market=load("res://scripts/club_market.gd")
-	var pro: Dictionary=c.get("pro_career",{})
-	var deal: Dictionary=pro.get("contract",{})
-	var buckets: Dictionary={"T3":[],"T2":[],"T1":[]}
-	var plan_budget:=Time.get_ticks_usec()
-	var lineup_context: Dictionary=market.lineup_context(c) if not clocked else {}
-	var owner_scope: Dictionary={}
-	if not clocked:
-		var players: Array=c.get("faceit_players",[])
-		owner_scope={"players":players,"size":players.size(),"first":lineup_context["first"]}
-	for tag in ([] if clocked else lineup_context["clubs"].keys()):
-		if tree!=null and Time.get_ticks_usec()-plan_budget>=4000:
-			await tree.process_frame
-			owner_scope.clear()
-			plan_budget=Time.get_ticks_usec()
-		var club: Dictionary=lineup_context["clubs"][tag]
-		var tier: String=["T3","T2","T1"][int(club["tier"])]
-		var human:=str(deal.get("tag",""))==str(tag) and int(pro.get("bench_since",0))==0
-		var e:=entry(c,str(tag),tier,market.lineup(c,str(tag),human,Callable(),lineup_context,true),day,TIME,owner_scope)
-		if not e.is_empty(): buckets[tier].append(e)
-	var used: Dictionary={}
-	for tier in buckets:
-		var teams: Array=buckets[tier].filter(func(t):return not completed_this_week(c,str(t["key"]),day,kind))
-		# Stable rotation prevents the same opponent each week.
-		teams.sort_custom(func(x,y): return str(x["key"])<str(y["key"]))
-		if not teams.is_empty():
-			var offset:=posmod(floori(float(day)/7.0),teams.size())
-			teams=teams.slice(offset)+teams.slice(0,offset)
-		var step:=2 if kind=="SCRIM" else 1
-		for i in range(0,teams.size(),step):
-			var pair: Array=teams.slice(i,mini(i+step,teams.size()))
-			if kind=="SCRIM" and pair.size()!=2: continue
-			if kind=="SCRIM" and tier!="AMATEUR":
-				for side in pair.size(): pair[side]=Tryouts.visiting(c,pair[side],day)
-			if _held(c,p,pair,kind,TIME,100): continue
-			var ids: Array=[]
-			for team in pair: ids.append_array(team["ids"])
-			if ids.any(func(id):return used.has(id)): continue
-			for id in ids:
-				used[id]=true
-				if id!="you":
-					p["reserved"][id]=true
-					p["ends"][id]=TIME+(60 if pair.size()==2 else 90)
-			_book(p,kind,pair,TIME,100 if kind=="SCRIM" else 90,kind)
+	# A day may be created by an instant skip before the live clock resumes.
+	# Settlement timing differs, but both paths need the same appointments.
+	if tree!=null:
+		await _plan_pro_day(c,p,day,weekday,tree)
+		await AmateurPlan.plan_day(c,p,day,weekday,tree)
+	else:
+		_plan_pro_day(c,p,day,weekday)
+		AmateurPlan.plan_day(c,p,day,weekday)
 
 # Both advance bookings and the daily plan must agree about days off.
 static func pro_schedule(c: Dictionary,tag: String,day: int) -> Dictionary:
@@ -337,7 +293,11 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		e["played"]=0
 		e["remaining"]=schedule.target
 		for slot in Slots.on_day(c,day):
-			if tag==slot.club or tag==slot.rival: e.remaining-=1
+			if tag==slot.club or tag==slot.rival:
+				e.remaining-=1
+				e.played+=1
+		# Four maps already cost 80 energy. Avoid another 28 before the block.
+		e["full_block"]=maxi(schedule.target,e.played)>=Slots.STARTS.size()
 		e["training_start"]=675+15*activity.LifePhase.roll({"id":str(tag)},"club-training-start/%d"%day,5)
 		e["training_length"]=30+15*activity.LifePhase.roll({"id":str(tag)},"club-training-length/%d"%day,5)
 		e["prefer_demo"]=activity.LifePhase.roll({"id":str(tag)},"club-focus/%d"%day,100)<45
@@ -347,7 +307,7 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		teams.sort_custom(func(a,b):return str(a["key"])<str(b["key"]))
 		for team in teams:
 			var fixture:=bool(team["fixture"])
-			if fixture or (not bool(team["rest_day"]) and (weekday in [0,1,3,4] or bool(team["bootcamp"]))):
+			if fixture or (not team.full_block and not bool(team["rest_day"]) and (weekday in [0,1,3,4] or bool(team["bootcamp"]))):
 				var focus: String="OPPONENT" if fixture else ("BOOTCAMP" if bool(team["bootcamp"]) else ("DEMO" if bool(team["prefer_demo"]) else "TACTICS"))
 				var duration:=int(team["training_length"])
 				if focus=="BOOTCAMP": duration=90
@@ -373,7 +333,7 @@ static func _plan_scrims(c: Dictionary,p: Dictionary,teams: Array) -> void:
 			# Rotate the extra opponent instead of always choosing the first club.
 			for i in teams.size():
 				var t: Dictionary=teams[posmod(p.day+index+i,teams.size())]
-				if t.played>0 and t.remaining==0 and not Slots.conflicts(c,p.day,[t],at,Slots.LENGTH,true):
+				if t.played>0 and t.played<Slots.STARTS.size() and t.remaining==0 and not Slots.conflicts(c,p.day,[t],at,Slots.LENGTH,true):
 					free.append(t)
 					break
 		for i in range(0,free.size()-1,2):

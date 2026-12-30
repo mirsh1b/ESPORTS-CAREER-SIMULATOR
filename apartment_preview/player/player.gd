@@ -331,19 +331,19 @@ func _unhandled_input(event:InputEvent) -> void:
 		return
 	if k == KEY_E:
 		_request = "use"
-	elif mode=="fridge" and k in [KEY_F,KEY_R,KEY_X,KEY_Q,KEY_T,KEY_SPACE] and delivery:
-		_request = {KEY_F:"unpack",KEY_R:"next_item",KEY_X:"take_item",KEY_Q:"park",KEY_T:"move_item",KEY_SPACE:"consume"}[k]
+	elif mode=="fridge" and k in [KEY_F,KEY_R,KEY_X,KEY_Q,KEY_T,KEY_B,KEY_SPACE] and delivery:
+		_request = {KEY_F:"unpack",KEY_R:"next_item",KEY_X:"take_item",KEY_Q:"park",KEY_T:"move_item",KEY_B:"swap_door",KEY_SPACE:"consume"}[k]
 	elif k == KEY_F and mode == "desk":
 		_request = "work"
 	elif k == KEY_G and mode == "desk":
 		_request = "light_desk"
 	elif k == KEY_P and mode == "desk":
 		_request = "power_desk"
-	elif k in [KEY_1,KEY_KP_1] and mode == "fridge":
+	elif k in [KEY_1,KEY_KP_1] and mode == "fridge" and not delivery:
 		_request = "garage"
-	elif k in [KEY_2,KEY_KP_2] and mode == "fridge":
+	elif k in [KEY_2,KEY_KP_2] and mode == "fridge" and not delivery:
 		_request = "flash"
-	elif k in [KEY_3,KEY_KP_3] and mode == "fridge":
+	elif k in [KEY_3,KEY_KP_3] and mode == "fridge" and not delivery:
 		_request = "ultra"
 	elif k in KEYCAPS and _can_touch_keys() and (_held_return_axes & (1<<KEYCAPS.find(k)))==0:
 		# A W→S change must lift the middle finger before moving it.
@@ -445,10 +445,10 @@ func perform(action:String) -> bool:
 		acted.emit(action)
 		return true
 	if mode=="fridge" and delivery:
-		if delivery.serving: return false
-		if action in ["garage","flash","ultra","close"]: delivery.finish_transfer()
+		if delivery.serving or action in ["garage","flash","ultra"]: return false
+		if action=="close": delivery.finish_transfer()
 		if action!="take_item": delivery.confirm_until=0
-	if mode=="fridge" and delivery and action in ["unpack","next_item","prev_item","take_item","consume","park","move_item"]:
+	if mode=="fridge" and delivery and action in ["unpack","next_item","prev_item","take_item","consume","park","move_item","swap_door"]:
 		delivery.interact(action)
 		return true
 	var bring:bool=action=="bring_bag" and mode=="walk" and delivery!=null and delivery.carrying()
@@ -797,8 +797,11 @@ func _rest(delta:float) -> void:
 	if mode == "fridge":
 		_eye = _station.eye+_station.get("lean",Fixture.read(_station).basis*Vector3(.18,-.045,0.))
 		var focus:Vector3=_station.focus
-		if delivery and (delivery.carrying() or not delivery.career.get("cold_stock",[]).is_empty()):
-			focus.y-=.22
+		if delivery:
+			# Frame the entire open door to the left of the inventory panel.
+			var aspect:=camera.get_viewport().get_visible_rect().size.aspect()
+			focus+=delivery.chamber.global_basis.x*clampf(.15+(1.78-aspect)*.28,.08,.28)
+			focus.y-=.19
 		_angles = _angles.lerp(Poses.direction(_eye,focus),minf(delta*8.,1.))
 		return
 	var breath := sin(_clock*1.52)*.0026 + sin(_clock*2.88)*.00057
@@ -1004,7 +1007,9 @@ func _draw_player() -> void:
 		_footfall = Vector2.ZERO
 
 func _show_controls() -> void:
-	if delivery: delivery.panel.visible=_show_ui and mode=="fridge" and _mouse_lock and not delivery.serving
+	if delivery:
+		var show_bag:bool=mode=="walk" and delivery.carrying()
+		delivery.panel.visible=_show_ui and (mode=="fridge" or show_bag) and _mouse_lock and not delivery.serving
 	if not _show_ui:
 		return
 	var row := []
@@ -1048,7 +1053,7 @@ func _show_controls() -> void:
 				row.append(["2","Flash Ultra Energy · синий"])
 			if _available("ultra") and not (delivery and delivery.carrying()):
 				row.append(["3","Flash Up Ultra · чёрно-золотой"])
-			if row.is_empty() and note.is_empty():
+			if not delivery and row.is_empty() and note.is_empty():
 				note = "На полке больше нет напитков"
 			row.append(["E","Закрыть"])
 		"walk":

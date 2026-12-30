@@ -59,7 +59,17 @@ static func empty_basket(index: int) -> Array:
 static func stamp(c: Dictionary) -> int:
 	return int(c.get("day",1))*1440 + int(c.get("calendar",{}).get("minute",Calendar.MORNING))
 
-const CAPACITY := 12
+# Keep the original middle and bottom shelf anchors in saved careers.
+const SHELVES := [12,0,6]
+const SHELF_CAPACITY := 18
+const DOOR_CAPACITY := 5
+const CAPACITY := SHELF_CAPACITY + DOOR_CAPACITY
+
+static func energy_drink(id:String) -> bool:
+	return id in PLACES[3].items or id=="ice"
+
+static func on_door(slot:int) -> bool:
+	return slot>=SHELF_CAPACITY and slot<CAPACITY
 
 static func pending(c:Dictionary) -> bool:
 	var order:Dictionary=c.get("delivery_order",{})
@@ -73,9 +83,11 @@ static func shape(id:String) -> Vector2i:
 	if id in PLACES[2].items: return Vector2i(2,1)
 	return Vector2i.ONE
 
-# Two wire shelves, each three columns by two rows. Persist anchors so
+# Wire shelves, each three columns by two rows. Persist anchors so
 # taking one item never shifts the rest of the shelf.
 static func cells(id:String, slot:int) -> Array:
+	if slot<0 or slot>=CAPACITY: return []
+	if on_door(slot): return [slot] if energy_drink(id) else []
 	var size:=shape(id)
 	if slot%3+size.x>3 or (slot/3)%2+size.y>2: return []
 	var result:=[]
@@ -91,8 +103,11 @@ static func occupied(stock:Array) -> Array:
 	return used
 
 static func find_slot(id:String, used:Array) -> int:
-	# Load the back row first so a new box slides in ahead of it.
-	for slot in [3,4,5,0,1,2,9,10,11,6,7,8]:
+	# Reserve the narrow door rack for cans. Fill the back rows first.
+	if energy_drink(id):
+		for slot in range(SHELF_CAPACITY,CAPACITY):
+			if slot not in used: return slot
+	for slot in [15,16,17,12,13,14,3,4,5,0,1,2,9,10,11,6,7,8]:
 		var footprint:=cells(id,slot)
 		if not footprint.is_empty() and not footprint.any(func(i): return i in used):
 			return slot
@@ -110,13 +125,15 @@ static func park(c:Dictionary) -> bool:
 	c.delivery_order.parked=true
 	return true
 
-static func relocate(stock:Array,index:int) -> bool:
+static func relocate(stock:Array,index:int,swap_door:=false) -> bool:
 	if index<0 or index>=stock.size(): return false
 	var others:=stock.duplicate()
 	var item:Dictionary=others.pop_at(index)
 	var used:=occupied(others)
+	var was_on_door:=on_door(int(item.slot))
 	for step in range(1,CAPACITY):
 		var slot:=(int(item.slot)+step)%CAPACITY
+		if swap_door and on_door(slot)==was_on_door: continue
 		var footprint:=cells(item.id,slot)
 		if not footprint.is_empty() and not footprint.any(func(i): return i in used):
 			item.slot=slot

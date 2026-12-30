@@ -70,7 +70,10 @@ func _check_resume(home:String) -> void:
 		await physics_frame
 		frames+=1
 	var seconds:=float(frames)/Engine.physics_ticks_per_second
-	assert(seconds>2.5 and seconds<2.8)
+	# Each authored rise uses its own playback rate on top of the room speed.
+	var motion=player.get("_motion")
+	var expected:float=player.BedMotion.RISE_SECONDS/(player.furniture_speed*motion.SPEED[motion.take])
+	assert(absf(seconds-expected)<=2./Engine.physics_ticks_per_second)
 	assert(player.get("mode")=="walk" and player.get("phase")=="")
 	assert(player.global_position.is_equal_approx(bed.approach))
 	assert(camera.global_position.y>bed.eye.y+.5)

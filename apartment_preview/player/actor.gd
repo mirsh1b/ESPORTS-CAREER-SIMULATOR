@@ -418,14 +418,14 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		hand.ease_fingers(desk_motion.finger_lift(n>0.))
 	if n>0. and is_instance_valid(parcel):
 		var raised:=smoothstep(.0,.82,_lift_progress)
-		var carry_at:=_feet+right*.246+forward*(.393+swing*.19)+Vector3.UP*(1.234+arm_wave)
+		var carry_at:=_feet+right*.246+forward*(.49+swing*.14)+Vector3.UP*(1.297+arm_wave)
 		wrist=wrist.lerp(carry_at,raised)
 		elbow=BedMotion._joint(shoulder,wrist,.303,.288,right*.42-Vector3.UP,true)
 		angle=Basis(right,Vector3.UP,-forward)
 		hand.set_grip_radius(.016)
 		hand.grasp(1.,.05)
 		var grip:=wrist+angle*Vector3(0.,-.031,-.076)
-		var handle:=angle*Basis(Vector3.RIGHT,swing*.58)
+		var handle:=angle*Basis.from_euler(Vector3(-.38+swing*.47,-.28,.035*sin(_elapsed*3.)))
 		var held:=Transform3D(handle,grip-handle.y*.385)
 		parcel.global_transform=_lift_from_floor.interpolate_with(held,_lift_progress) if _lift_progress<1. else held
 	elif n>0.:

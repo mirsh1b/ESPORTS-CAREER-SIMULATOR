@@ -62,7 +62,9 @@ func _ready():
 	c.swatch("rubber","2e3031",.64)
 	Patina.prepare(c)
 	Paper.bake(c)
-	fridge.build(self,c)
+	var demo:=not get_parent().has_meta("pc_setup")
+	if not demo: _stock.clear()
+	fridge.build(self,c,demo)
 	_door_foley.name="CabinetAudio"
 	fridge.base.add_child(_door_foley)
 	# Conservative sweep of the whole opening door, including trays and
@@ -92,8 +94,9 @@ func _ready():
 	if blackout:
 		blackout.finish()
 	curtains.finish()
-	recycling.prepare(fridge.stock)
-	lemonade.setup(fridge.stock.garage)
+	if demo:
+		recycling.prepare(fridge.stock)
+		lemonade.setup(fridge.stock.garage)
 	# Held props should follow the same camera mask as the forearms. Cache
 	# the parts now, so a change of state never scans the kitchen hierarchy.
 	for item:Dictionary in fridge.stock.values():
@@ -134,7 +137,7 @@ func apt_available(action:String) -> bool:
 		"close":
 			return _opened
 		"garage","flash","ultra":
-			return _opened and _stock[action]>0
+			return _opened and _stock.get(action,0)>0
 	return false
 
 ## Player suppresses the older time-only door cues on this cabinet.

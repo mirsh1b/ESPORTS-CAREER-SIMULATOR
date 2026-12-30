@@ -36,20 +36,4 @@ func _door():
 	for i in 3:
 		c.box(panel,trim+Vector3(-.052+.035*i,.0008,.00171),Vector3(.017,.0017,.00025),"hi_diffuser")
 	c.box(panel,Vector3(0,.369,.33677),Vector3(.499,.0016,.00062),"hi_bronze")
-	# E rack positions, neighboring props and hand clearance remain exact.
-	for h in [.289,.700,1.065]:
-		c.box(trays,Vector3(0,h,.195),Vector3(.47,.016,.074),"crisper_rim",.005)
-		c.box(trays,Vector3(0,h+.029,.162),Vector3(.47,.052,.009),"crisper",.004)
-		c.rod(trays,Vector3(-.235,h+.065,.16),Vector3(.235,h+.065,.16),.006,"wire",9)
-		for s in [-1,1]:
-			c.box(trays,Vector3(.226*s,h+.033,.191),Vector3(.017,.072,.077),"frost",.008)
-	Pull.liner(c,trays)
-	_egg_rack()
-	for i in 3:
-		_jar(trays,Vector3(-.116+i*.093,.708,.194),.028,.09+i*.017,["pickle","preserves","brine"][i])
-	for i in 4:
-		var p:=Vector3(-.124+i*.077,.297,.194)
-		var h:=.151+i*.021
-		var m:String=["pickle","broth","dark_blue","preserves"][i]
-		c.lathe(trays,p,[Vector2(.024,0),Vector2(.028,.014),Vector2(.028,h-.055),Vector2(.014,h-.033),Vector2(.013,h)],m,12)
-		c.cyl(trays,p+Vector3(0,h,0),.015,.019,"sage_lid" if i%2 else "dark_blue",12)
+	_build_trays()

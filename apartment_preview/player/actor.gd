@@ -51,6 +51,7 @@ var _work_t := 0.
 var _hand_desk := 0.
 var _tap := Vector4.ZERO
 var _mouse := 0.
+var parcel:Node3D
 var _using_fridge := false
 var _first := true
 var _fixture:=Transform3D.IDENTITY
@@ -252,6 +253,8 @@ func _arm(pieces:Dictionary,n:float) -> void:
 	var hand:Hand = pieces.hand
 	# During a fridge action, the kitchen owns the animated hand pair, not us.
 	if _using_fridge:
+		if n>0. and is_instance_valid(parcel):
+			parcel.global_transform=Transform3D(Basis(_walk_side,Vector3.UP,-_walk_forward),_feet+_walk_side*.36+_walk_forward*.38+Vector3.UP*.012)
 		hand.hide()
 		_cloth.stow(n,_shoulder+_side*(.14*n))
 		return
@@ -399,6 +402,17 @@ func _arm(pieces:Dictionary,n:float) -> void:
 				angle = align_wrist(angle,elbow-wrist,support)
 	if not _desk_transition and _desk==1. and _work==0. and lamp_clock<=0. and not reach_action and _tap==Vector4.ZERO and _mouse==0.:
 		hand.ease_fingers(desk_motion.finger_lift(n>0.))
+	if n>0. and is_instance_valid(parcel):
+		wrist=_feet+right*.246+forward*(.393+swing*.19)+Vector3.UP*(1.234+arm_wave)
+		elbow=BedMotion._joint(shoulder,wrist,.303,.288,right*.42-Vector3.UP,true)
+		angle=Basis(right,Vector3.UP,-forward)
+		hand.set_grip_radius(.016)
+		hand.grasp(1.,.05)
+		var grip:=wrist+angle*Vector3(0.,-.031,-.076)
+		var handle:=angle*Basis(Vector3.RIGHT,swing*.58)
+		parcel.global_transform=Transform3D(handle,grip-handle.y*.385)
+	elif n>0.:
+		hand.set_grip_radius(.032)
 	hand.global_transform = Transform3D(angle,wrist)
 	var cuff_on_desk := 0.
 	if n>0. and _hand_desk>0.:

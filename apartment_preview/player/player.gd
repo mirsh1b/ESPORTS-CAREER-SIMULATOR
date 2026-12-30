@@ -3,6 +3,7 @@
 ## machine, interaction tracks, sound cues and prop animations.
 extends "res://apartment_preview/player/movement.gd"
 
+var delivery
 signal career_requested
 
 var rise_on_start:=false
@@ -317,6 +318,8 @@ func _unhandled_input(event:InputEvent) -> void:
 		return
 	if k == KEY_E:
 		_request = "use"
+	elif mode=="fridge" and k in [KEY_F,KEY_R,KEY_X] and delivery:
+		_request = {KEY_F:"unpack",KEY_R:"next_item",KEY_X:"take_item"}[k]
 	elif k == KEY_F and mode == "desk":
 		_request = "work"
 	elif k == KEY_G and mode == "desk":
@@ -421,6 +424,12 @@ func perform(action:String) -> bool:
 		_set_phase("stand",DeskMotion.STAND_SECONDS if _station.id == "desk" else BedMotion.RISE_SECONDS)
 		acted.emit(action)
 		return true
+	if mode=="fridge" and delivery and action in ["unpack","next_item","take_item"]:
+		delivery.interact(action)
+		return true
+	if delivery and delivery.carrying() and action not in ["fridge","close"]:
+		notice("Сначала отнеси пакет в холодильник")
+		return false
 	if mode == "fridge" and action in ["garage","flash","ultra","close"]:
 		if action != "close" and not _available(action):
 			notice("Этого напитка больше нет")
@@ -750,7 +759,10 @@ func _play_cues() -> void:
 func _rest(delta:float) -> void:
 	if mode == "fridge":
 		_eye = _station.eye+_station.get("lean",Fixture.read(_station).basis*Vector3(.18,-.045,0.))
-		_angles = Poses.direction(_eye,_station.focus)
+		var focus:Vector3=_station.focus
+		if delivery and (delivery.carrying() or not delivery.career.get("cold_stock",[]).is_empty()):
+			focus.y-=.22
+		_angles = _angles.lerp(Poses.direction(_eye,focus),minf(delta*8.,1.))
 		return
 	var breath := sin(_clock*1.52)*.0026 + sin(_clock*2.88)*.00057
 	var anchor:Vector3 = _station.eye
@@ -975,16 +987,18 @@ func _show_controls() -> void:
 			if not _carry_active and phase in ["flash","ultra"] and _phase_clock>=1.57 and _phase_clock<=4.66:
 				row = [["W A S D","Отойти с банкой"]]
 		"fridge":
-			if _available("garage"):
+			if delivery and note.is_empty(): note=delivery.hint()
+			if _available("garage") and not (delivery and delivery.carrying()):
 				row.append(["1","Garage"])
-			if _available("flash"):
+			if _available("flash") and not (delivery and delivery.carrying()):
 				row.append(["2","Flash Ultra Energy · синий"])
-			if _available("ultra"):
+			if _available("ultra") and not (delivery and delivery.carrying()):
 				row.append(["3","Flash Up Ultra · чёрно-золотой"])
 			if row.is_empty() and note.is_empty():
 				note = "На полке больше нет напитков"
 			row.append(["E","Закрыть"])
 		"walk":
+			if delivery and delivery.carrying() and note.is_empty(): note="Пакет в руке · открой холодильник"
 			if not _hover.is_empty():
 				var labels := {"desk":"Сесть в кресло","bed":"Лечь на кровать","fridge":"Открыть холодильник"}
 				var reason := _guard(_stations[_hover])

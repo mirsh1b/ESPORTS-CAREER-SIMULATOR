@@ -32,6 +32,20 @@ func _initialize() -> void:
 	assert(Orders.remaining(loaded)==1)
 	loaded.calendar.minute=10
 	assert(Orders.remaining(loaded)==0)
+	assert(not Orders.purchase(loaded,3,[1,0,0,0],4,accept))
+	assert(Orders.unpack(loaded)==0 and Orders.pickup(loaded))
+	assert(not Orders.pickup(loaded))
+	assert(Orders.unpack(loaded)==3 and Orders.unpack(loaded)==0)
+	assert(loaded.cold_stock.size()==3 and not Orders.pending(loaded))
+	var full:=loaded.duplicate(true)
+	full.cold_stock=[]
+	full.delivery_order={"contents":{"pizza":3},"arrival":0}
+	assert(Orders.pickup(full) and Orders.unpack(full)==2)
+	assert(Orders.occupied(full.cold_stock).size()==Orders.CAPACITY)
+	assert(Orders.unpack(full)==0 and full.delivery_order.bag=={"pizza":1})
+	full.cold_stock.remove_at(0)
+	assert(Orders.unpack(full)==1 and not Orders.pending(full))
+	assert(Orders.find_slot("rolls",[1,4,7,10])==-1)
 	before=loaded.duplicate(true)
 	assert(not Orders.purchase(loaded,3,[1,0,0,0],4,reject))
 	assert(loaded==before)

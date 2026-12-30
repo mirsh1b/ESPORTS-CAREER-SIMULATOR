@@ -71,14 +71,6 @@ static func accessories(d) -> void:
 		var p:=knob+.026*(R*cos(TAU*i/44.)+F*sin(TAU*i/44.))
 		d.cylinder(p+U*.009,p+U*.032,.00075,"metal",BLACK,5)
 	d.box(knob+Vector3(0,.034,-.018),Vector3(.002,.001,.012),"enamel",LIME)
-	# Reuse the articulated headset geometry, hung outside the play area.
-	d.box(Vector3(-.6,.715,.676),Vector3(.042,.036,.055),"metal",EDGE,.004)
-	d.tube([Vector3(-.6,.715,.68),Vector3(-.6,.692,.708),Vector3(-.6,.692,.769),Vector3(-.6,.71,.769)],.007,"metal",EDGE,10)
-	d.push(Vector3(-.6,.586,.703),Basis(U,-1.03)*Basis(R,PI*.5))
-	d._headset_body()
-	for s:float in [-1.,1.]:
-		d.ring(Vector3(.096*s,.043,.041),R,.026,.0017,"enamel",LIME,36,6)
-	d.pop()
 
 static func _boom(d) -> void:
 	# Rear rail clamp. Keep the arm behind the service door and clear of the screen.

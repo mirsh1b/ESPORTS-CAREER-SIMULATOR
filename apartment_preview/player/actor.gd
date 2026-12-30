@@ -99,6 +99,7 @@ func apply_pose(kind:String,phase:String,progress:float,station:Dictionary,feet:
 	_posture()
 	var recline := _at_bed*Poses.span(2.4,3.8,bed_motion.clock)
 	portrait.follow(_collar,(_collar-_waist).normalized(),angles,elapsed,elapsed-_previous_time,recline,atan2(-_side.z,_side.x))
+	portrait.accessories(kind=="desk",phase,progress)
 	for i in 2:
 		var sign_side := 1. if i==1 else -1.
 		_leg(_sides[i],sign_side)
@@ -395,6 +396,12 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		wrist = result[0]
 		elbow = result[1]
 		angle = result[2]
+	if n>0. and portrait.hold>0.:
+		var weight := portrait.hold
+		wrist = wrist.lerp(portrait.grip.origin,weight)
+		wrist.y += .068*sin(PI*weight)
+		angle = angle.slerp(portrait.grip.basis,weight)
+		hand.grasp(.56*weight,.56*weight)
 	if not reach_action:
 		if _desk_transition or _desk>0.:
 			var influence := maxf(_desk,desk_motion.brace if _desk_transition and n<0. else 0.)
@@ -407,7 +414,7 @@ func _arm(pieces:Dictionary,n:float) -> void:
 			var support := plant if _at_bed>0. else maxf(grasp,desk_motion.brace if n<0. and _desk_transition else 0.)
 			if lamp_clock<=0. or n>0.:
 				angle = align_wrist(angle,elbow-wrist,support)
-	if not _desk_transition and _desk==1. and _work==0. and lamp_clock<=0. and not reach_action and _tap==Vector4.ZERO and _mouse==0.:
+	if not _desk_transition and _desk==1. and _work==0. and lamp_clock<=0. and not reach_action and _tap==Vector4.ZERO and _mouse==0. and portrait.hold==0.:
 		hand.ease_fingers(desk_motion.finger_lift(n>0.))
 	if n>0. and is_instance_valid(parcel):
 		var raised:=smoothstep(.0,.82,_lift_progress)

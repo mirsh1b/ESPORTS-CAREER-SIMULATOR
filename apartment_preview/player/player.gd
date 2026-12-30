@@ -66,6 +66,8 @@ func _ready() -> void:
 	_station = station("desk")
 	if not _station.is_empty():
 		_monitor.bind(_station._owner)
+		_actor.portrait.desk_frame = Fixture.read(_station)
+		_actor.portrait.hanger = station("power_desk").get("power_profile")=="tabletop"
 	if rise_on_start and _stations.has("bed"):
 		# The body stays on the walkable side of this apartment's bed.
 		# The regular rising track places the camera and limbs on the pillow.
@@ -436,7 +438,10 @@ func perform(action:String) -> bool:
 		_reset_motion()
 		_prepare_track(true)
 		_set_mode("busy")
-		_set_phase("stand",DeskMotion.STAND_SECONDS if _station.id == "desk" else BedMotion.RISE_SECONDS)
+		if _station.id == "desk":
+			_set_phase("headset_off",.97)
+		else:
+			_set_phase("stand",BedMotion.RISE_SECONDS)
 		acted.emit(action)
 		return true
 	if mode=="fridge" and delivery:
@@ -726,7 +731,9 @@ func _animate(delta:float) -> void:
 		return
 	match phase:
 		"stand","retreat": _finish_walk()
-		"sit": _finish_seated("desk")
+		"sit": _set_phase("headset_on",.97)
+		"headset_on": _finish_seated("desk")
+		"headset_off": _set_phase("stand",DeskMotion.STAND_SECONDS)
 		"lie": _finish_seated("bed")
 		"reach":
 			if not _start_kitchen("open"):
@@ -968,7 +975,13 @@ func _update_view() -> void:
 	# voices inherit this origin, even when the hinge plays simultaneously.
 	if phase in ["flash","ultra"]:
 		_foley.global_position = _eye
-	var view:=_angles
+	var view := _angles
+	if phase in ["headset_on","headset_off"]:
+		var t := _phase_clock/_phase_length
+		if phase=="headset_on": t=1.-t
+		var glance := smoothstep(.27,.65,t)*(1.-smoothstep(.76,1.,t))
+		var target := _actor.portrait.rest.origin+Vector3.UP*.072
+		view = Poses.blend_angles(view,Poses.direction(_eye,target),glance*.64)
 	if delivery and delivery.intoxication>0:
 		var sway:=pow(delivery.intoxication/5.,1.4)
 		view.z+=sway*(.085*sin(_clock*1.72)+.036*sin(_clock*.73))
@@ -984,7 +997,7 @@ func _draw_player() -> void:
 	# After first contact only the hinged flap's 1.4 mm travel remains.
 	var click := minf(_mouse_press,MOUSE_TOUCH)+.289*_mouse_depth()
 	var stance := "walk" if _carry_active else mode
-	_actor.apply_pose("desk" if phase in ["switch_lamp","power_desk","withdraw"] else stance,phase,progress,_station,global_position,_angles,_clock,_work_weight,_work_clock,_gait,_speed_weight,_taps,click)
+	_actor.apply_pose("desk" if phase in ["switch_lamp","power_desk","withdraw","headset_on","headset_off"] else stance,phase,progress,_station,global_position,_angles,_clock,_work_weight,_work_clock,_gait,_speed_weight,_taps,click)
 	if delivery: delivery.update_bag_pose()
 	if _footfall.x!=0.:
 		_foley.step(_actor.contact_foot(_footfall.x),_footfall.y,_footfall.x)

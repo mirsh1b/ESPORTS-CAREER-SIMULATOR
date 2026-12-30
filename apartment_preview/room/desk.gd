@@ -139,7 +139,6 @@ func _fit_accessories() -> void:
 		_speakers()
 		_lamp()
 	_notes()
-	_headset()
 
 func _fit_inputs() -> void:
 	if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
@@ -912,57 +911,6 @@ func _notes() -> void:
 			shade(Vector3(0,.0004,0),.199,.263,.4)
 		pop()
 
-func _headset() -> void:
-	# The inexpensive set has two bent headbands, foam, a hinge on each side and a mono boom.
-	if top_case:
-		# The new tower occupies the former headset space. Hang the band
-		# vertically on the left edge, clear of the screen and chair.
-		box(Vector3(-.692,.715,.295),Vector3(.028,.028,.05),"metal",WIRE,.005)
-		tube([Vector3(-.694,.711,.295),Vector3(-.728,.659,.295),Vector3(-.802,.659,.295)],.008,"metal",WIRE,10)
-		push(Vector3(-.736,.562,.295),Basis(UP,PI*.5)*Basis(RIGHT,PI*.5))
-	else:
-		push(Vector3(.543,TABLE,.475),Basis(UP,-.21))
-	_headset_body()
-	pop()
-
-func _headset_body() -> void:
-	var black := Color("2a2928")
-	var trim := Color("888782")
-	for side in [-1,1]:
-		var x: float = .076*side
-		var center := Vector3(x,.043,.041)
-		ellipsoid(center,Vector3(.024,.043,.039),"plastic",black,18,11)
-		cylinder(center-RIGHT*.018*side,center+RIGHT*.018*side,.036,"rubber",Color("4f4f4c"),24)
-		ring(center-RIGHT*.016*side,RIGHT,.027,.0098,"rubber",Color("303131"),24,8)
-		ring(center-RIGHT*.0227*side,RIGHT,.0276,.00405,"chair_twill",Color("434643"),28,8)
-		ring(center-RIGHT*.0255*side,RIGHT,.0261,.00111,"speaker_cone",Color("65655c"),24,7)
-		for j in 20:
-			var phase:=TAU*float(j)/20.0
-			var y := cos(phase)*.0321
-			var z := sin(phase)*.0321
-			var t := center+Vector3(-.0228*side,y,z)
-			cylinder(t-RIGHT*.00091*side,t+RIGHT*.00031*side,.00039,
-				"paper",Color("696b60"),5)
-		cylinder(center+RIGHT*.018*side,center+RIGHT*.026*side,.0265,"plastic",Color("55544f"),24,.019)
-		cylinder(center+RIGHT*.026*side,center+RIGHT*.027*side,.011,"iron",trim,18)
-		box(Vector3(.086*side,.042,-.008),Vector3(.012,.016,.047),"metal",trim,.002)
-		box(Vector3(.086*side,.042,-.032),Vector3(.017,.033,.022),"plastic",black,.003)
-	for j in 2:
-		var points := PackedVector3Array()
-		for i in 28:
-			var ang := PI*i/27
-			points.append(Vector3(cos(ang)*.086,.034+j*.017,-.032-sin(ang)*.075))
-		tube(points,.0032,"plastic",black,7)
-	var band := PackedVector3Array()
-	for i in 15:
-		var ang := PI*(.166+.668*float(i)/14)
-		band.append(Vector3(.086*cos(ang),.042,-.032-.075*sin(ang)))
-	tube(band,.009,"rubber",black,9,1,1.52)
-	tube([Vector3(-.097,.045,.043),Vector3(-.092,.048,.095),Vector3(-.046,.043,.132),
-		Vector3(-.007,.036,.133)],.0024,"plastic",Color("4c4c49"),7,4)
-	ellipsoid(Vector3(-.006,.036,.133),Vector3(.013,.007,.008),"rubber",black,12,7)
-	if not top_case:shade(Vector3(0,.00047,.007),.231,.245,.31,true)
-
 func _wires() -> void:
 	var grommet := Vector3(.401,.756,.072)
 	cylinder(grommet,grommet+UP*.0034,.025,"rubber",Color("393938"),18)
@@ -981,23 +929,6 @@ func _wires() -> void:
 		tube([Vector3(.112,.773,.452),Vector3(.115,.762 if starter else .759,.416),Vector3(.124,.762 if starter else .758,.368),
 			Vector3(.262,.758,.328),Vector3(.337,.763,.296),Vector3(.385,.764,.205),
 			Vector3(.386,.773,.109),grommet],.0021,"rubber",WIRE if starter else Color("6d665d"),6,4)
-	if not top_case and gear.get("desk") not in [1,2,3,4]:
-		var headset_lead := PackedVector3Array([Vector3(.438,.512+TABLE-.47,.532),Vector3(.438,.762,.564),Vector3(.478,.757,.598),
-			Vector3(.56,.757,.633),Vector3(.668,.757,.568),Vector3(.69,.757,.449),
-			Vector3(.67,.757,.29),Vector3(.552,.757,.262),Vector3(.503,.758,.32),
-			Vector3(.595,.758,.326),Vector3(.61,.758,.251),Vector3(.449,.758,.172),
-			Vector3(.422,.773,.087),grommet])
-		tube(headset_lead,.00147,"rubber",WIRE,6,6)
-		# A sleeve really wraps the lead centreline. Use the same sampled
-		# points as the rendered tubing; it cannot float beside the cable.
-		var lead_samples := smooth_path(headset_lead,6)
-		var wrap_a := lead_samples[21].lerp(lead_samples[22],.10)
-		var wrap_b := lead_samples[21].lerp(lead_samples[22],.76)
-		cylinder(wrap_a,wrap_b,.00205,"pc_cable",Color("383633"),12,.00186)
-		for i in 3:
-			var turn := float(i+1)/4.
-			var q := wrap_a.lerp(wrap_b,turn)
-			ring(q,wrap_a.direction_to(wrap_b),.00169,.00039,"rubber",Color("54504a"),10,5)
 	if gear.get("monitor")==1:
 		tube([Vector3(-.044,.976,.26),Vector3(-.055,.938,.208),Vector3(-.038,.78,.142),Vector3(.046,.76,.10),grommet],.003,"rubber",WIRE,8,6)
 	elif gear.get("desk")==2 and gear.get("monitor")==2:

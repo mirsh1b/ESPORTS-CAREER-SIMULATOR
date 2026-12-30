@@ -26,11 +26,22 @@ func _run() -> void:
 				player._motion.take = take
 				player._actor.desk_motion.take = take
 				player._actor.bed_motion.take = take
+				var held_frames := 0
+				var portrait = player._actor.portrait
 				for frame in 200:
 					player._physics_process(1./60.)
 					if player.mode!="busy":
 						break
 					_check_arms(player._actor)
+					if portrait.hold==1.:
+						held_frames += 1
+						var wrist:Vector3 = player._actor._sides[1].hand.global_position
+						assert(wrist.distance_to(portrait.grip.origin)<.001)
+				assert((held_frames>20)==(id=="desk"))
+				if id=="desk" and not leaving:
+					assert(portrait.headset.global_transform.is_equal_approx(portrait.head.global_transform))
+				else:
+					assert(portrait.headset.global_transform.is_equal_approx(portrait.rest))
 				assert(player.mode==("walk" if leaving else id))
 				if id=="bed" and not leaving:
 					_check_rest(player._actor,take)
@@ -62,6 +73,7 @@ func _check_arms(actor) -> void:
 
 func _check_rest(actor, take:int) -> void:
 	var bed = actor.bed_motion
+	assert(actor.portrait.face.get_blend_shape_value(0)>.99)
 	var head:Transform3D = actor.portrait.head.global_transform
 	assert(head.origin.distance_to(actor._collar)<.21)
 	assert(head.basis.z.normalized().dot(Vector3.UP)>.85)

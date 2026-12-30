@@ -32,6 +32,9 @@ var panel_collider:AnimatableBody3D
 func populate() -> void:
 	equipment=Gear.read(root)
 	_chassis()
+	# The tower occupies the usual landing spot beside the mouse.
+	box(Vector3(.803,1.043,.505),Vector3(.092,.012,.034),RUBBER,BLACK,.004)
+	box(Vector3(.854,1.050,.505),Vector3(.012,.026,.034),EDGE,RAIL,.004)
 	if equipment.get("case")==4:_volt_front()
 	elif equipment.get("case")==3:_tournament_front()
 	elif equipment.get("case")==2:_mono_front()

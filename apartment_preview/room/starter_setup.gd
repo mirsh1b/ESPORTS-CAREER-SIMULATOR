@@ -172,10 +172,8 @@ static func accessories(d) -> void:
 	if not crowded:
 		Audio.speaker(d,Vector3(-.704,.755,.229),.32,CORD)
 		Audio.speaker(d,Vector3(.369,.755,.198),-.23,CORD)
-		Audio.headphones(d,Vector3(-.497,.755,.212))
 		_phone(d,Vector3(-.34,.755,.271))
 	else:
-		Audio.headphones(d,Vector3(-.64,.755,.509))
 		_phone(d,Vector3(-.483,.755,.505))
 	_boom(d)
 

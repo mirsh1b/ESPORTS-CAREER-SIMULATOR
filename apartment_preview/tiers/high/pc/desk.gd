@@ -209,21 +209,6 @@ func _notes() -> void:
 	shade(Vector3(0,.0005,0),.101,.102,.41,true)
 	pop()
 
-func _headset() -> void:
-	box(Vector3(-.722,.703,.284),Vector3(.024,.022,.055),"pc_alloy",PANEL_COAT,.0029)
-	tube([Vector3(-.735,.698,.283),Vector3(-.751,.667,.283),Vector3(-.770,.667,.283)],.009,"pc_alloy",COOL_GREY,10)
-	push(Vector3(-.735,.533,.285),Basis(FRONT,.149))
-	var pts := PackedVector3Array()
-	for i in 21:
-		var a:=lerpf(-1.64,1.64,float(i)/20.)
-		pts.append(Vector3(sin(a)*.075,.037+cos(a)*.082,0))
-	tube(pts,.0075,"pc_alloy",PANEL_COAT,11)
-	for sign in [-1.,1.]:
-		var x:float=sign*.074
-		ellipsoid(Vector3(x,.024,0),Vector3(.014,.046,.039),"pc_powder",COOL_GREY,26,10)
-		ellipsoid(Vector3(x-sign*.010,.024,0),Vector3(.011,.042,.034),"rubber",CORD,22,10)
-	pop()
-
 func _wires() -> void:
 	var landing := Vector3(.291,.756,.088)
 	cylinder(landing,landing+UP*.0025,.020,"pc_alloy",COOL_GREY,22)

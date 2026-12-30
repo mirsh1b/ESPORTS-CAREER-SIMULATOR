@@ -93,7 +93,6 @@ static func accessories(d) -> void:
 		d.ellipsoid(p+Vector3(-.009,-.018,.049),Vector3.ONE*.0014,LIT,Color.WHITE)
 	_gamepad(d)
 	_lava(d)
-	_headphones(d)
 	d.push(Vector3(-.47,.764,.567),Basis(U,-.26))
 	d.box(Vector3.ZERO,Vector3(.044,.009,.076),"plastic",Color("7e1939"),.004)
 	for j in 5:
@@ -104,27 +103,6 @@ static func accessories(d) -> void:
 	d.box(dial,Vector3(.062,.025,.066),"metal",BLACK,.006)
 	d.cylinder(dial+U*.011,dial+U*.028,.023,"metal",STEEL,28)
 	d.box(dial+U*.029-F*.016,Vector3(.002,.001,.008),LIT,BLUE)
-
-static func _headphones(d) -> void:
-	var foot:=Vector3(-.608,.767,.364)
-	d.cylinder(foot-U*.011,foot+U*.006,.064,"metal",BLACK,36)
-	d.ring(foot-U*.006,U,.063,.002,LIT,Color("26ff44"),36,8)
-	d.cylinder(foot,foot+U*.229,.008,"metal",BLACK,20)
-	d.cylinder(foot+U*.229-F*.018,foot+U*.229+F*.052,.009,"rubber",DARK,16)
-	d.push(foot+U*.119+F*.037,Basis(U,.22))
-	var band:=PackedVector3Array()
-	for i in 33:
-		var t:float=-1.87+i*3.74/32.
-		band.append(Vector3(sin(t)*.083,.024+.095*cos(t),0))
-	d.tube(band,.009,"plastic",BLACK,10,1,1.65)
-	for s:float in [-1.,1.]:
-		d.push(Vector3(s*.071,-.011,0),Basis(F,-s*.44))
-		d.ellipsoid(Vector3.ZERO,Vector3(.021,.048,.039),"plastic",DARK,26,13)
-		d.ellipsoid(-R*s*.021,Vector3(.015,.046,.039),"rubber",BLACK,26,13)
-		d.ring(-R*s*.023,R,.033,.009,"rubber",DARK,24,7)
-		d.tube([Vector3(s*.018,0,-.032),Vector3(s*.021,.053,0),Vector3(s*.018,0,.032)],.002,"metal",STEEL,8,7)
-		d.pop()
-	d.pop()
 
 static func _gamepad(d) -> void:
 	d.push(Vector3(-.276,.816,.319),Basis(R,.78))

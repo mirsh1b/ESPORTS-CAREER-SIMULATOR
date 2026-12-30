@@ -117,6 +117,7 @@ func _main() -> void:
 
 	var match_ui:=VBoxContainer.new()
 	box.add_child(match_ui)
+	ui.career["faceit_players"]=[other]
 	var scoreboard: Array=[
 		{"id":"npc_poor","name":"Other","role":"ENTRY","ovr":99,"kills":1},
 		{"id":"you","name":"Owner","role":"SUPPORT","ovr":81,"kills":2}]
@@ -124,6 +125,23 @@ func _main() -> void:
 	var other_button:=match_ui.find_child("ProLivePlayer_npc_poor",true,false) as Button
 	var own_button:=match_ui.find_child("ProLivePlayer_you",true,false) as Button
 	if not _require(is_instance_valid(other_button) and is_instance_valid(own_button),"Live row links preserved"): return
+	if not _require(other_button.is_greater_than(own_button) and scoreboard[0].id=="npc_poor","Live rows sort by kills without reordering match data"): return
+	var other_row:=other_button.get_parent().get_parent()
+	var badge:=other_row.find_child("FaceitLevelBadge",true,false)
+	if not _require("900 ELO" in _all_text(other_row) and badge!=null and badge.get_meta("level")==Rules.level(900),"Live FACEIT level and ELO follow player"): return
+	var board: Array=[]
+	for kills in [1,4,0,3,1,0,0,0,1,2]: board.append({"kills":kills})
+	board[4].damage=188
+	if not _require(Live._team_order(board,0)==[1,3,4,0,2] and Live._team_order(board,1)==[9,8,5,6,7],"Both teams sort independently with damage breaking ties"): return
+	var compact:=VBoxContainer.new()
+	ui.add_child(compact)
+	compact.size.x=713
+	ui.career["elo"]=2450
+	Live._team_card(ui,compact,{"scoreboard":scoreboard,"rounds":[{}],"mvp_index":0}, {},0,"FINAL",{"clutches":[0,1]},true,true)
+	await process_frame
+	await process_frame
+	if not _require(compact.size.x<=713 and "2450 ELO" in _all_text(compact) and "900 ELO" in _all_text(compact),"Compact final card fits and shows both ratings"): return
+	ui.career["faceit_players"]=[]
 	if not _require("ЭНТРИ" in _all_text(other_button.get_parent().get_parent()) and not "OVR" in _all_text(other_button.get_parent().get_parent()),"Other live player retains role, not OVR/tooltip"): return
 	if not _require("ПОДДЕРЖКА  ·  OVR 81" in _all_text(own_button.get_parent().get_parent()),"Own live rating intact"): return
 

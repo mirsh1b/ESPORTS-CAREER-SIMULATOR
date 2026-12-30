@@ -1,5 +1,7 @@
 extends RefCounted
 
+const SceneKit=preload("res://scripts/hltv_scene_ui/kit.gd")
+const LevelBadge=preload("res://scripts/faceit_level_badge.gd")
 const K=preload("res://scripts/open_circuit_stats/kit.gd")
 const ClubBadge=preload("res://scripts/professional_club_badge.gd")
 const ClubNames=preload("res://scripts/game_data.gd")
@@ -260,6 +262,36 @@ static func _numbers(p: Dictionary,count: int,clutch: int) -> Array:
 		str(clutch),"%.2f"%float(p.get("rating",0))
 	]
 
+# Keep original scoreboard indices for clutches, MVP and round events.
+static func _team_order(board: Array,side: int) -> Array:
+	var first:=side*5
+	var order:=range(first,mini(first+5,board.size()))
+	order.sort_custom(func(i: int,j: int) -> bool:
+		var a: Dictionary=board[i]
+		var b: Dictionary=board[j]
+		for key in ["kills","damage","deaths","assists"]:
+			var av:=int(a.get(key,0))
+			var bv:=int(b.get(key,0))
+			if av!=bv: return av<bv if key=="deaths" else av>bv
+		return i<j)
+	return order
+
+static func _role_and_rank(ui,row: Control,identity: Control,player: Dictionary,compact: bool) -> void:
+	var info: BoxContainer=K.row(identity,6) if compact else K.column(row,1)
+	if not compact:
+		info.custom_minimum_size.x=172
+		info.size_flags_horizontal=Control.SIZE_FILL
+		info.size_flags_vertical=SHRINK
+	var role:=K.txt(info,_player_role_caption(player),14 if compact else 15,K.MID,true,compact)
+	role.name="ProLiveRoleCaption"
+	var rank:=K.row(info,5)
+	rank.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	var elo:=SceneKit.faceit_elo(ui,str(player.get("id","")))
+	if elo>=100:
+		rank.add_child(LevelBadge.make(elo,true,22 if compact else 26,0,LevelBadge.COMPACT_MATCH_SIZE))
+	var points:=K.txt(rank,"%d ELO"%elo if elo>=100 else "FACEIT —",14 if compact else 16,K.FG if elo>=100 else K.MUTED,true)
+	points.name="ProLiveElo"
+
 static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary,side: int,stage: String,totals: Dictionary,team_zero_ct: bool,compact: bool=false) -> void:
 	var team:=_team_data(result,session,side)
 	var tint:=K.tint(side)
@@ -288,10 +320,12 @@ static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary
 	if count>0:
 		for i in range(first,last):
 			if leader<0 or float(board[i].get("rating",0))>float(board[leader].get("rating",0)): leader=i
-	for i in range(first,last):
+	var order:=_team_order(board,side)
+	for rank in range(order.size()):
+		var i: int=order[rank]
 		var player: Dictionary=board[i]
 		var own: bool=player.get("id","")=="you"
-		var fill:=Color("#173438") if own else K.ROW if i%2==first%2 else K.ROW_ALT
+		var fill:=Color("#173438") if own else K.ROW if rank%2==0 else K.ROW_ALT
 		var row:=K.row(K.margin(K.panel(box,fill),15,0),2)
 		row.custom_minimum_size.y=60
 		var identity:=K.column(row,0)
@@ -299,8 +333,7 @@ static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary
 		var ink:=K.LIME if own else K.FG
 		var link:=_player(ui,identity,player,"ProLivePlayer_",17 if compact else 20,34 if compact else 44,ink)
 		if not tag.is_empty(): ClubBadge.attach(ui,link,tag,ClubBadge.INLINE_SIZE,true)
-		var role:=K.txt(identity if compact else row,_player_role_caption(player),14 if compact else 15,K.MID,true,false,0 if compact else 172)
-		role.name="ProLiveRoleCaption"
+		_role_and_rank(ui,row,identity,player,compact)
 		var best: bool=i==leader if stage!="FINAL" else i==int(result.get("mvp_index",-1))
 		_fields(row,_numbers(player,count,int(totals.clutches[i])),compact,best)
 

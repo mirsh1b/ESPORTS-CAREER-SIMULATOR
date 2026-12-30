@@ -68,6 +68,7 @@ func _captain(original: Dictionary) -> void:
 	assert(Room.upcoming(c).size()==1 and groups.state(c).message_seq==seq)
 	assert(not Captain._free(c,slot.club,24))
 	assert(Captain._free(c,slot.club,slot.day) and Captain._free(c,slot.rival,slot.day))
+	await _rollover(c,slot)
 	c.day=slot.day
 	c.calendar.minute=slot.start
 	Team.plan(c,c.day,true)
@@ -79,6 +80,78 @@ func _captain(original: Dictionary) -> void:
 	assert(action.settle_live())
 	assert(Team.summary(c,slot.club).history[0].report.opponent==slot.rival)
 	print("PASS autonomous IGL, mail, LINK, reload, member restrictions and booked map")
+
+func _rollover(original: Dictionary,slot: Dictionary) -> void:
+	var c:=original.duplicate(true)
+	# Start one minute before the booked date, with an existing reservation.
+	c.day=int(slot.day)-1
+	c.living_world.last_day=c.day
+	Room.Calendar.Cups.state(c).last_day=c.day
+	c.calendar.minute=1439
+	var simulate:=func(_at: int,_minutes: int,_excluded: Array): pass
+	await Room.Calendar.advance(c,1,false,[],null,simulate)
+	var booked:=Room.Slots.on_day(c,c.day)
+	var target: int=Team.pro_schedule(c,slot.club,c.day).target
+	preload("res://tests/daily_test_report.gd").day(1,1,{"phase":"scrim_midnight","day":c.day,"booked_maps":booked.size(),"target_maps":target,"energy":c.calendar.energy})
+	assert(c.day==slot.day and c.calendar.minute==0 and c.team_life.plan.day==c.day)
+	assert(booked.filter(func(item):return item.id==slot.id).size()==1)
+	assert(booked.size()==target)
+	var seq: int=Captain.Ballot.Groups.state(c).message_seq
+	var ids:=booked.map(func(item):return item.id)
+	c.team_life=JSON.parse_string(JSON.stringify(c.team_life))
+	Captain.tick(c)
+	assert(Captain.Ballot.Groups.state(c).message_seq==seq)
+	assert(Room.Slots.on_day(c,c.day).map(func(item):return item.id)==ids)
+	print("PASS midnight kept advance booking, filled remaining maps and did not resend mail")
+
+# Exercise a real four-map NPC schedule with the production deferred
+# settlement path, independently of other clubs' simultaneous matches.
+func _npc_block(original: Dictionary,tag: String) -> void:
+	var c:=original.duplicate(true)
+	var life:=Team.state(c)
+	var planned:=Team.day_sessions(c,tag,c.day)
+	var p:={"day":c.day,"sessions":[],"reserved":{},"ends":{},"by_person":{},"settled":false}
+	life.plan=p
+	for session in planned:
+		if session.kind=="SCRIM": Team._book(p,"SCRIM",session.teams,session.start,session.duration,session.focus)
+	assert(p.sessions.size()==4)
+	var before:=int(Team.summary(c,tag).get("scrims",0))
+	for session in p.sessions:
+		var at:=Team.LifeTime.stamp(c.day,session.start)
+		Team.finish_due(c,at)
+		Team.advance(c,c.day,false,null,true,session.start)
+		assert(life.pending_sessions.size()==1,"NPC map failed to start at %d"%session.start)
+		var end:=int(life.pending_sessions[0].end)
+		Team.finish_due(c,end-1)
+		assert(life.pending_sessions.size()==1)
+		Team.finish_due(c,end)
+		Team.finish_due(c,end)
+		assert(life.pending_sessions.is_empty())
+		print("NPC ",tag," resolved at ",end," maps ",Team.summary(c,tag).scrims-before)
+	assert(Team.summary(c,tag).scrims==before+4)
+	assert(life.pending_people.is_empty())
+	print("PASS NPC four maps, deferred results and repeat settlement guard")
+
+func _odd_pool() -> void:
+	var teams: Array=[]
+	for i in 6:
+		var ids: Array=[]
+		for seat in 5: ids.append("test_%d_%d"%[i,seat])
+		teams.append({"key":"club_%d"%i,"ids":ids,"played":0,"remaining":4 if i==0 else (0 if i==5 else 1),
+			"bootcamp":false,"fixture":false,"rest_day":i==5})
+	var p:={"day":8,"sessions":[],"reserved":{},"ends":{},"by_person":{}}
+	Team._plan_scrims({},p,teams)
+	var rivals: Array=[]
+	for session in p.sessions:
+		var pair: Array=session.teams
+		assert(pair[0].key!=pair[1].key)
+		if pair[0].key==teams[0].key: rivals.append(pair[1].key)
+		if pair[1].key==teams[0].key: rivals.append(pair[0].key)
+	assert(rivals.size()==4 and teams[5].played==0)
+	for i in range(1,5):
+		assert(rivals.count(teams[i].key)==1)
+		assert(teams[i].played in [1,2])
+	print("PASS lone intensive team, four different opponents, rest day protected")
 
 func _daily(original: Dictionary) -> void:
 	const Slots=Room.Slots
@@ -119,6 +192,7 @@ func _daily(original: Dictionary) -> void:
 		for i in range(1,booked.size()):
 			assert(booked[i].start-booked[i-1].start>=Slots.LENGTH+Slots.BREAK_MINUTES)
 		print("PASS captain accepted ",booked.size()," on day ",day)
+		_npc_block(c,counts.find_key(4))
 		# A captain who has already secured one map can find another even
 		# before the calendar creates the new team plan (e.g. after signing).
 		var partial:=original.duplicate(true)
@@ -168,6 +242,8 @@ func _four(original: Dictionary) -> void:
 	var club:=Room.key(live)
 	var before:=int(Team.summary(live,club).get("scrims",0))
 	live.calendar.minute=Room.Slots.STARTS.front()-31
+	var member:=Team.A.owner(live,Room.upcoming(live)[0].teams[0].ids[1])
+	var prior: int=Team.Form.ensure(member).history.size()
 	for at in Slots.STARTS:
 		live.team_life=JSON.parse_string(JSON.stringify(live.team_life))
 		await Room.Calendar.advance(live,at-live.calendar.minute,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),_confirm)
@@ -177,6 +253,9 @@ func _four(original: Dictionary) -> void:
 	assert(checkins==Slots.STARTS and Room.upcoming(live).is_empty())
 	assert(Team.summary(live,club).scrims==before+4)
 	assert(live.calendar.energy==20)
+	var history: Array=Team.Form.ensure(member).history.slice(prior)
+	assert(history.filter(func(row):return row.action=="MATCH").size()==4)
+	assert(history.filter(func(row):return row.action=="REST").size()==3)
 	print("PASS four calendar check-ins, live settlements and reloads")
 	var first: Dictionary=Room.upcoming(c)[0]
 	Slots.close(c,first,"PLAYED","")
@@ -213,6 +292,7 @@ func _future(original: Dictionary) -> void:
 	print("PASS future date, nine NPC commitments and daily plan")
 
 func _run() -> void:
+	_odd_pool()
 	var c := GameData.fresh_career()
 	var s := Pro.state(c)
 	Pro.scout(c)

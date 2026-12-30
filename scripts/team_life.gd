@@ -316,6 +316,11 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		_plan_scrims(c,p,teams)
 
 static func _plan_scrims(c: Dictionary,p: Dictionary,teams: Array) -> void:
+	var opponents: Dictionary={}
+	for team in teams: opponents[team.key]=[]
+	for slot in Slots.on_day(c,p.day):
+		if opponents.has(slot.club): opponents[slot.club].append(slot.rival)
+		if opponents.has(slot.rival): opponents[slot.rival].append(slot.club)
 	for index in Slots.STARTS.size():
 		var at: int=Slots.STARTS[index]
 		var left:=Slots.STARTS.size()-index
@@ -329,15 +334,35 @@ static func _plan_scrims(c: Dictionary,p: Dictionary,teams: Array) -> void:
 			if a.played!=b.played: return a.played<b.played
 			if (a.remaining>=left)!=(b.remaining>=left): return a.remaining>=left
 			return a.order<b.order)
-		if free.size()%2==1 and (free[0].played==0 or at==Slots.STARTS.back()):
-			# Rotate the extra opponent instead of always choosing the first club.
+		# A lone high-volume club should not lose two windows waiting for
+		# the last round. Each willing NPC can add at most one extra map.
+		if free.size()%2==1 and (free.size()==1 or free.back().remaining>=left or free.back().played==0):
+			var spare: Dictionary={}
 			for i in teams.size():
 				var t: Dictionary=teams[posmod(p.day+index+i,teams.size())]
-				if t.played>0 and t.played<Slots.STARTS.size() and t.remaining==0 and not Slots.conflicts(c,p.day,[t],at,Slots.LENGTH,true):
-					free.append(t)
+				if t.played<=0 or t.played>=Slots.STARTS.size() or t.remaining!=0: continue
+				if t.fixture or t.rest_day or "you" in t.ids or Slots.conflicts(c,p.day,[t],at,Slots.LENGTH,true): continue
+				if spare.is_empty(): spare=t
+				if t.key not in opponents[free.back().key]:
+					spare=t
 					break
-		for i in range(0,free.size()-1,2):
-			var pair:=free.slice(i,i+2)
+			if not spare.is_empty(): free.append(spare)
+		# Keep the priority order for byes, then pair within the even pool.
+		var limit:=free.size()-free.size()%2
+		for i in range(0,limit,2):
+			var home: Dictionary=free[i]
+			var seen: Array=opponents[home.key]
+			var choice:=i+1
+			for j in range(i+1,limit):
+				if free[j].key not in seen:
+					choice=j
+					break
+				if seen.back()!=free[j].key: choice=j
+			var away: Dictionary=free[choice]
+			free[choice]=free[i+1]
+			seen.append(away.key)
+			opponents[away.key].append(home.key)
+			var pair:=[home,away]
 			for side in pair.size():
 				pair[side].remaining-=1
 				pair[side].played+=1
@@ -730,6 +755,18 @@ static func _flush_scrims(c: Dictionary,p: Dictionary,pending: Array,queued: Arr
 		_publish_scrim(c,p,pending,entry["teams"],entry["engine"].result,day,minute,true)
 	queued.clear()
 
+# Readiness checks only project recovery. Commit it once both fives are
+# confirmed, before the match takes its snapshots. Never change a UI probe.
+static func recover_lineups(c: Dictionary,lineups: Array,day: int,minute: int) -> void:
+	var activity=load("res://scripts/npc_activity.gd")
+	for members in lineups:
+		for snapshot in members:
+			var id:=str(snapshot["id"])
+			if id=="you": continue
+			var person:=A.owner(c,id)
+			activity.recover_break(person,day,minute)
+			snapshot["condition"]=CombatInputSnapshot.field("condition",Form.ensure(person))
+
 static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=null,defer_settlement: bool=false,minute: int=TIME) -> Dictionary:
 	var p: Dictionary=state(c)["plan"]
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return {}
@@ -821,14 +858,7 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 				remember(c,t,day,"MISSED","Roster unavailable")
 				for id in t["ids"]: p["reserved"].erase(id)
 			continue
-		# Apply the elapsed rest before freezing the lineup condition; never credit it twice.
-		for members in lineups:
-			for snapshot in members:
-				var id:=str(snapshot["id"])
-				if id=="you": continue
-				var person:=A.owner(c,id)
-				activity.recover_break(person,day,minute)
-				snapshot["condition"]=CombatInputSnapshot.field("condition",Form.ensure(person))
+		recover_lineups(c,lineups,day,minute)
 		if session["kind"]=="TRAIN":
 			var length:=int(session.get("duration",90))
 			var focus:=str(session.get("focus","TRAIN"))

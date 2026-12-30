@@ -271,6 +271,7 @@ static func prepare(c: Dictionary,id: String) -> Dictionary:
 	var ours:=Team.lineup(c,home,day,live,minute)
 	var theirs:=Team.lineup(c,away,day,live,minute)
 	if ours.size()!=5 or theirs.size()!=5: return {}
+	Team.recover_lineups(c,[ours,theirs],day,minute)
 	var market=load("res://scripts/club_market.gd")
 	var amateur=load("res://scripts/amateur_circuit.gd")
 	var map_name:=str(slot.map)

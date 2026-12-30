@@ -12,11 +12,11 @@ func _run() -> void:
 	var before := sample.duplicate(true)
 	assert(Summary.snapshot(sample).heading == "С чего начнёшь?")
 	assert(Summary.snapshot(sample).tiles.aim.ends_with("1 из 2"))
-	assert(Summary.snapshot(sample).metrics.achievements == [0,47])
+	assert(Summary.snapshot(sample).metrics.achievements == [0,64])
 	assert(sample == before)
 	var milestone := sample.duplicate(true)
 	milestone["career_museum"] = {"unlocked":{"FIRST_TROPHY":{"day":1}}}
-	assert(Summary.snapshot(milestone).metrics.achievements == [1,47])
+	assert(Summary.snapshot(milestone).metrics.achievements == [1,64])
 	var icon := Badge.make(1550,true)
 	for elo in [2000,2001,2151,4176,500,501,502,1550]:
 		sample.elo = elo

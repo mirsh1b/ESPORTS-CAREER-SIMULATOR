@@ -2,7 +2,8 @@ extends RefCounted
 
 const Rounds = preload("res://scripts/grani/rounds.gd")
 const Memories = preload("res://scripts/career_memories.gd")
-const GROUPS := ["Все награды","FACEIT","Рекорды","Про-сцена","Команда","Тренировки","Раунды","Оружие","Карты"]
+const Legends=preload("res://scripts/grani/legends.gd")
+const GROUPS := ["Все награды","FACEIT","Рекорды","Про-сцена","Команда","Тренировки","Раунды","Оружие","Карты","Пасхалки"]
 const MODES := {"FACEIT":"FACEIT","AMATEUR":"Миксы","TRIAL":"Просмотр","OFFICIAL":"Про-сцена"}
 const COMBAT := [
 	["ace","Эйс","Убей всех пятерых соперников за один раунд.","crown",2],
@@ -147,3 +148,35 @@ func collect(c: Dictionary) -> void:
 	_add("aim",5,"Дуэлянт","Выиграй 100 дуэлей в AIM HUB.","target",4,c.get("aim_hub",{}).get("wins",0),100)
 	_add("training",5,"Дисциплина","Проведи 1 000 тренировок.","clock",1,c.get("development",{}).get("training_sessions",0),1000)
 	_add("dm75",5,"Ветеран DM","Сделай 75 000 убийств в режиме DM.","shield",5,dm,75000)
+
+	_collect_legends(c,unlocked)
+
+var secret_count:=0
+
+func _collect_legends(c: Dictionary,unlocked: Dictionary) -> void:
+	var first:=Legends.receipts(c,book,unlocked)
+	# Reuse dated main-account milestones when upgrading a career. Never
+	# infer the order of two events from just a current or peak rating.
+	for card in cards:
+		if card.id not in ["elo3000","elo3500"] or not card.done: continue
+		var reached:=int(card.stamp.get("day",0))
+		if reached<=0: continue
+		if card.id=="elo3000":
+			var start:=int(c.get("development",{}).get("player_start_day",Legends.Birth.player_start_day(c)))
+			if reached>=start and reached-start<90: first["academy"]=card.stamp
+		else:
+			var pro: Dictionary=c.get("pro_career",{})
+			var no_deal: bool=not unlocked.has("FIRST_CONTRACT") and int(pro.get("highest_tier",-1))<0 and not pro.get("contract",{})
+			if no_deal or reached<int(unlocked.get("FIRST_CONTRACT",{}).get("day",0)):
+				first["talent"]=card.stamp
+	secret_count=0
+	var latest:=0
+	for i in Legends.SET.size():
+		var spec: Array=Legends.SET[i]
+		var receipt: Dictionary=first.get(spec[0],{})
+		if first.has(spec[0]):
+			secret_count+=1
+			latest=maxi(latest,int(receipt.get("day",0)))
+		_add(spec[0],9,spec[1],spec[2],"star",0,int(first.has(spec[0])),1,"",receipt)
+		cards.back()["face"]=Legends.FACES[floori(i/4.0)]
+	_add(Legends.BONUS,9,"Я смотрел тот самый CS","Открой все 16 пасхалок.","trophy",0,secret_count,Legends.SET.size(),"",{"day":latest})

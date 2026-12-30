@@ -192,13 +192,13 @@
       "id": "npc_0030",
       "name": "donk",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "01894194dc8df4d97ca8a6fe07632ddb2c49a89d"
+      "git_blob": "a09e20c3d1089819c3d297614c3b36f61079ae31"
     },
     {
       "id": "npc_0031",
       "name": "m0NESY",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "c8f3d6a8fd96f298bd392f8afd0d90fae309d01c"
+      "git_blob": "a6786c020a1bcf1cfcdd9ef39712ee6a009ab878"
     },
     {
       "id": "npc_0032",
@@ -270,7 +270,7 @@
       "id": "npc_0043",
       "name": "s1mple",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "a3b09b62d2baab39dda676131912846869bb59ce"
+      "git_blob": "84c6559033829566e62a268b12f496dbbfee5c6e"
     },
     {
       "id": "npc_0044",
@@ -6790,7 +6790,7 @@
       "id": "npc_900002",
       "name": "deko",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "1454dfd6d77c70332c100046acd0431a9bd88427"
+      "git_blob": "45505fab718def408c8e59a84bffd08c904dde6c"
     },
     {
       "id": "npc_900003",

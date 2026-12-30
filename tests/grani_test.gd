@@ -29,7 +29,7 @@ func _rounds() -> void:
 	var data:=Data.new()
 	data.collect(copied)
 	assert(not data.cards[0].done and copied==old)
-	assert(data.cards.size()==47)
+	assert(data.cards.size()==64)
 	print("PASS: nonzero human seat, clutch, ace, assists, duplicates, account separation, JSON")
 
 func _press(view,key: String) -> void:
@@ -61,13 +61,13 @@ func _run() -> void:
 	assert(start and start.visible)
 	var count:=start.get_node("GraniCount") as Label
 	var progress:=start.get_node("GraniProgress") as ProgressBar
-	assert(count.text=="0 / 47" and progress.value==0 and progress.max_value==47)
+	assert(count.text=="0 / 64" and progress.value==0 and progress.max_value==64)
 	var home:=game.find_child("BrowserStartPage",true,false)
 	var snapshot:=preload("res://scripts/start_page_summary.gd").snapshot(game.career)
-	for n in [12,47,0]:
-		snapshot.metrics.achievements=[n,47]
+	for n in [12,64,0]:
+		snapshot.metrics.achievements=[n,64]
 		home.present(snapshot)
-		assert(count.text=="%d / 47"%n and is_equal_approx(progress.ratio,float(n)/47))
+		assert(count.text=="%d / 64"%n and is_equal_approx(progress.ratio,float(n)/64))
 		assert(not count.get_rect().intersects(progress.get_rect()))
 	start.pressed.emit()
 	for i in 6: await process_frame
@@ -114,8 +114,28 @@ func _run() -> void:
 	assert(view.expanded and view.stage.has_node("Primary"))
 	_press(view,"Close")
 	assert(not view.expanded and view.page==0 and view.stage.has_node("Cardelo3000"))
-	for i in 6: _press(view,"Page"+str(i))
-	for i in 12: _press(view,"Tab"+str(i))
+	_press(view,"Tab9")
+	assert(view.stage.get_node("Cardlazy").tooltip_text=="???")
+	_press(view,"Reveal")
+	assert("MVP" in view.stage.get_node("Cardlazy").tooltip_text)
+	_press(view,"Reveal")
+	_press(view,"Cardclassic_cs")
+	assert(view.expanded and view.selected=="classic_cs")
+	_press(view,"Close")
+	c.career_museum["grani_rounds"]={"first":{}}
+	for key in ["rifle_quad","monster","lazy","one_game","kid","academy","solo","carry"]:
+		c.career_museum.grani_rounds.first[key]={"day":300}
+	view.reload()
+	assert(view.data.secret_count==8)
+	if DisplayServer.get_name()!="headless":
+		await create_timer(0.7).timeout
+		await RenderingServer.frame_post_draw
+		assert(root.get_texture().get_image().save_png("user://legends.png")==OK)
+	_press(view,"Filter1")
+	assert(view.stage.has_node("Cardlazy") and not view.stage.has_node("Cardmagic"))
+	_press(view,"Tab0")
+	for i in 8: _press(view,"Page"+str(i))
+	for i in 13: _press(view,"Tab"+str(i))
 	_press(view,"History0")
 	_press(view,"Tab6")
 	_press(view,"Page1")

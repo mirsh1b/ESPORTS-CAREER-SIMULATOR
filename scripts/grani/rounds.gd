@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Legends=preload("res://scripts/grani/legends.gd")
+
 # Settled human matches only. Store counters and first crossing receipts, never a copy of the replay.
 const GOALS:={
 	"ace":1,"quad":1,"triple_hs":1,"clutch":10,"last_three":1,
@@ -38,8 +40,15 @@ static func record(c: Dictionary,result: Dictionary,source: String,me: int) -> v
 			stamp["elo"]=int(row.get("elo",0))
 			faceit_firsts(c,book,stamp,row,result)
 	m["grani_rounds"]=book
+	var entries:=0
+	var snipes:=0
+	var previous_triple:=false
 	for round_data in result.rounds:
 		if not round_data is Dictionary or not round_data.get("events") is Array: continue
+		var rifle:=0
+		var rifle_hs:=0
+		var awp:=0
+		var clutch_awp:=0
 		var dead:={}
 		var enemies:=5
 		var allies:=5
@@ -60,23 +69,38 @@ static func record(c: Dictionary,result: Dictionary,source: String,me: int) -> v
 				else: allies-=1
 				if actor==me and enemy and not dead.has(me):
 					frags+=1
-					if dead.is_empty(): _add(book,"entry",1,stamp)
+					if dead.is_empty():
+						entries+=1
+						_add(book,"entry",1,stamp)
 					if event.get("trade",false): _add(book,"trade",1,stamp)
 					if event.get("headshot",false): hs+=1
 					var weapon:=str(event.get("weapon",""))
 					if weapon in ["AWP","PISTOL","RIFLE","SMG"]: _add(book,weapon,1,stamp)
+					if weapon=="RIFLE":
+						rifle+=1
+						if event.get("headshot",false): rifle_hs+=1
+					if weapon=="AWP":
+						awp+=1
+						if allies==1: clutch_awp+=1
 					if weapon=="PISTOL": pistol+=1
 				dead[victim]=true
 				if allies==1 and not dead.has(me): last_against=maxi(last_against,enemies)
 			elif actor==me:
 				if kind in ["defuse","plant","flash","clutch"]: _add(book,kind,1,stamp)
 				if kind=="clutch" and last_against>=3: _add(book,"last_three",1,stamp)
+				if kind=="clutch" and last_against==5: Legends.award(book.first,"simple",stamp)
+				if kind=="clutch" and last_against==3 and clutch_awp==3: Legends.award(book.first,"magic",stamp)
+		if rifle>=4 and rifle_hs>=3: Legends.award(book.first,"rifle_quad",stamp)
+		if previous_triple and awp>=3: Legends.award(book.first,"lightning",stamp)
+		previous_triple=awp>=3
+		snipes+=awp
 		if frags>=5: _add(book,"ace",1,stamp)
 		if frags>=4: _add(book,"quad",1,stamp)
 		if hs>=3: _add(book,"triple_hs",1,stamp)
 		if pistol>=3: _add(book,"pistol3",1,stamp)
 		if enemies==0 and allies==5: _add(book,"flawless",1,stamp)
-
+	stamp.erase("round")
+	Legends.settle(c,book,result,me,stamp,entries,snipes)
 
 # Preserve the result after it leaves the rolling match archive.
 static func faceit_firsts(c: Dictionary,book: Dictionary,stamp: Dictionary,row: Dictionary,result: Dictionary) -> void:

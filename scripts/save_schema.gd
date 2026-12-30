@@ -47,6 +47,14 @@ static func readable(data: Dictionary) -> bool:
 
 # The public default still preserves the caller's input. SaveManager owns
 # its freshly parsed JSON tree, so loading from disk needs no second copy.
+# Only mutates a profile owned by the detached restore. Keep the public
+# normalizer's serial path, including malformed/legacy input handling.
+static func _normalize_owned_profile(p: Dictionary,id: String) -> void:
+	fill(p, {"name": id, "country": "EU", "elo": 650, "skill": 34.0, "matches": 0, "history": [], "role_skills": {}, "role_matches": {}, "development": {}, "condition": {}, "career_life": {}})
+	p["elo"] = maxi(400, int(p["elo"]))
+	p["history"] = dictionary_rows(p["history"])
+	Chronicle.pack_existing(p)
+
 static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_linked: bool = false, private_json: bool = false, chemistry: ChemistryRestore = null, compact_graphs: bool = false) -> Dictionary:
 	var c := data if take_ownership else data.duplicate(true)
 	if not knowledge_linked: DerivedData.relink_knowledge(c)
@@ -61,6 +69,8 @@ static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_
 	# Keep valid NPC records, even when a previous population migration was interrupted.
 	var players: Array = []
 	var identities := {}
+	var parallel_profiles: bool=private_json and take_ownership and knowledge_linked and c["faceit_players"].size()>=128 and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1 and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024
+	var profile_ids: PackedStringArray=[]
 	# Filter malformed rows and duplicate IDs in one pass. The intermediate
 	# array of every valid NPC is unnecessary while building the final roster.
 	for p in c["faceit_players"]:
@@ -69,11 +79,17 @@ static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_
 		if id.is_empty() or id == "you" or identities.has(id):
 			continue
 		identities[id] = p
-		fill(p, {"name": id, "country": "EU", "elo": 650, "skill": 34.0, "matches": 0, "history": [], "role_skills": {}, "role_matches": {}, "development": {}, "condition": {}, "career_life": {}})
-		p["elo"] = maxi(400, int(p["elo"]))
-		p["history"] = dictionary_rows(p["history"])
-		Chronicle.pack_existing(p)
+		if parallel_profiles: profile_ids.append(id)
+		else: _normalize_owned_profile(p,id)
 		players.append(p)
+	if parallel_profiles and not players.is_empty():
+		# Identities have already been filtered, so each worker owns a
+		# distinct mutable row. Join before graph repair or publication.
+		var ready:=func(i: int): _normalize_owned_profile(players[i],profile_ids[i])
+		var group:=WorkerThreadPool.add_group_task(ready,players.size(),mini(4,players.size()),false,"Normalize detached NPC profiles")
+		if group>=0: WorkerThreadPool.wait_for_group_task_completion(group)
+		else:
+			for i in players.size(): ready.call(i)
 	c["faceit_players"] = players
 	var compact:=compact_graphs and private_json and take_ownership
 	var bonds_compacted:=false

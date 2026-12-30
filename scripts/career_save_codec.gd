@@ -282,6 +282,7 @@ class TableQueue:
 	var field_bytes:=0
 	var retry_fields:=false
 	var limit:=3
+	var parallel_cap:=0
 	var batches_since_sample:=0
 	var link:=false
 	var lazy:=false
@@ -300,6 +301,7 @@ class TableQueue:
 		if budget!=null and budget.commit_free>=0:
 			free=mini(free,budget.commit_free) if free>=0 else budget.commit_free
 		limit=clampi(processors-2,2,10)
+		if parallel_cap>0: limit=mini(limit,parallel_cap)
 		# A row batch is capped at 2 MiB of input. A single archive field
 		# can be 128 MiB. Keep large fields bounded independently so the
 		# growing decoded roster does not serialize its remaining rows.
@@ -491,6 +493,11 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		queue.lazy=queue.link and on_players.get_object().compact
 		queue.live=queue.lazy and on_players.get_object().live
 		queue.background=defer_fields and (queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
+		# A mature Windows career is allocator/memory-bandwidth bound.
+		# On mid-sized desktops leave room for the history workers.
+		var processors:=OS.get_processor_count()
+		if queue.live and total>=128*1024*1024 and OS.get_name()=="Windows" and processors>=8 and processors<=12:
+			queue.parallel_cap=6
 		queue.set_budget(OS.get_memory_info(),OS.get_processor_count())
 		if queue.background and queue.lazy and queue.field_limit>2:
 			queue.chemistry=on_players.get_object().chemistry
@@ -593,7 +600,10 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					if not queue.push(current_key,batch,batches,on_players,_parse_owned,result): return {}
 				else:
 					if queue!=null and not queue.flush(batches,on_players): return {}
-					if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only,on_players,link): return {}
+					# Same private native decoder/fallback as the bounded jobs.
+					# Preserve stock parsing for public and custom-callback paths.
+					var decoded:=_parse_owned(batch) if queue!=null else _parse_fragment(batch)
+					if not _collect_rows(decoded,current_key,batches,identity_only,on_players,link): return {}
 				part=prefix
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}

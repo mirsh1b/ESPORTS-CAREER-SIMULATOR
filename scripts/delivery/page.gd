@@ -50,7 +50,7 @@ func _ready() -> void:
 func _refresh(force := false) -> void:
 	if not is_inside_tree() or size.x<300 or game.active_page!="DELIVERY": return
 	var c: Dictionary=game.career
-	var state := [Orders.Housing.balance(c),Orders.remaining(c)>0,Orders.pending(c),Orders.Age.years(c,int(c.get("day",1))),game.browser_shell._busy()]
+	var state := [Orders.Housing.balance(c),Orders.remaining(c)>0,Orders.pending(c),c.get("delivery_order",{}).get("parked",false),Orders.Age.years(c,int(c.get("day",1))),game.browser_shell._busy()]
 	if not force and int(size.x)==last_width and last_state==state:
 		_update_time(c)
 		return
@@ -292,7 +292,8 @@ func _receipt(x: float, y: float, w: float) -> void:
 	elif count==0: reason="Добавь товары кнопкой «+»"
 	var message := reason
 	if left==0 and Orders.pending(c):
-		message="Пакет в руке · открой холодильник" if Orders.carrying(c) else "Пакет у входной двери · F6 в квартиру"
+		if c.delivery_order.get("parked",false): message="Пакет у холодильника · F6 в квартиру"
+		else: message="Пакет в руке · открой холодильник" if Orders.carrying(c) else "Пакет у входной двери · F6 в квартиру"
 	elif left==0 and not note.is_empty(): message=note
 	elif left==0 and c.has("delivery_order") and count==0 and not restricted:
 		message="Доставлено  ·  %s  ·  $%d"%[c.delivery_order.place,c.delivery_order.paid]
@@ -313,8 +314,8 @@ func _receipt(x: float, y: float, w: float) -> void:
 	order.add_theme_stylebox_override("disabled",K.skin(K.EDGE,K.CLEAR,12))
 	var tint := K.MUTED if order.disabled else INK
 	Art.icon(order,"bag",tint,25,22,28)
-	_label(order,"Оплачено" if left>0 else "Заказать",68,0,w-245,74,25,tint)
-	_label(order,"$%d"%(c.delivery_order.paid if left>0 else total),w-192,0,117,74,29,tint,true,RIGHT)
+	_label(order,"Оплачено" if Orders.pending(c) else "Заказать",68,0,w-245,74,25,tint)
+	_label(order,"$%d"%(c.delivery_order.paid if Orders.pending(c) else total),w-192,0,117,74,29,tint,true,RIGHT)
 
 func _cancel() -> void:
 	pending=false

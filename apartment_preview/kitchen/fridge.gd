@@ -304,7 +304,7 @@ func _lamp():
 	light=OmniLight3D.new()
 	light.name="DoorContact"
 	light.position=Vector3(-.127,1.26,.185)
-	light.light_color=Color("ffe1ad")
+	light.light_color=Color("ffedd4")
 	light.omni_range=.94
 	light.omni_attenuation=1.7
 	light.light_size=.031
@@ -346,9 +346,9 @@ func set_open(progress:float):
 	plunger.position.z=.2655+raised
 	var lit:=smoothstep(.012,.085,opening) if raised>.0075 else 0.
 	light.visible=lit>.001
-	light.light_energy=.706*lit
+	light.light_energy=.29*lit
 	bounce.visible=light.visible
-	bounce.light_energy=.067*lit
+	bounce.light_energy=.052*lit
 	lamp.emission_energy_multiplier=.98*lit
 
 func handle_global() -> Vector3:

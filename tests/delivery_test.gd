@@ -55,6 +55,16 @@ func _initialize() -> void:
 	assert(Orders.receipt_title({"contents":{"wine":1}},"wine")=="Красное вино")
 	assert(Orders.receipt_title({"contents":{"energy":1}},"energy")=="Энергетик «Лайм»")
 	assert(Orders.total(5,[1,1,1,1])==16)
+	var inventory:={"cold_stock":[{"id":"pizza","slot":0},{"id":"rolls","slot":6},{"id":"burger","slot":8}]}
+	assert(not Orders.relocate(inventory.cold_stock,0))
+	assert(Orders.relocate(inventory.cold_stock,1))
+	assert(Orders.occupied(inventory.cold_stock).size()==9)
+	for portion in 3:
+		assert(Orders.consume(inventory,0))
+		assert(Orders.portions(inventory.cold_stock[0])==3-portion)
+	assert(Orders.consume(inventory,0) and inventory.cold_stock.size()==2)
+	assert(Orders.consume(inventory,1) and inventory.cold_stock.size()==1)
+	assert(not Orders.consume(inventory,1))
 	var seen := {}
 	for index in Orders.PLACES.size():
 		var place: Dictionary=Orders.PLACES[index]

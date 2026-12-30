@@ -4,6 +4,7 @@
 extends "res://apartment_preview/player/movement.gd"
 
 var delivery
+var _unpack_on_open:=false
 signal career_requested
 
 var rise_on_start:=false
@@ -247,6 +248,10 @@ func _unhandled_input(event:InputEvent) -> void:
 				KEY_P: _request_return("power_desk")
 				KEY_G: _request_return("light_desk")
 		return
+	if mode=="fridge" and delivery and _mouse_lock and event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_request="next_item" if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else "prev_item"
+			return
 	if event is InputEventMouseMotion:
 		if _mouse_return_guard>0.:
 			return
@@ -316,10 +321,16 @@ func _unhandled_input(event:InputEvent) -> void:
 		return
 	if not _mouse_lock:
 		return
+	if k==KEY_F and mode=="busy" and delivery and delivery.carrying():
+		_request="unpack"
+		return
+	if k==KEY_G and mode=="walk" and delivery and delivery.carrying():
+		_request="bring_bag"
+		return
 	if k == KEY_E:
 		_request = "use"
-	elif mode=="fridge" and k in [KEY_F,KEY_R,KEY_X] and delivery:
-		_request = {KEY_F:"unpack",KEY_R:"next_item",KEY_X:"take_item"}[k]
+	elif mode=="fridge" and k in [KEY_F,KEY_R,KEY_X,KEY_Q,KEY_T,KEY_SPACE] and delivery:
+		_request = {KEY_F:"unpack",KEY_R:"next_item",KEY_X:"take_item",KEY_Q:"park",KEY_T:"move_item",KEY_SPACE:"consume"}[k]
 	elif k == KEY_F and mode == "desk":
 		_request = "work"
 	elif k == KEY_G and mode == "desk":
@@ -361,6 +372,10 @@ func perform(action:String) -> bool:
 	if _overlay_active:
 		return _request_return(action)
 	if mode == "busy":
+		if action=="unpack" and phase in ["approach","reach","open"] and _station.get("id")=="fridge" and delivery and delivery.carrying():
+			_unpack_on_open=true
+			notice("Распакую, когда откроется дверца",.55)
+			return true
 		return false
 	if action == "use":
 		match mode:
@@ -424,9 +439,15 @@ func perform(action:String) -> bool:
 		_set_phase("stand",DeskMotion.STAND_SECONDS if _station.id == "desk" else BedMotion.RISE_SECONDS)
 		acted.emit(action)
 		return true
-	if mode=="fridge" and delivery and action in ["unpack","next_item","take_item"]:
+	if mode=="fridge" and delivery:
+		if delivery.serving: return false
+		if action in ["garage","flash","ultra","close"]: delivery.finish_transfer()
+		if action!="take_item": delivery.confirm_until=0
+	if mode=="fridge" and delivery and action in ["unpack","next_item","prev_item","take_item","consume","park","move_item"]:
 		delivery.interact(action)
 		return true
+	var bring:bool=action=="bring_bag" and mode=="walk" and delivery!=null and delivery.carrying()
+	if bring: action="fridge"
 	if delivery and delivery.carrying() and action not in ["fridge","close"]:
 		notice("Сначала отнеси пакет в холодильник")
 		return false
@@ -438,7 +459,7 @@ func perform(action:String) -> bool:
 	if mode != "walk" or not _stations.has(action):
 		return false
 	var entry:Dictionary = station(action)
-	if not _within_reach(entry):
+	if not bring and not _within_reach(entry):
 		notice("Подойди поближе")
 		return false
 	var reach:bool = entry.get("kind","") in ["curtain","window","panel","switch"]
@@ -463,7 +484,8 @@ func perform(action:String) -> bool:
 	_waypoints = path
 	_goal = _waypoints.pop_front()
 	_goal_facing = entry.target
-	_route_speed = 1.31
+	_route_speed = 1.95 if bring else 1.31
+	_unpack_on_open=false
 	_arrived = false
 	_set_mode("busy")
 	_set_phase("approach")
@@ -638,6 +660,8 @@ func _animate(delta:float) -> void:
 	# Pose, camera and foley all sample the same authored timeline.
 	if phase in ["lie","sit","stand"]:
 		delta*=furniture_speed
+	elif delivery and _station.get("id")=="fridge" and phase in ["open","close","reach","retreat"]:
+		delta*=1.46
 	if _align_elapsed < _align_duration:
 		_align_elapsed = minf(_align_elapsed+delta,_align_duration)
 		var aim := Poses.calm(_align_elapsed/_align_duration)
@@ -706,6 +730,7 @@ func _animate(delta:float) -> void:
 		"lie": _finish_seated("bed")
 		"reach":
 			if not _start_kitchen("open"):
+				_unpack_on_open=false
 				_track = Poses.track(_station,true,_eye,_angles,_fov)
 				_set_phase("retreat",.57)
 				notice("Не удалось открыть дверцу")
@@ -714,6 +739,9 @@ func _animate(delta:float) -> void:
 				_release_carry()
 			else:
 				_finish_seated("fridge")
+				if _unpack_on_open:
+					_unpack_on_open=false
+					_request="unpack"
 		"close":
 			_track = Poses.track(_station,true,_eye,_angles,_fov)
 			_set_phase("retreat",.58)
@@ -949,11 +977,13 @@ func _draw_player() -> void:
 	var click := minf(_mouse_press,MOUSE_TOUCH)+.289*_mouse_depth()
 	var stance := "walk" if _carry_active else mode
 	_actor.apply_pose("desk" if phase in ["switch_lamp","power_desk","withdraw"] else stance,phase,progress,_station,global_position,_angles,_clock,_work_weight,_work_clock,_gait,_speed_weight,_taps,click)
+	if delivery: delivery.update_bag_pose()
 	if _footfall.x!=0.:
 		_foley.step(_actor.contact_foot(_footfall.x),_footfall.y,_footfall.x)
 		_footfall = Vector2.ZERO
 
 func _show_controls() -> void:
+	if delivery: delivery.panel.visible=_show_ui and mode=="fridge" and _mouse_lock and not delivery.serving
 	if not _show_ui:
 		return
 	var row := []
@@ -988,6 +1018,9 @@ func _show_controls() -> void:
 				row = [["W A S D","Отойти с банкой"]]
 		"fridge":
 			if delivery and note.is_empty(): note=delivery.hint()
+			if delivery and delivery.serving:
+				_hud.update([],false,false,note)
+				return
 			if _available("garage") and not (delivery and delivery.carrying()):
 				row.append(["1","Garage"])
 			if _available("flash") and not (delivery and delivery.carrying()):
@@ -998,7 +1031,7 @@ func _show_controls() -> void:
 				note = "На полке больше нет напитков"
 			row.append(["E","Закрыть"])
 		"walk":
-			if delivery and delivery.carrying() and note.is_empty(): note="Пакет в руке · открой холодильник"
+			if delivery and delivery.carrying() and note.is_empty(): note="G  Донести до холодильника    ·    F  Распаковать после открытия"
 			if not _hover.is_empty():
 				var labels := {"desk":"Сесть в кресло","bed":"Лечь на кровать","fridge":"Открыть холодильник"}
 				var reason := _guard(_stations[_hover])

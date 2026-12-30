@@ -100,7 +100,46 @@ static func find_slot(id:String, used:Array) -> int:
 
 static func pickup(c:Dictionary) -> bool:
 	if not pending(c) or remaining(c)>0 or carrying(c) or Checkpoint.blocked(c): return false
+	c.delivery_order.erase("parked")
 	c.delivery_order.held=true
+	return true
+
+static func park(c:Dictionary) -> bool:
+	if not carrying(c) or Checkpoint.blocked(c): return false
+	c.delivery_order.held=false
+	c.delivery_order.parked=true
+	return true
+
+static func relocate(stock:Array,index:int) -> bool:
+	if index<0 or index>=stock.size(): return false
+	var others:=stock.duplicate()
+	var item:Dictionary=others.pop_at(index)
+	var used:=occupied(others)
+	for step in range(1,CAPACITY):
+		var slot:=(int(item.slot)+step)%CAPACITY
+		var footprint:=cells(item.id,slot)
+		if not footprint.is_empty() and not footprint.any(func(i): return i in used):
+			item.slot=slot
+			return true
+	return false
+
+static func use_label(id:String) -> String:
+	if id in PLACES[4].items: return ""
+	if id in PLACES[3].items or id in PLACES[5].items or id in ["ice","wine"]: return "Выпить"
+	return "Съесть"
+
+static func portions(item:Dictionary) -> int:
+	return int(item.get("portions",4 if shape(item.id).x>1 else 1))
+
+static func consume(c:Dictionary,index:int) -> bool:
+	var stock:Array=c.get("cold_stock",[])
+	if index<0 or index>=stock.size() or Checkpoint.blocked(c): return false
+	var item:Dictionary=stock[index]
+	if use_label(item.id).is_empty(): return false
+	if portions(item)>1:
+		item.portions=portions(item)-1
+	else:
+		stock.remove_at(index)
 	return true
 
 static func unpack(c:Dictionary) -> int:
@@ -111,6 +150,7 @@ static func unpack(c:Dictionary) -> int:
 	var used:=occupied(stock)
 	var added:=0
 	for id in bag.keys():
+		bag[id]=int(bag[id]) # JSON restores quantities as floats.
 		while bag[id]>0:
 			var slot:=find_slot(id,used)
 			if slot<0: break

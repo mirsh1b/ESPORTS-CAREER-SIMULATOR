@@ -584,7 +584,9 @@ static func _summary_metric(ui,parent: Control,title: String,value: String,tint:
 	amount.mouse_filter=Control.MOUSE_FILTER_PASS
 
 static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={}) -> void:
-	if frozen.is_empty() and ui.faceit_workspace and not ui.match_busy and not ui.activity_busy and not ui.planner_running and not ui.dm_waiting and not ui.role_selecting:
+	# FACEIT renders the room before the archive while room_open is set.
+	# Keep the profile mounted and use the detail window in that case.
+	if frozen.is_empty() and ui.faceit_workspace and not ui.room_open and not ui.match_busy and not ui.activity_busy and not ui.planner_running and not ui.dm_waiting and not ui.role_selecting:
 		var archived := Archive.resolve(ui.career,str(profile["id"]),entry)
 		if not archived.is_empty():
 			ui.set_meta("faceit_archive_view",{"profile":profile.duplicate(false),"entry":entry.duplicate(true),"card":archived,"scroll":ui.page_scroll.scroll_vertical,"tab":ui.profile_tab,"view":ui.get_meta("ProfileFACEITView",0),"return_page":"STATS" if ui.active_page=="STATS" else ("MATCHES" if ui.active_page=="FACEIT" and ui.faceit_tab=="MATCHES" else "PROFILE")})

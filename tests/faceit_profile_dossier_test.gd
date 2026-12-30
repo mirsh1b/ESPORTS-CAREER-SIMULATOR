@@ -261,6 +261,66 @@ func _run() -> void:
 		if not ok(game.active_page=="PROFILE" and game.profile_id==str(peer.id) and reopened!=null and reopened.button_pressed and focused!=null and focused.has_focus() and absi(game.page_scroll.scroll_vertical-saved_scroll)<=1,"return exact expanded passport, LINK focus and nonzero scroll"):return
 		print("DOSSIER_LINK_RETURN_OK ",saved_scroll)
 	if not ok(int(c.day)==day and history==source,"no day or archive mutation"):return
+	if not os_pointer and width==1920 and not await check_match_routes(c,source):return
 	print("PASS: native FACEIT A dossier, six tabs, current player's archive, modes, chemistry and hidden identity. ",width)
 	quit()
 
+func click_at(node: Control,local: Vector2) -> void:
+	var point:=node.get_global_transform_with_canvas()*local
+	var motion:=InputEventMouseMotion.new()
+	motion.position=point
+	root.push_input(motion,true)
+	await process_frame
+	for down in [true,false]:
+		var event:=InputEventMouseButton.new()
+		event.button_index=MOUSE_BUTTON_LEFT
+		event.position=point
+		event.pressed=down
+		root.push_input(event,true)
+		await process_frame
+	await frames()
+
+func check_match_routes(c: Dictionary,source: Array) -> bool:
+	var npc: Dictionary=c.faceit_players[0]
+	var history:=source.duplicate(true)
+	var board: Array=[]
+	for i in 10:
+		var player: Dictionary=c.faceit_players[i]
+		board.append({"id":player.id,"name":player.name,"team":int(i/5),"kills":13,"deaths":9,"assists":4,"rating":1.5,"elo":2000,"adr":80,"headshots":3})
+	history[-1]["news_match"]={"map":"ANUBIS","scoreboard":board,"our_score":13,"enemy_score":7,"rounds":20,"day":1}
+	npc.history=history
+	npc.matches=history.size()
+	game.call("_open_profile",str(npc.id),"FACEIT")
+	game.page_scroll.scroll_vertical=0
+	await frames()
+	var page: Control=game.page_container
+	var views:=page.find_child("ProfileFACEITViewTabs",true,false) as TabContainer
+	var bar:=views.get_tab_bar()
+	await click_at(bar,bar.get_tab_rect(2).get_center())
+	if not ok(views.current_tab==2,"pointer opens NPC match history"):return false
+	var row:=views.get_current_tab_control().find_child("ProfileMatchRow19",true,false) as Button
+	if not ok(row!=null,"latest match row"):return false
+	await click_at(row,row.size*.5)
+	var back:=page.find_child("ArchiveBack",true,false) as Button
+	if not ok(back!=null and game.active_page=="FACEIT","full archive opens"):return false
+	await click_at(back,back.size*.5)
+	views=page.find_child("ProfileFACEITViewTabs",true,false) as TabContainer
+	if not ok(views!=null and views.current_tab==2 and game.profile_id==npc.id,"return to same NPC and tab"):return false
+	print("DOSSIER_ARCHIVE_RETURN_OK")
+	views.current_tab=0
+	game.room_open=true
+	await frames()
+	var preview:=page.find_child("ProfileHudTrendPreview",true,false) as Control
+	await click_at(preview,preview.size*.5)
+	var detail:=game.get_node_or_null("ProfileMatchDetails") as Window
+	if not ok(detail!=null and detail.visible and detail.find_child("ProfileMatchTeam1",true,false)!=null,"card opens scoreboard over room profile"):return false
+	detail.close_requested.emit()
+	await frames()
+	var recent:=page.find_child("ProfileHudMatches",true,false).find_child("ProfileMatchRow19",true,false) as Button
+	if not ok(recent!=null and recent.is_visible_in_tree(),"latest match on overview"):return false
+	await click_at(recent,Vector2(120,recent.size.y*.5))
+	detail=game.get_node_or_null("ProfileMatchDetails") as Window
+	if not ok(detail!=null and detail.visible and detail.find_child("ProfileMatchTeam0",true,false)!=null,"recent match opens from map text"):return false
+	detail.close_requested.emit()
+	await frames()
+	return ok(game.room_open and game.active_page=="PROFILE" and not game.has_meta("faceit_archive_view"),"room retained without stale archive")

@@ -1,13 +1,13 @@
 shader_type spatial;
+// Pearl laminate over the carbon core. The rear strip reflects off the satin top.
+uniform float circuit = 0.0;
 varying vec3 local;
 void vertex(){local=VERTEX;}
 void fragment(){
-	vec2 p = vec2(local.x+local.y,local.z)*202.;
-	float a = mod(floor(p.x) + floor(p.y),4.);
-	float f = fract(a<2.?p.x:p.y);
-	float weave = sin(f*3.14159);
-	float strength = 1.-smoothstep(.32,1.1,length(fwidth(p)));
-	ALBEDO = vec3(.048,.05,.058)*mix(1.,.31+weave*(a<2.?1.6:.6),strength);
-	METALLIC=.28;
-	ROUGHNESS=.42;
+	ALBEDO=vec3(.85,.846,.88);
+	ROUGHNESS=.34;
+	SPECULAR=.46;
+	float depth = max(0.,local.x-.04);
+	vec3 rgb = mix(vec3(.15,.43,1.),vec3(.74,.16,1.),smoothstep(.28,1.86,2.15-local.z));
+	EMISSION=rgb*(.33*exp(-depth*6.)+.035)*circuit;
 }

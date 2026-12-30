@@ -36,6 +36,8 @@ func _test() -> void:
 	Honors.refresh(host,c)
 	var mount:=host.find_child("VoltHonors",true,false)
 	assert(mount.get_meta("record")==record)
+	assert(not mount.get_node("../Blades").visible)
+	assert(not mount.get_node("../Headsets").visible)
 	var initial:=mount.get_child(0)
 	Honors.refresh(host,c)
 	assert(initial==mount.get_child(0))
@@ -52,12 +54,19 @@ func _test() -> void:
 	assert(mount.find_children("*","Sprite3D",true,false).is_empty())
 	Honors.refresh(host,{})
 	assert(mount.get_child(0).get_child_count()==0)
+	assert(mount.get_node("../Blades").visible and mount.get_node("../Headsets").visible)
 	var parts:=station._desk.moving_parts
 	assert(not parts.Wallpaper.visible and not parts.Portrait.visible)
 	station.set_pc_power(true)
 	station.advance_pc(3.)
 	assert(parts.Wallpaper.visible and parts.Portrait.visible and parts.CaseLight.visible)
 	assert(not parts.Desktop.visible)
+	for key in ["eclipse_main","eclipse_side","eclipse_prints"]:
+		var art:Texture2D=station._mats.get_surface(key).albedo_texture
+		assert(art and art.get_width()>0)
+	assert(parts.Underlight.visible and parts.BiasLight.visible)
+	for key in ["volt_wall","volt_carbon","setup_rgb"]:
+		assert(is_equal_approx(station._mats.circuits[key].get_shader_parameter("circuit"),1.))
 	station.set_seated_weight(1.)
 	assert(parts.Desktop.visible and not parts.Wallpaper.visible)
 	station.set_key_weights(Vector4.ONE)
@@ -68,7 +77,9 @@ func _test() -> void:
 	assert(parts.Wallpaper.visible)
 	station.set_pc_power(false)
 	assert(not parts.Wallpaper.visible and not parts.Portrait.visible and not parts.CaseLight.visible)
-	assert(is_zero_approx(station._mats.circuits.volt_wall.get_shader_parameter("circuit")))
+	assert(not parts.Underlight.visible and not parts.BiasLight.visible)
+	for key in ["volt_wall","volt_carbon","setup_rgb"]:
+		assert(is_zero_approx(station._mats.circuits[key].get_shader_parameter("circuit")))
 	host.free()
 	print("PASS: VOLT honors, club changes, device power, seating and inputs")
 	quit()

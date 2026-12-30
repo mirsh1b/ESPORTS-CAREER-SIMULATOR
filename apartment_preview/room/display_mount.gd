@@ -45,7 +45,10 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	if lv==1:
 		preload("res://apartment_preview/room/starter_setup.gd").mount(d,p)
 	elif lv==4:
-		d.box(foot,Vector3(.137,.014,.104),"metal",FRAME,.006)
+		var ceramic:=Color("eef1f7")
+		d.box(foot,Vector3(.223,.014,.130),"case_powder",ceramic,.006)
+		d.cylinder(foot+U*.006,foot+U*.011,.039,"metal",ALLOY,32)
+		d.tube([foot+U*.009,p-F*.135-U*.065,p-F*.107,p-F*.053],.024,"case_powder",ceramic,24,8)
 	else:
 		for s:float in [-1.,1.]:
 			var end:=foot+Vector3(.17*s,0,.139)
@@ -60,7 +63,7 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	var light:=OmniLight3D.new()
 	light.position=d._place*(p-F*.16)
 	light.light_color=Color("e3e7fb") if lv==1 else Color("50d3ff")
-	if lv==4:light.light_color=Color("d4ff1b")
+	if lv==4:light.light_color=Color("bc89ff")
 	light.light_energy=.45 if lv==4 else .65
 	light.omni_range=.94
 	light.light_specular=.05
@@ -96,10 +99,11 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	var mount:=center-turn.z*.077
 	var base:=Vector3(-.368,.768,.047)
 	var elbow:=Vector3(-.539,1.043,.125)
-	d.box(base,Vector3(.076,.026,.097),"metal",FRAME,.006)
+	var coat:=Color("eaeef9") if lv==4 else FRAME
+	d.box(base,Vector3(.076,.026,.097),"metal",coat,.006)
 	d.cylinder(base,base+U*.283,.016,"metal",ALLOY,24)
 	for pair in [[base+U*.244,elbow],[elbow,mount]]:
-		d.cylinder(pair[0],pair[1],.015,"metal",FRAME,10)
+		d.cylinder(pair[0],pair[1],.021 if lv==4 else .015,"case_powder" if lv==4 else "metal",coat,16 if lv==4 else 10)
 		d.cylinder(pair[1]-U*.021,pair[1]+U*.021,.021,"metal",ALLOY,24)
 	d.tube([base,base+U*.234,elbow-U*.021,mount-U*.021,center],.0033,"rubber",RUBBER,7,4)
 	d.push(center,turn)
@@ -108,7 +112,7 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	# A separate powered layer leaves the browser and its pointer on display one.
 	d._moving_begin("Portrait")
 	if lv==4:
-		d.panel(Vector3.ZERO,R*w,-U*h,"volt_radar")
+		d.panel(Vector3.ZERO,R*w,-U*h,"eclipse_side")
 		d._moving_end()
 		d.pop()
 		return
@@ -143,8 +147,13 @@ static func accessories(d) -> void:
 	d.cylinder(base+U*.01,base+U*.023,.011,"metal",FRAME,18)
 	d._moving_end()
 	var emitter:=Vector3(0,1.358,.289)
-	d.tube([base,Vector3(-.634,.786,.035),Vector3(-.634,1.352,.035),
-		Vector3(0,1.352,.035),emitter],.007,"metal",FRAME,12)
+	if d.gear.get("monitor")==4:emitter.y=1.316
+	if d.gear.get("monitor")==4:
+		d.box(Vector3(0,1.3,.25),Vector3(.064,.025,.048),"metal",FRAME,.004)
+		d.box(Vector3(0,1.314,.261),Vector3(.052,.012,.06),"metal",FRAME,.004)
+	else:
+		d.tube([base,Vector3(-.634,.786,.035),Vector3(-.634,1.352,.035),
+			Vector3(0,1.352,.035),emitter],.007,"metal",FRAME,12)
 	d.box(emitter,Vector3(.419,.018,.033),"metal",FRAME,.008)
 	d.panel(emitter-U*.0091,R*.39,-F*.016,"bulb",Color("dcf0ff"))
 	d.desk_light=SpotLight3D.new()

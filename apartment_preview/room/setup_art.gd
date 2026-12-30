@@ -13,7 +13,7 @@ const F:=Vector3.BACK
 const BLACK:=Color("151929")
 const TITANIUM:=Color("414a5b")
 const ICE:=Color("d4e5f4")
-const ACCENTS:=[Color.WHITE,Color("d82c32"),Color("48505b"),Color("9e80fc"),Volt.LIME]
+const ACCENTS:=[Color.WHITE,Color("d82c32"),Color("48505b"),Color("9e80fc"),Volt.IRIS]
 const SIZES:=[Vector2.ZERO,Vector2(.527,.2964),Curved.MONO_SIZE,Curved.WIDE_SIZE,Vector2(.697,.3920625)]
 const STARTER_CENTER:=Vector3(.04+Mount.STARTER_DEPTH,1.006,1.075)
 const PRO_CENTER:=Vector3(.302,1.094,1.075)
@@ -51,7 +51,7 @@ static func screen(d,lv:int) -> void:
 	if lv in [1,4]:
 		d._moving_begin("Wallpaper")
 		if lv==1:Starter.wallpaper(d,p,size)
-		else:d.panel(p,R*width,-U*height,"volt_panther")
+		else:d.panel(p,R*width,-U*height,"eclipse_main")
 		d._moving_end()
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])
@@ -68,7 +68,7 @@ static func screen(d,lv:int) -> void:
 	d.set_pointer_uv(Vector2(.65,.44))
 
 static func desk(d,lv:int) -> void:
-	if lv in [2,3,4]:_edge_lights(d,lv)
+	if lv in [2,3]:_edge_lights(d,lv)
 	if lv==2:
 		Mono.desk(d)
 		return
@@ -186,8 +186,7 @@ static func mouse(d,lv:int) -> void:
 static func _edge_lights(d,lv:int) -> void:
 	var colours:Array={
 		2:[Color("4ae8ff"),Color("8ab6ff"),Color("c483ff")],
-		3:[Color("ff367a"),Color("e961ff"),Color("525bff")],
-		4:[Color("52ffc5"),Volt.LIME,Color("d9ff14")]
+		3:[Color("ff367a"),Color("e961ff"),Color("525bff")]
 	}[lv]
 	var depth:=.708 if lv==2 else .699
 	var w:=.837 if lv==2 else .85

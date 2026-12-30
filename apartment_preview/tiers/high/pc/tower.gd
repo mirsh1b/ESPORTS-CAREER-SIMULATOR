@@ -49,24 +49,25 @@ func populate() -> void:
 func _chassis() -> void:
 	# Rolled channels and actual interior gaps. Never simulate depth with
 	# a painted opaque cube behind the glass.
+	var frame:=Gear.Volt.PEARL if equipment.get("case")==4 else COAL
 	for x in [.353,.698]:
 		for z in [.377,.566]:
-			box(Vector3(x,.770,z),Vector3(.056,.026,.048),EDGE,COAL,.008)
+			box(Vector3(x,.770,z),Vector3(.056,.026,.048),EDGE,frame,.008)
 			box(Vector3(x,.758,z),Vector3(.052,.006,.043),RUBBER,BLACK,.0025)
 			shade(Vector3(x,.7557,z),.084,.078,.36,true)
-	box(Vector3(.532,.789,.480),Vector3(.424,.019,.254),FRAMES,COAL,.005)
-	box(Vector3(.530,.944,.477),Vector3(.390,.015,.218),FRAMES,COAL,.0024)
+	box(Vector3(.532,.789,.480),Vector3(.424,.019,.254),FRAMES,frame,.005)
+	box(Vector3(.530,.944,.477),Vector3(.390,.015,.218),FRAMES,frame,.0024)
 	# PSU shroud leaves the fan aperture and cable exit holes genuinely dark.
 	box(Vector3(.533,.864,.501),Vector3(.400,.100,.158),FRAMES,BLACK,.003)
-	box(Vector3(.534,.868,.600),Vector3(.406,.122,.017),EDGE,COAL,.005)
-	box(Vector3(.529,1.020,.358),Vector3(.419,.461,.012),FRAMES,COAL,.003)
+	box(Vector3(.534,.868,.600),Vector3(.406,.122,.017),EDGE,frame,.005)
+	box(Vector3(.529,1.020,.358),Vector3(.419,.461,.012),FRAMES,frame,.003)
 	box(Vector3(.529,1.020,.368),Vector3(.410,.415,.012),FRAMES,BLACK,.003)
-	box(Vector3(.529,1.241,.480),Vector3(.425,.019,.254),FRAMES,COAL,.005)
-	box(Vector3(.328,1.016,.479),Vector3(.017,.432,.239),FRAMES,RAIL,.003)
+	box(Vector3(.529,1.241,.480),Vector3(.425,.019,.254),FRAMES,frame,.005)
+	box(Vector3(.328,1.016,.479),Vector3(.017,.432,.239),FRAMES,frame if equipment.get("case")==4 else RAIL,.003)
 	for y in [.817,1.205]:
-		box(Vector3(.529,y,.602),Vector3(.419,.030,.020),EDGE,COAL,.003)
+		box(Vector3(.529,y,.602),Vector3(.419,.030,.020),EDGE,frame,.003)
 	for x in [.328,.732]:
-		box(Vector3(x,1.016,.602),Vector3(.022,.423,.020),FRAMES,COAL,.0032)
+		box(Vector3(x,1.016,.602),Vector3(.022,.423,.020),FRAMES,frame,.0032)
 	if equipment.get("case")==1:
 		# A removable dust filter covering the two top exhausts.
 		box(Vector3(.532,1.2514,.478),Vector3(.269,.002,.171),RUBBER,BLACK,.0009)
@@ -140,7 +141,7 @@ func _volt_front() -> void:
 		var p:=Vector3(.738,BUTTON.y-i*.125,BUTTON.z)
 		cylinder(p-RIGHT*.016,p-RIGHT*.011,.061,FRAMES,BLACK,48)
 		_fan(p,RIGHT,.056,false)
-		ring(p+RIGHT*.006,RIGHT,.055,.0034,"setup_rgb",WHITE,60,8)
+		ring(p+RIGHT*.006,RIGHT,.055,.0034,"setup_rgb",Gear.Volt.BLUE.lerp(Gear.Volt.IRIS,i*.5),60,8)
 		ring(p+RIGHT*.006,RIGHT,.061,.0011,EDGE,RAIL,60,6)
 		cylinder(p+RIGHT*.006,p+RIGHT*.009,.015,EDGE,BLACK,32)
 		ring(p+RIGHT*.009,RIGHT,.013,.0009,"metal",RAIL,32,6)
@@ -150,8 +151,8 @@ func _volt_front() -> void:
 		var mark:=Vector3(.754,1.194,.47+i*.016)
 		tube([mark,mark+Vector3(0,.014,-.011)],.0018,"setup_rgb",WHITE,7)
 	for s:float in [-1.,1.]:
-		box(Vector3(.747,1.016,.48+s*.119),Vector3(.025,.457,.012),EDGE,BLACK,.003)
-		box(Vector3(.746,1.016+s*.218,.48),Vector3(.027,.016,.25),EDGE,BLACK,.003)
+		box(Vector3(.747,1.016,.48+s*.119),Vector3(.025,.457,.012),EDGE,Gear.Volt.PEARL,.003)
+		box(Vector3(.746,1.016+s*.218,.48),Vector3(.027,.016,.25),EDGE,Gear.Volt.PEARL,.003)
 		box(Vector3(.538,1.016+s*.200,.614),Vector3(.383,.003,.002),"setup_rgb",WHITE)
 	panel(Vector3(.755,1.016,.48),-FRONT*.23,-UP*.428,"volt_glass")
 	for s:float in [-1.,1.]:
@@ -160,15 +161,15 @@ func _volt_front() -> void:
 		for z:float in [.372,.589]:
 			_screw(Vector3(.759,1.017+s*.198,z),RIGHT,.003)
 	for j in 17:
-		box(Vector3(.531+j*.010,.861,.609),Vector3(.004,.064,.003),FRAMES,BLACK,.001)
+		box(Vector3(.531+j*.010,.861,.609),Vector3(.004,.064,.003),FRAMES,Gear.Volt.PEARL,.001)
 	for i in 3:
 		var p:=Vector3(.392+i*.022,.842,.61)
 		tube([p,p+Vector3(.043,.047,0)],.004,"setup_rgb",WHITE,8)
 	_switch()
 	var fill:=OmniLight3D.new()
 	fill.position=Vector3(.533,1.193,.585)
-	fill.light_color=Color("edffbe")
-	fill.light_energy=.22
+	fill.light_color=Color("c6afff")
+	fill.light_energy=.56
 	fill.omni_range=.45
 	fill.light_specular=.3
 	root.add_child(fill)
@@ -354,7 +355,7 @@ func _front() -> void:
 	box(Vector3(.765,.814,.520),Vector3(.003,.002,.006),"hdd",Color("748a88"),.0005)
 	# Visible release on the front rail; the hand then takes the side grip.
 	# Its shape remains entirely outside the PCB enclosure's occlusion box.
-	box(Vector3(.750,1.009,.617),Vector3(.014,.053,.024),"pc_frit",BLACK,.003)
+	box(Vector3(.750,1.009,.617),Vector3(.014,.053,.024),"pc_frit",Gear.Volt.PEARL if equipment.get("case")==4 else BLACK,.003)
 	box(Vector3(.758,1.009,.619),Vector3(.006,.026,.016),EDGE,RAIL,.0025)
 	panel(Vector3(.7611,1.008,.619),-FRONT*.009,-UP*.002,"pc_frit",Color("a7a29a"))
 
@@ -498,9 +499,9 @@ func _moving_panel() -> void:
 	else:
 		panel(glass,-RIGHT*.380,-UP*.403,finish)
 	for y in [.012,.416]:
-		box(Vector3(.198,y,.006),Vector3(.397,.019,.011),"pc_frit",BLACK,.003)
+		box(Vector3(.198,y,.006),Vector3(.397,.019,.011),"pc_frit",Gear.Volt.PEARL if equipment.get("case")==4 else BLACK,.003)
 	for x in [.391,.007]:
-		box(Vector3(x,.214,.006),Vector3(.014,.396,.011),"pc_frit",BLACK,.0027)
+		box(Vector3(x,.214,.006),Vector3(.014,.396,.011),"pc_frit",Gear.Volt.PEARL if equipment.get("case")==4 else BLACK,.0027)
 	for y in [.065,.367]:
 		cylinder(Vector3(.006,y,0),Vector3(.006,y+.031,0),.008,EDGE,STEEL,18)
 		box(Vector3(.014,y+.016,.005),Vector3(.030,.020,.013),EDGE,RAIL,.002)
@@ -567,21 +568,21 @@ func _upgrades() -> void:
 					cylinder(origin,origin+FRONT*.015,.044,EDGE,BLACK,36)
 					ring(origin+FRONT*.016,FRONT,.032,.002,finish,accent,44,7)
 					cylinder(origin+FRONT*.015,origin+FRONT*.017,.028,"volt_metal",Color("626468"),48)
-					box(Vector3(.525,1.222,.477),Vector3(.356,.023,.145),FRAMES,BLACK,.004)
+					box(Vector3(.525,1.222,.477),Vector3(.356,.023,.145),FRAMES,Gear.Volt.PEARL,.004)
 					for i in 2:
 						var a:=origin+Vector3(.011+i*.019,-.034,.009)
 						cylinder(a,a-UP*.016,.010,EDGE,RAIL,18)
 						tube([a,a+Vector3(.006,-.025,.032),Vector3(.534,1.033+i*.015,.568),
 							Vector3(.623,1.049+i*.016,.557),Vector3(.68,1.126+i*.014,.527),
-							Vector3(.677-i*.023,1.217,.481)],.0072,"pc_braid",BLACK,12,8)
+							Vector3(.677-i*.023,1.217,.481)],.0072,"pc_braid",Gear.Volt.PEARL,12,8)
 					for x:float in [.421,.549,.677]:
 						ring(Vector3(x,1.208,.48),UP,.055,.0022,finish,accent,44,6)
 						cylinder(Vector3(x,1.207,.48),Vector3(x,1.211,.48),.052,EDGE,BLACK,40)
 			"gpu":
 				if lv==4:
-					box(Vector3(.506,.967,.565),Vector3(.308,.103,.016),FRAMES,BLACK,.006)
+					box(Vector3(.506,.967,.565),Vector3(.308,.103,.016),FRAMES,Gear.Volt.PEARL,.006)
 					for s:float in [-1.,1.]:
-						box(Vector3(.506,.966+s*.049,.584),Vector3(.298,.006,.015),EDGE,RAIL,.002)
+						box(Vector3(.506,.966+s*.049,.584),Vector3(.298,.006,.015),FRAMES,Gear.Volt.PEARL,.002)
 						for x:float in [.457,.555]:
 							push(Vector3(x,.966+s*.038,.589),Basis(FRONT,.5*s))
 							box(Vector3.ZERO,Vector3(.022,.016,.004),EDGE,STEEL,.001)
@@ -589,6 +590,7 @@ func _upgrades() -> void:
 							pop()
 					for x:float in [.407,.506,.605]:
 						_fan(Vector3(x,.966,.585),FRONT,.045,false)
+						ring(Vector3(x,.966,.591),FRONT,.044,.0018,finish,Gear.Volt.BLUE,36,6)
 					box(Vector3(.506,1.017,.576),Vector3(.298,.003,.003),finish,accent)
 					continue
 				if lv==2:
@@ -603,7 +605,7 @@ func _upgrades() -> void:
 					var p:=Vector3(.559+i*.019,1.103,.46)
 					box(p,Vector3(.011,.131,.014),FRAMES,COAL,.002)
 					if lv==4:
-						box(p+FRONT*.012,Vector3(.013,.127,.016),FRAMES,BLACK,.002)
+						box(p+FRONT*.012,Vector3(.013,.127,.016),FRAMES,Gear.Volt.PEARL,.002)
 						box(p+FRONT*.021,Vector3(.007,.112,.006),finish,accent,.002)
 						for s:float in [-1.,1.]:
 							box(p+FRONT*.021+UP*.049*s,Vector3(.012,.006,.007),EDGE,COAL,.001)

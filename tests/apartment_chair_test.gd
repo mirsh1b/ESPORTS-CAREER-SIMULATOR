@@ -28,6 +28,11 @@ func _run() -> void:
 			var grain:=upholstery.get_shader_parameter("hide") as Texture2D
 			assert(grain!=null and grain.get_width()>0 and grain.get_height()>0)
 		assert((back.mesh.surface_find_by_name("mono_suede") >= 0) == (tier == 2))
+		assert((back.mesh.surface_find_by_name("eclipse_nappa") >= 0) == (tier == 4))
+		if tier==4:
+			var pad:=foam.get_node("SeatTextile_Solid") as MeshInstance3D
+			assert(pad.mesh.surface_find_by_name("eclipse_nappa")>=0)
+			assert(pad.mesh.surface_find_by_name("starter_thread")>=0)
 		chair.pose(.5)
 		assert(not wheel.basis.is_equal_approx(axle.basis))
 		assert(wheel.position.is_equal_approx(axle.origin))

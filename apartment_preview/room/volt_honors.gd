@@ -55,6 +55,9 @@ static func refresh(apartment:Node,career:Dictionary) -> void:
 	var data:=snapshot(career)
 	if mount.get_meta("record",{})==data:return
 	mount.set_meta("record",data)
+	# Real career memorabilia take the place of the matching shelf display.
+	mount.get_node("../Blades").visible=data.wins.is_empty()
+	mount.get_node("../Headsets").visible=data.tag.is_empty()
 	for child in mount.get_children():child.free()
 	var art:=new()
 	art.record=data
@@ -64,11 +67,11 @@ func populate() -> void:
 	if not record.tag.is_empty():_jersey(record.tag,record.nick)
 	var n:int=record.wins.size()
 	if not n:return
-	_spot(Vector3(-.442,2.035,.39))
+	_spot(Vector3(-.442,1.896,.39))
 	var width:=maxf(.38,.203*n+.04)
-	var origin:=Vector3(-.804+width*.5,1.667,.129)
+	var origin:=Vector3(-.804+width*.5,1.568,.129)
 	box(origin,Vector3(width,.027,.194),"metal",INK,.005)
-	box(origin+FRONT*.097,Vector3(width-.012,.003,.001),"enamel",Color("d4ff16"))
+	box(origin+FRONT*.097,Vector3(width-.012,.003,.001),"enamel",Color("c0afff"))
 	for i in n:
 		_cup(origin+RIGHT*((i-(n-1)*.5)*.203)+UP*.014,record.wins[i])
 	if record.total>SLOTS:

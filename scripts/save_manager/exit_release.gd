@@ -27,7 +27,11 @@ func run(career: Dictionary) -> void:
 		if key not in TABLES and key not in ARCHIVES and (career[key] is Array or career[key] is Dictionary):
 			_batches.append([career[key]])
 	career.clear()
-	var work:=WorkerThreadPool.add_group_task(_drop,_batches.size(),mini(8,OS.get_processor_count()-1),true,"Release saved career")
+	# Releasing the large decoded graph contends on the allocator. Bound
+	# parallel teardown without skipping any destructor or save check.
+	var processors:=OS.get_processor_count()
+	var lane_limit:=4 if OS.get_name()=="Windows" and processors<=12 else 8
+	var work:=WorkerThreadPool.add_group_task(_drop,_batches.size(),mini(lane_limit,processors-1),true,"Release saved career")
 	if work>=0: WorkerThreadPool.wait_for_group_task_completion(work)
 	_batches.clear()
 	print("SAVE EXIT | release | ",Time.get_ticks_msec()-started," ms")

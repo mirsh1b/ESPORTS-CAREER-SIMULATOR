@@ -4,7 +4,9 @@ extends RefCounted
 ## At most one packet is being read/queued ahead of the current parse packet.
 ## Nothing is published by the producer. On any parser rejection the caller
 ## cancels and joins it BEFORE trying any original-format fallback.
-const PACKET_TARGET := 256 * 1024
+# Keep at most one bounded 24-frame packet ahead; larger packets amortize
+# synchronization for mature NRZ3 checkpoints.
+const PACKET_TARGET := 2 * 1024 * 1024
 const PACKET_FRAMES := 24
 
 var _thread := Thread.new()

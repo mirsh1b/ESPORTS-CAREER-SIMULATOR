@@ -47,7 +47,7 @@ static func decorate(button: Button, key: String, tint: Color, size: int=20) -> 
 	button.add_theme_color_override("icon_pressed_color",Color.WHITE)
 	button.add_theme_color_override("icon_disabled_color",Color("#647083"))
 
-static func avatar(texture: Texture2D, extent: int, presence: Color=Color.TRANSPARENT) -> Control:
+static func avatar(texture: Texture2D, extent: int, presence: Color=Color.TRANSPARENT, circle: bool=false) -> Control:
 	var frame := Control.new()
 	frame.custom_minimum_size=Vector2(extent,extent)
 	frame.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
@@ -64,9 +64,10 @@ static func avatar(texture: Texture2D, extent: int, presence: Color=Color.TRANSP
 	photo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if _avatar_shader==null:
 		_avatar_shader=Shader.new()
-		_avatar_shader.code="shader_type canvas_item; void fragment(){ vec2 p=abs(UV-vec2(0.5))-vec2(0.36); float d=length(max(p,vec2(0.0)))+min(max(p.x,p.y),0.0)-0.14; COLOR.a*=1.0-smoothstep(-0.012,0.008,d); }"
+		_avatar_shader.code="shader_type canvas_item; uniform float radius=0.14; void fragment(){ vec2 p=abs(UV-vec2(0.5))-vec2(0.5-radius); float d=length(max(p,vec2(0.0)))+min(max(p.x,p.y),0.0)-radius; COLOR.a*=1.0-smoothstep(-0.012,0.008,d); }"
 	var material := ShaderMaterial.new()
 	material.shader=_avatar_shader
+	if circle: material.set_shader_parameter("radius",0.5)
 	photo.material=material
 	if presence.a>0.0:
 		var dot := Panel.new()

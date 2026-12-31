@@ -51,7 +51,7 @@ func _measure() -> void:
 	if not is_inside_tree() or not is_instance_valid(viewport_scroll): return
 	# Absolute top of the canvas in the scroll document, independent of scrolling.
 	var inset:=global_position.y-viewport_scroll.global_position.y+float(viewport_scroll.scroll_vertical)
-	var available:=maxf(340.0,viewport_scroll.size.y-maxf(0.0,inset)-18.0)
+	var available:=maxf(340.0,viewport_scroll.size.y-maxf(0.0,inset)-(90.0 if name=="LinkPrivateWorkspace" else 18.0))
 	var physical_width:=viewport_scroll.size.x*display_scale(viewport_scroll)
 	var mode:=2 if size.x<680.0 else (1 if size.x<1015.0 or physical_width<=1050.0 else 0)
 	var compact:=physical_width<=1300.0
@@ -88,6 +88,9 @@ func _notification(what: int) -> void:
 		var scale_factor:=display_scale(self)
 		var list_w:=clampf((200.0 if _compact else 250.0)/scale_factor,180.0,w*.26)
 		var side_w:=clampf((220.0 if _compact else 260.0)/scale_factor,180.0,w*.27)
+		if name=="LinkPrivateWorkspace":
+			list_w=clampf(w*.238,258,452)
+			side_w=clampf(w*.207,248,386)
 		# The center keeps its actual controls, even in a short desktop browser.
 		var mid:=get_child(1) as Control if get_child_count()>1 else null
 		var mid_min:=mid.get_combined_minimum_size().x if mid!=null else 0.0

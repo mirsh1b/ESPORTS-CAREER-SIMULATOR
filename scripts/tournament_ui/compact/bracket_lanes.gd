@@ -1,8 +1,8 @@
 extends Container
 ## Native reflowing knockout grid. The graph is decoration behind real controls.
 ## Parents are explicit receipt/slot IDs. No guessed pairings for old group draws.
-const GAP:=35.0
-const PAD:=12.0
+var column_gap:=35.0
+var row_gap:=12.0
 const MIN_COL:=358.0
 var max_column:=685.0
 const STAGE_GAP:=17.0
@@ -41,9 +41,9 @@ func _notification(what:int)->void:
 func _arrange()->void:
 	var n:=heads.size()
 	var width:=maxf(1,size.x)
-	var stacked:=width<MIN_COL*n+GAP*(n-1)
-	var col:=width if stacked else minf(max_column,(width-GAP*(n-1))/n)
-	var x0:=0.0 if stacked else (width-col*n-GAP*(n-1))*.5
+	var stacked:=width<MIN_COL*n+column_gap*(n-1)
+	var col:=width if stacked else minf(max_column,(width-column_gap*(n-1))/n)
+	var x0:=0.0 if stacked else (width-col*n-column_gap*(n-1))*.5
 	var top:=0.0
 	var header_h:=0.0
 	var content_h:=0.0
@@ -51,10 +51,10 @@ func _arrange()->void:
 		header_h=maxf(header_h,heads[i].get_combined_minimum_size().y)
 		var tallest:=0.0
 		for c:Control in cards[i]:tallest=maxf(tallest,c.get_combined_minimum_size().y)
-		content_h=maxf(content_h,(tallest+PAD)*cards[i].size()-PAD)
+		content_h=maxf(content_h,(tallest+row_gap)*cards[i].size()-row_gap)
 	rects.clear();wires.clear()
 	for i in n:
-		var x:=x0+(0.0 if stacked else i*(col+GAP))
+		var x:=x0+(0.0 if stacked else i*(col+column_gap))
 		var h:=heads[i].get_combined_minimum_size().y if stacked else header_h
 		fit_child_in_rect(heads[i],Rect2(x,top,col,h))
 		var y:=top+h+9
@@ -63,11 +63,11 @@ func _arrange()->void:
 			var c:=items[j] as Control
 			var ch:=c.get_combined_minimum_size().y
 			var r:=Rect2(x,y,col,ch)
-			if not stacked:r.position.y=y+(j+.5)*(content_h+PAD)/items.size()-(ch+PAD)*.5
+			if not stacked:r.position.y=y+(j+.5)*(content_h+row_gap)/items.size()-(ch+row_gap)*.5
 			r.position=r.position.round();r.size=r.size.round()
 			fit_child_in_rect(c,r)
 			rects[str(keys[i][j])]=r
-			if stacked:y+=ch+PAD
+			if stacked:y+=ch+row_gap
 		if stacked:top=y+STAGE_GAP
 	if not stacked:
 		top=header_h+9+content_h
@@ -90,5 +90,9 @@ func _arrange()->void:
 
 func _draw()->void:
 	for wire in wires:
-		draw_polyline(wire,WIRE,2.0,true)
-		draw_circle(wire[0],2.0,WIRE)
+		if column_gap>=100.0:
+			draw_polyline(wire,Color("#5279a4"),3.0,true)
+			draw_circle(wire[2],6.0,Color("#9ad1ff"))
+		else:
+			draw_polyline(wire,WIRE,2.0,true)
+			draw_circle(wire[0],2.0,WIRE)

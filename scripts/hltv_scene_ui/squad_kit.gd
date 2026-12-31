@@ -137,3 +137,62 @@ static func cell(p:Control,caption:String,w:int,sz:int,tint:Color=INK,bold:bool=
 	else:l.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	l.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT if end else HORIZONTAL_ALIGNMENT_LEFT
 	return l
+
+# Roster typography and panels are kept local to this page.
+const TITLE=preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
+const BLUE:=Color("#84c5ff")
+const PAPER:=Color("#131f30")
+const MUTED:=Color("#9dafc5")
+const EDGE:=Color("#293a50")
+
+static func surface(parent:Control,padding:int=0,fill:Color=PAPER,line:Color=EDGE,rounding:int=15)->PanelContainer:
+	var base:=panel(parent,fill,line,padding)
+	var skin:=base.get_theme_stylebox("panel") as StyleBoxFlat
+	skin.set_corner_radius_all(rounding)
+	return base
+
+static func title(parent:Control,caption:String,px:int,ink:Color=INK)->Label:
+	var label:=text(parent,caption,px,ink,true)
+	label.add_theme_font_override("font",TITLE)
+	return label
+
+static func eyebrow(parent:Control,caption:String)->Label:
+	var label:=text(parent,caption,18,BLUE,true)
+	var font:=FontVariation.new()
+	font.base_font=K.BOLD
+	font.spacing_glyph=2
+	label.add_theme_font_override("font",font)
+	return label
+
+static func link_style(button:Button,px:int,ink:Color=BLUE,font:Font=K.REG)->void:
+	button.add_theme_font_override("font",font)
+	button.add_theme_font_size_override("font_size",font_px(button,px))
+	for key in ["font_color","font_pressed_color","font_focus_color"]:button.add_theme_color_override(key,ink)
+	button.add_theme_color_override("font_hover_color",Color.WHITE)
+	button.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	button.add_theme_stylebox_override("hover",style(Color("#84c5ff13"),Color.TRANSPARENT,0,6))
+	button.add_theme_stylebox_override("pressed",style(Color("#84c5ff26"),Color.TRANSPARENT,0,6))
+	button.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,BLUE,0,6))
+
+static func tabs(parent:Control)->BoxContainer:
+	var shell:=surface(parent,6,Color("#00000033"),EDGE,11)
+	shell.size_flags_horizontal=Control.SIZE_SHRINK_END
+	shell.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	return box(shell,true,8)
+
+static func tab(ui,parent:Control,id:String,caption:String,cb:Callable,active:bool,icon_key:String="")->void:
+	var button:=action(ui,parent,id,caption,cb,active,icon_key)
+	button.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	button.custom_minimum_size=Vector2(92 if icon_key.is_empty() else 53,42)
+	button.add_theme_font_size_override("font_size",font_px(parent,21))
+	button.add_theme_constant_override("icon_max_width",22)
+	if not icon_key.is_empty():
+		button.text=""
+		button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	if not active:
+		button.add_theme_font_override("font",K.REG)
+		button.add_theme_color_override("font_color",MUTED)
+	button.add_theme_stylebox_override("normal",style(BLUE if active else Color.TRANSPARENT,Color.TRANSPARENT,0,6))
+	button.add_theme_stylebox_override("hover",style(Color("#afdcff") if active else RAISED,Color.TRANSPARENT,0,6))
+	button.add_theme_stylebox_override("pressed",style(Color("#6db8ff") if active else EDGE,Color.TRANSPARENT,0,6))
+	button.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,BLUE,0,6))

@@ -39,14 +39,15 @@ static func build(ui: Control, week_page: Control, defer_controls: bool = false)
 	for day in range(month_bounds.x,month_bounds.y+1):
 		var events := PackedStringArray()
 		var scheduled: Dictionary = {}
+		var plan_lines:=PackedStringArray()
 		if day>=today:
 			scheduled = Planner.clean_plan(ui.planner_drafts[str(day)]) if licensed and ui.planner_drafts.has(str(day)) else Planner.plan(ui.career,day)
 			var training_count: int = scheduled["training"].size()
 			var match_count := int(scheduled["matches"])
 			if training_count>0 or match_count>0:
-				events.append(("%s %d · FACEIT %d") % ["Трен.",training_count,match_count])
+				plan_lines.append("Трен. %d · FACEIT %d"%[training_count,match_count])
 			if int(scheduled.get("dm_minutes",0))>0 or int(scheduled.get("aim_duels",0))>0:
-				events.append("DM %d мин · AIM %d"%[int(scheduled.get("dm_minutes",0)),int(scheduled.get("aim_duels",0))])
+				plan_lines.append("DM %d мин · AIM %d"%[int(scheduled.get("dm_minutes",0)),int(scheduled.get("aim_duels",0))])
 		if AmateurCircuit.player_reserve(ui.career,day)>0:
 			var cup:=AmateurCircuit.current(ui.career)
 			events.append("18:00 · "+str(cup.name)+(" · Финал" if int(cup.round)==1 else " · Полуфинал"))
@@ -79,21 +80,30 @@ static func build(ui: Control, week_page: Control, defer_controls: bool = false)
 		var count := int(activity_counts.get(day,0))
 		if count > 0:
 			events.append("Записей: %d"%count)
-		if events.is_empty():
+		if events.is_empty() and plan_lines.is_empty():
 			events.append(("Свободно") if day>=today else "—")
-		var details := events.duplicate()
+		# Keep event kinds separate from their localized captions. The day tile
+		# shows one compact plan line, the sidebar keeps every activity.
+		var extras:=events.duplicate()
+		events=plan_lines+extras
+		var focus_names:=PackedStringArray()
+		var map_name:=""
+		var weapon:=""
 		var estimate := ""
 		if not scheduled.is_empty():
 			estimate = PlannerUI.workload(ui,scheduled)
 			for focus in scheduled["training"]:
-				details.append("Тренировка: "+CalendarUI.caption(ui._t(str(focus))))
+				focus_names.append(CalendarUI.caption(ui._t(str(focus))))
 			if int(scheduled["matches"])>0:
-				details.append("FACEIT · Карта: "+CalendarUI.caption(ui._t(str(scheduled["map"]))))
+				map_name=CalendarUI.caption(ui._t(str(scheduled["map"])))
 			if int(scheduled["dm_minutes"])>0:
-				details.append("DM · "+str(scheduled["dm_weapon"]))
-			if int(scheduled["aim_duels"])>0:
-				details.append("AIM · случайный режим")
-		rows.append({"day":day,"number":int(Calendar.Dates.date(day)["day"]),"weekday":Calendar.Dates.weekday(day),"short":Calendar.weekday_text(day,ui.ui_language),"date":Calendar.display_date(day,ui.ui_language),"events":events,"details":details,"matches":int(scheduled.get("matches",0)),"training":scheduled.get("training",[]).size(),"dm":int(scheduled.get("dm_minutes",0)),"aim":int(scheduled.get("aim_duels",0)),"workload":estimate,"can_edit":licensed,"draft":licensed and day>=today and ui.planner_drafts.has(str(day))})
+				weapon=str(scheduled["dm_weapon"])
+		var date:=Calendar.Dates.date(day)
+		var month:=str(PlannerUI.MONTHS[int(date.month)-1])
+		rows.append({"day":day,"number":int(Calendar.Dates.date(day)["day"]),"weekday":Calendar.Dates.weekday(day),"short":Calendar.weekday_text(day,ui.ui_language),"date":"%d %s"%[int(date.day),month],
+			"weekday_title":PlannerUI.DAYS[Calendar.Dates.weekday(day)],"events":events,"details":extras,
+			"focus_names":focus_names,"map_name":map_name,"weapon":weapon,
+			"matches":int(scheduled.get("matches",0)),"training":scheduled.get("training",[]).size(),"dm":int(scheduled.get("dm_minutes",0)),"aim":int(scheduled.get("aim_duels",0)),"workload":estimate,"can_edit":licensed,"draft":licensed and day>=today and ui.planner_drafts.has(str(day))})
 	var preview_day:=int(ui.get_meta("calendar_mail_preview",ui.planner_day))
 	if ui.has_meta("calendar_mail_preview"): ui.remove_meta("calendar_mail_preview")
 	var view := {"title":Calendar.Dates.month_title(today,ui.ui_language),"ru":ui.ui_language=="ru","today":today,

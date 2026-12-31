@@ -7,10 +7,10 @@ const Calendar = preload("res://scripts/career_calendar.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 
 const DRILLS := {
-	"AIM": ["Тренировка AIM", "Точность первого выстрела, контроль спрея и постановка прицела."],
+	"AIM": ["Тренировка AIM", "Первый выстрел, контроль спрея и положение прицела"],
 	"UTILITY": ["Тренировка гранат", "Дымовые и световые гранаты, контроль карты и командные заготовки."],
 	"MOVEMENT": ["Тренировка движения", "Движение, положение прицела и реакция."],
-	"GAME SENSE": ["Воч дэмо", "Решения, перемещения, размены и игра в клатче."],
+	"GAME SENSE": ["Разбор демо", "Решения, перемещения, размены и игра в клатче."],
 	"CLUTCH": ["Тренировка клатчей", "Ретейки, дуэли и решения в концовке раунда."],
 	"TEAM PLAY": ["Командная тренировка", "Размены, коммуникация, дистанция и совместная раскидка."],
 }
@@ -34,7 +34,7 @@ static func build(career: Dictionary, development: Dictionary, busy: bool, selec
 	var week := []
 	for day in forecast.week:
 		week.append({
-			"date": Calendar.date_text(day.number).left(5) if day.number >= 1 else "—",
+			"day": day.number, "date": Calendar.date_text(day.number).left(5) if day.number >= 1 else "—",
 			"count": day.count, "today": day == forecast.week.back(), "known": day.known,
 		})
 	var last_session := "Нет записей о тренировках"
@@ -49,7 +49,7 @@ static func build(career: Dictionary, development: Dictionary, busy: bool, selec
 		"efficiency": ("%.1f%%" % (forecast.efficiency * 100.0)).replace(".",","),
 		"duration": "%d мин" % Calendar.TRAIN_MINUTES, "energy_cost": "−%d" % Calendar.TRAIN_ENERGY,
 		"drills": rows, "week": week, "week_total": forecast.week_total, "week_max": forecast.week_max,
-		"week_partial": forecast.week_partial, "last_session": last_session,
+		"week_partial": forecast.week_partial, "last_session": last_session, "has_previous_session": forecast.last_day>0,
 	}
 
 

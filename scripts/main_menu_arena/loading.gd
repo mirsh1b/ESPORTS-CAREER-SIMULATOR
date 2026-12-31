@@ -116,9 +116,9 @@ var volume_slider: HSlider
 func _prepare_restore_text() -> void:
 	var fonts:=RestoreView.Typefaces.new(get_theme_default_font())
 	restore_fonts=fonts
-	for line in [[fonts.display,"ЗАГРУЗКА КАРЬЕРЫ",115],[fonts.face," ".join(LOAD_ROWS),24],
-		[fonts.strong,CHECK_SLOT_TITLE,39],[fonts.strong,"Прошло Текущий этап: 0123456789",30],
-		[fonts.strong,"ESPORTS CAREER SIMULATOR",23],[fonts.strong,"ЗАВЕРШЕНО ЭТАПОВ",27]]:
+	for line in [[fonts.display,"Загрузка карьеры",110],[fonts.face," ".join(LOAD_ROWS),22],
+		[RestoreView.Manrope,CHECK_SLOT_TITLE,36],[fonts.face,"Прошло Текущий этап: 0123456789",19],
+		[RestoreView.Manrope,"ESPORTS CAREER SIMULATOR",26],[fonts.strong,"Завершено этапов",23]]:
 		await get_tree().process_frame
 		if transitioning or _menu_closing: return
 		fonts.prepare(line[0],line[1],line[2])

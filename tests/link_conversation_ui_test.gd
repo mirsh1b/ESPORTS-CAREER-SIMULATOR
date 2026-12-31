@@ -99,10 +99,22 @@ func _run() -> void:
 		inbox_bonds[id]=inbox_bond
 		inbox_state["bonds"]=inbox_bonds
 		assert(Inbox.group_contact(c,id,55), "Group invitation requires a reciprocal LINK conversation")
+	# A party needs mutual LINK contacts between its NPCs as well as each
+	# player's own relationship with the inviter.
+	for i in 2:
+		var owner:=str(ids[i])
+		var peer:=str(ids[1-i])
+		assert(Inbox.send(c,peer,"Давай сыграем вместе",owner))
+		Inbox.mark_read(c,owner,peer)
+		Inbox.state(c,owner).bonds[peer]={"trust":70,"tension":0}
+	for i in 2:
+		assert(Inbox.set_contact(c,ids[1-i],true,ids[i]))
+		assert(Inbox.reciprocal(c,ids[i],ids[1-i]))
 	var by_id := {}
 	for p in people: by_id[p["id"]]=p
 	var job := Batch.job([World.player_profile(c)]+people.slice(0,4),people.slice(4,9),"MIRAGE",142)
 	job["lobby"]["party_groups"]=[["you"]+ids]
+	preload("res://scripts/identity_match_session.gd").freeze(c,job.lobby,[World.player_profile(c)]+people.slice(0,4),people.slice(4,9))
 	var result := Sim.new().simulate_match(c,"MIRAGE",142,job["lobby"])
 	var key := "group:npc:"+str(ids).sha256_text().left(24)
 	var first := ""
@@ -171,6 +183,25 @@ func _run() -> void:
 	game.call("_set_social_tab","GROUPS")
 	await _shot("link_quality_compact.png")
 	assert(not (game.get("page_scroll") as ScrollContainer).get_h_scroll_bar().visible)
+	# Use the real DM field and its shortcuts at compact width. Inserting a
+	# suggestion only fills a draft, it must never deliver a message.
+	game.call("_open_link_dm",ids[0])
+	await _shot("link_private_conversation.png")
+	var history:=game.find_child("LinkPrivateHistorySearch",true,false) as LineEdit
+	var composer:=game.find_child("LinkPrivateInput",true,false) as LineEdit
+	var prompt:=game.find_child("LinkSuggestedMessage0",true,false) as Button
+	assert(history!=null and composer!=null and prompt!=null and prompt.is_visible_in_tree())
+	assert(prompt.size.x>prompt.get_theme_font("font").get_string_size(prompt.text,HORIZONTAL_ALIGNMENT_LEFT,-1,prompt.get_theme_font_size("font_size")).x)
+	history.text="катка"
+	history.text_changed.emit(history.text)
+	assert((game.find_child("PrivateNextHit",true,false) as Button).is_visible_in_tree())
+	history.text=""
+	history.text_changed.emit("")
+	var before:=D.thread_messages(Inbox.state(c),ids[0]).size()
+	prompt.pressed.emit()
+	assert(not composer.text.is_empty() and D.thread_messages(Inbox.state(c),ids[0]).size()==before)
+	assert(not (game.get("page_scroll") as ScrollContainer).get_h_scroll_bar().visible)
+	print("PASS LINK private search, visible quick replies and draft without sending")
 	print("PASS LINK quality UI: real group composer, actual presence, search persistence and compact layout")
 	game.queue_free()
 	await process_frame

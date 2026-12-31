@@ -198,7 +198,12 @@ func _integration(sample_data:Dictionary) -> void:
 	assert(triangle.highlighted==2 and is_instance_valid(site.tip))
 	assert(site.tip.get_global_rect().end.y<=triangle.get_global_rect().position.y)
 	await _capture("triangle_tip")
+	vertex.pressed.emit()
 	vertex.mouse_exited.emit()
+	assert(triangle.pinned==2 and triangle.highlighted==2)
+	await _capture("skills_pinned")
+	triangle.find_child("Axis2",true,false).pressed.emit()
+	assert(triangle.pinned==-1 and triangle.highlighted==-1)
 	triangle.find_child("Axis0",true,false).grab_focus()
 	await _settle()
 	assert(triangle.highlighted==0 and site.tip.get_child(-1).get_visible_line_count()==site.tip.get_child(-1).get_line_count())
@@ -281,6 +286,9 @@ func _integration(sample_data:Dictionary) -> void:
 		assert(site.page.size.y<=game.page_scroll.size.y+1)
 		assert(site.find_child("ProfileHeader",true,false).size.y==250)
 		var chart:=site.find_child("SkillTriangle",true,false) as Page.SkillTriangle
+		for caption in chart.captions:
+			var title:=caption.get_child(1) as Label
+			assert(title.get_theme_font("font").get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,title.get_theme_font_size("font_size")).x<=title.size.x)
 		assert(chart.rows[0][4].get_global_rect().end.x+10<chart.find_child("Axis0",true,false).get_global_rect().position.x)
 		assert(chart.find_child("Axis2",true,false).get_global_rect().end.x+10<chart.rows[2][1].get_global_rect().position.x)
 	site._source(R.AIM)

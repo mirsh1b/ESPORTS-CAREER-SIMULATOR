@@ -21,5 +21,5 @@ void fragment() {
 	ALBEDO = vec3(.022, .024, .031) * (1.0 - .88 * holes + edge * (1.0 + cell.y));
 	METALLIC = .52;
 	ROUGHNESS = .47;
-	EMISSION = circuit * vec3(.82, .006, .002) * (.29 + .67 * holes) * strip * falloff * light;
+	EMISSION = circuit * vec3(.085, .003, .001) * (.29 + .67 * holes) * strip * falloff * light;
 }

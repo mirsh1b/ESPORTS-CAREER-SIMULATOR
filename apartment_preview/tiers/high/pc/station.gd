@@ -95,9 +95,10 @@ func get_monitor_anchor() -> Dictionary:
 	}
 
 func set_browser_texture(texture:Texture2D) -> void:
-	var lcd:StandardMaterial3D=_mats.get_surface("display")
-	lcd.albedo_texture=texture
-	lcd.emission_texture=texture
+	_pc.set_browser_texture(texture)
+
+func set_side_texture(texture:Texture2D) -> void:
+	_pc.set_side_texture(texture)
 
 func get_desktop_texture() -> Texture2D:
 	return _mats.get_surface("display").albedo_texture
@@ -124,7 +125,6 @@ func set_typing_weight(value:float) -> void:
 	_pc.activity(value)
 
 func set_seated_weight(value:float) -> void:
-	_pc.set_seated(value)
 	_seat=clampf(value,0.,1.)
 	if is_instance_valid(_chair.root):
 		_chair.pose(_seat)
@@ -180,8 +180,6 @@ func _apply_panel(angle:float)->void:
 	_angle=angle
 	_desk.tower.panel_hinge.rotation.y=angle
 	if _mats.side_glass:_mats.side_glass.set_shader_parameter("hinge",angle)
-	if _desk.moving_parts.has("MicArm"):
-		BaseDesk.Upgrades.Starter.swing(_desk,angle/LIMIT)
 
 func advance_case(delta:float) -> void:
 	if _moving:

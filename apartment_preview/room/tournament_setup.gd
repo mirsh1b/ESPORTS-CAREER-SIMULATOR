@@ -63,7 +63,7 @@ static func _wall(d) -> void:
 	var radius:=.149
 	for row in 7:
 		for col in 6:
-			var c:=Vector3((col-2.5)*.30,.234+row*.30,.019)
+			var c:=Vector3((col-2.5)*.30,.234+row*.30,.018)
 			var corners:=[c+(-R+U)*radius,c+(R+U)*radius,c+(R-U)*radius,c+(-R-U)*radius]
 			for face in 4:
 				var a:Vector3=corners[face]
@@ -93,7 +93,7 @@ static func accessories(d) -> void:
 		d.ellipsoid(p+Vector3(-.009,-.018,.049),Vector3.ONE*.0014,LIT,Color.WHITE)
 	_gamepad(d)
 	_lava(d)
-	d.push(Vector3(-.47,.764,.567),Basis(U,-.26))
+	d.push(Vector3(-.47,.7622,.567),Basis(U,-.26))
 	d.box(Vector3.ZERO,Vector3(.044,.009,.076),"plastic",Color("7e1939"),.004)
 	for j in 5:
 		for i in 3:

@@ -21,7 +21,7 @@ func _init(level:int):
 	center=MONO_P if mono else WIDE_P
 	size=MONO_SIZE if mono else WIDE_SIZE
 	sag=.023 if mono else .047
-	browser_w=size.y*16./9.
+	browser_w=size.x
 
 func _curve(x:float) -> Vector3:
 	return center+R*x+F*(sag*pow(2.*x/size.x,2.))
@@ -40,7 +40,7 @@ func _strip(d,material:String,width:float,offset:float) -> void:
 		d.panel((a+b)*.5+F*offset,b-a,-U*size.y,material,Color.WHITE,Rect2(u,0,1./STEPS,1))
 
 func screen(d) -> void:
-	# A constant arc across the bezel, wallpaper, boot logo and live LCD.
+	# A constant arc across the bezel, boot logo and live LCD.
 	for i in STEPS:
 		var a:=_curve((float(i)/STEPS-.5)*size.x)
 		var b:=_curve((float(i+1)/STEPS-.5)*size.x)
@@ -67,16 +67,21 @@ func screen(d) -> void:
 			d.push((hub+end)*.5,Basis.looking_at(rail,U))
 			d.box(Vector3.ZERO,Vector3(.018,.009,rail.length()),"metal",DARK,.003)
 			d.pop()
+			d.cylinder(end-U*.005,end,.009,"rubber",DARK,12)
 			d.shade(end-U*.0043,.049,.043,.6,true)
 		d.tube([hub,hub+Vector3(0,-.026,-.074)],.008,"metal",DARK,10)
 	else:
+		# The wide base bridges the cable channel and the front mat.
+		for x:float in [-.069,.061]:
+			for z:float in [.068,.139]:
+				d.cylinder(Vector3(x,.755,z),Vector3(x,.765,z),.009,"rubber",DARK,14)
 		d.box(Vector3(-.004,.771,.101),Vector3(.172,.017,.106),"metal",Color("383444"),.007)
 		d.cylinder(Vector3(0,.777,.094),Vector3(0,1.108,.094),.015,"metal",BLACK,26)
 	d.box(center-F*.050,Vector3(.18,.115,.063),"plastic",BLACK,.010)
 	_strip(d,"lcd_black",size.x,.0001)
-	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"],["Wallpaper","mono_idle" if mono else "tournament_sunset"]]:
+	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])
-		var w:=size.x if layer[0]=="Wallpaper" else (browser_w if layer[0]=="Desktop" else size.y*1.25)
+		var w:=browser_w if layer[0]=="Desktop" else size.y*1.25
 		_strip(d,layer[1],w,.00075)
 		d._moving_end()
 	d._moving_begin("Meter")

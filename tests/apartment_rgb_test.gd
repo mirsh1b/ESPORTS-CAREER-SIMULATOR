@@ -7,6 +7,7 @@ func _initialize() -> void:
 	call_deferred("_check")
 
 func _check() -> void:
+	create_timer(45.).timeout.connect(func():quit(1))
 	for level in [1,2,3,4]:
 		var host:=Node3D.new()
 		root.add_child(host)
@@ -20,6 +21,22 @@ func _check() -> void:
 		var parts:=station._desk.moving_parts
 		assert(parts.has("EdgeLights")==(level>=2))
 		assert(parts.has("RGBRemote")==(level==4))
+		assert(not parts.has("Wallpaper") and not parts.Desktop.visible)
+		station.set_pc_power(true)
+		station.advance_pc(3.)
+		var frame:=ImageTexture.create_from_image(Image.create(32,18,false,Image.FORMAT_RGB8))
+		station.set_browser_texture(frame)
+		for weight in [0.,1.,0.]:
+			station.set_seated_weight(weight)
+			assert(parts.Desktop.visible and station.get_desktop_texture()==frame)
+			assert(station._mats.get_surface("display").emission_texture==frame)
+		if level==4:
+			var portrait:=ImageTexture.create_from_image(Image.create(18,32,false,Image.FORMAT_RGB8))
+			station.set_side_texture(portrait)
+			assert(parts.Portrait.visible and station._mats.get_surface("browser_side").albedo_texture==portrait)
+			assert(station.get_desktop_texture()==frame)
+		station.set_pc_power(false)
+		assert(not parts.Desktop.visible)
 		if level>=2:
 			assert(parts.EdgeLights.get_child_count()==2)
 			var edge:ShaderMaterial=station._desk.mats.circuits.edge_rgb

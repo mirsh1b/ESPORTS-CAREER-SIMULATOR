@@ -54,13 +54,15 @@ static func _lighting(d) -> void:
 	d.moving_parts.EdgeLights=glow
 	d.mats.finish_material("edge_rgb").set_shader_parameter("diffuser",true)
 	# Back rail, underside diffuser and recessed plinth. Emitters face the wall.
+	d.box(Vector3(0,.756,.038),Vector3(1.645,.004,.012),"case_powder",PEARL,.001)
+	d.box(Vector3(0,.71,.206),Vector3(1.645,.006,.017),"metal",EDGE,.001)
 	for i in 40:
 		var tint:=BLUE.lerp(Color("da9df9"),i/39.)
 		var x:=(i-19.5)*.041
 		d.box(Vector3(x,.758,.038),Vector3(.041,.003,.006),"edge_rgb",tint)
 		d.box(Vector3(x,.706,.206),Vector3(.041,.004,.013),LED,tint)
 		d.box(Vector3(x,.082,.038),Vector3(.041,.003,.005),LED,tint)
-	d.box(Vector3(0,.071,.036),Vector3(1.65,.018,.018),"case_powder",PEARL,.002)
+	d.box(Vector3(0,.071,.0355),Vector3(1.65,.020,.019),"case_powder",PEARL,.002)
 	for side:float in [-1.,1.]:
 		var lamp:=OmniLight3D.new()
 		lamp.position=d._place*Vector3(.48*side,.803,.096)
@@ -97,7 +99,7 @@ static func _lighting(d) -> void:
 
 static func _gallery(d) -> void:
 	for i in 3:
-		var p:=Vector3(-.66+i*.336,2.095,.043)
+		var p:=Vector3(-.66+i*.336,2.095,.0395)
 		d.box(p,Vector3(.289,.432,.026),"case_powder",PEARL,.004)
 		d.panel(p+F*.0132,R*.271,-U*.411,"eclipse_prints",Color.WHITE,Rect2((i+.005)/3.,.004,.33,.992))
 	d.box(Vector3(-.316,1.533,.134),Vector3(1.076,.03,.214),"case_powder",PEARL,.004)
@@ -119,18 +121,21 @@ static func _gallery(d) -> void:
 		for j in 17:
 			d.ring(guard+dir*(.016+.012*j),dir,.014,.0016,"enamel",Color("afa9b1"),12,4)
 	d._moving_end()
-	d.box(Vector3(.575,2.12,.128),Vector3(.58,.029,.202),"case_powder",PEARL,.005)
+	d.box(Vector3(.575,2.12,.1275),Vector3(.58,.029,.202),"case_powder",PEARL,.005)
 	d.box(Vector3(.575,2.104,.146),Vector3(.506,.004,.013),"bulb",Color("ffe6d2"))
-	_vine(d,Vector3(.358,2.135,.145),.625)
+	_vine(d,Vector3(.358,2.1345,.145),.625)
 	_vine(d,Vector3(-.809,1.548,.147),.47)
 	d._moving_begin("Headsets")
-	d.box(Vector3(.593,1.759,.045),Vector3(.47,.517,.028),"case_powder",PEARL,.005)
+	d.box(Vector3(.593,1.759,.041),Vector3(.47,.517,.028),"case_powder",PEARL,.005)
 	for i in 15:
 		for j in 16:
-			d.box(Vector3(.383+i*.03,1.533+j*.03,.0595),Vector3(.005,.005,.001),"rubber",EDGE)
-	for x:float in [.49,.693]:
+			d.box(Vector3(.383+i*.03,1.533+j*.03,.0555),Vector3(.005,.005,.001),"rubber",EDGE)
+	for x:float in [.48,.706]:
 		var p:=Vector3(x,1.74,.153)
-		d.cylinder(p+U*.113-F*.098,p+U*.113+F*.036,.009,"metal",EDGE,12)
+		var pin:=p+U*.109
+		d.cylinder(pin-F*.105,pin+F*.026,.009,"metal",EDGE,16)
+		d.cylinder(pin+F*.022,pin+F*.032,.017,"metal",Color("adb0bc"),20)
+		d.cylinder(pin+F*.032,pin+F*.033,.008,"rubber",EDGE,16)
 		var arc:=PackedVector3Array()
 		for j in 25:
 			var a:=PI*j/24.

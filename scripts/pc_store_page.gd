@@ -4,8 +4,10 @@ const Store=preload("res://scripts/pc_store.gd")
 const Kit=preload("res://scripts/career_home_kit.gd")
 const Housing=preload("res://scripts/housing.gd")
 const VIOLET:=Color("b89bff")
-const COLORS:=[Kit.MUTED,Color("94c5ff"),Color("e5edf8"),Kit.ACCENT,VIOLET]
-const FILLS:=[Kit.RAISED,Color("172942"),Color("253041"),Color("113039"),Color("282440")]
+const TILE:=Color("192538")
+const SELECTED:=Color("2a2745")
+const SELECTED_EDGE:=Color("64558e")
+const OWNED:=Color("103337")
 
 var game:Control
 var content:=BoxContainer.new()
@@ -14,6 +16,7 @@ var picture:=TextureRect.new()
 var balance:Label
 var status:Label
 var caption:Label
+var total:Label
 var package_button:Button
 var secondary_button:Button
 var package_cost:=0
@@ -45,26 +48,34 @@ func _ready() -> void:
 	balance=_text(header,"",26,Kit.ACCENT,true)
 	content.add_theme_constant_override("separation",22)
 	add_child(content)
-	var left:=_panel(content,Color("101624"),24)
+	var left:=_panel(content,Kit.PANEL,20)
 	left.get_parent().size_flags_stretch_ratio=.57
-	_text(left,"ПРЕДПРОСМОТР СЕТАПА",17,VIOLET,true)
-	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	picture.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	left.add_child(picture)
 	left.add_child(preview_tabs)
 	preview_tabs.add_theme_constant_override("separation",9)
 	for t in range(1,Store.MAX_TIER+1):
 		_tab(preview_tabs,"Т%d · %s"%[t,Store.TIERS[t]],_preview.bind(t))
-	caption=_text(left,"",24,Kit.INK,true)
+	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	picture.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	left.add_child(picture)
+	var summary:=_row(left)
+	caption=_text(summary,"",25,Kit.INK,true)
+	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	total=_text(summary,"",28,Kit.INK,true)
 	var actions:=_row(left)
 	_tab(actions,"",_buy_package)
 	package_button=actions.get_child(0)
+	package_button.add_theme_stylebox_override("normal",Kit.skin(VIOLET,Kit.CLEAR,10))
+	package_button.add_theme_stylebox_override("hover",Kit.skin(VIOLET.lightened(.13),Kit.CLEAR,10))
+	package_button.add_theme_stylebox_override("disabled",Kit.skin(TILE,Kit.EDGE,10))
+	package_button.add_theme_color_override("font_color",Kit.BG)
+	package_button.add_theme_color_override("font_hover_color",Kit.BG)
+	package_button.add_theme_color_override("font_disabled_color",Kit.MUTED)
 	_tab(actions,"Второй монитор",_toggle_screen)
 	secondary_button=actions.get_child(1)
 	secondary_button.add_theme_stylebox_override("normal",Kit.skin(Kit.RAISED,Kit.EDGE,10))
-	_note(left,"Улучшай поэтапно или сразу выбирай нужный уровень. Цена уже учитывает купленные детали.")
-	_note(left,"При переезде вся техника и мебель останутся с тобой.")
+	_note(left,"Цены уже учитывают купленные детали.\nПри переезде техника и мебель останутся с тобой.")
 	var right:=_panel(content,Kit.PANEL,20)
 	right.add_child(categories)
 	categories.add_theme_constant_override("separation",10)
@@ -86,7 +97,7 @@ func _ready() -> void:
 
 func _layout() -> void:
 	content.vertical=size.x<1830
-	picture.custom_minimum_size.y=290 if content.vertical else 370
+	picture.custom_minimum_size.y=480 if content.vertical else 370
 
 func _panel(parent:Control,fill:Color,padding:int) -> VBoxContainer:
 	var panel:=PanelContainer.new()
@@ -140,21 +151,21 @@ func _preview(t:int) -> void:
 	preview=t
 	picture.texture=load("res://assets/pc_store/rig-%d.webp"%t)
 	_highlight(preview_tabs,t-1)
-	package_button.add_theme_stylebox_override("normal",Kit.skin(FILLS[t],COLORS[t],10))
-	package_button.add_theme_color_override("font_color",COLORS[t])
-	_update_caption(Store.equipment(game.career))
+	_refresh()
 
 func _update_caption(gear:Dictionary) -> void:
 	package_cost=Store.price(gear,Store.PACKAGES[preview],preview)
 	package_button.visible=package_cost>0
-	package_button.text="Купить комплект Т%d"%preview
-	package_button.disabled=package_cost>Housing.balance(game.career)
+	var missing:=package_cost-Housing.balance(game.career)
+	package_button.disabled=missing>0
+	package_button.text="Не хватает "+_money(missing) if missing>0 else "Купить комплект Т%d"%preview
 	var screens:="2 монитора" if preview==4 else "1 монитор"
-	package_button.tooltip_text="Не хватает "+_money(package_cost-Housing.balance(game.career)) if package_button.disabled else screens+", ПК и всё рабочее место"
+	package_button.tooltip_text=screens+", ПК и всё рабочее место"
 	secondary_button.visible=gear.has("secondary")
 	secondary_button.text="Вернуть второй экран" if game.career.get("secondary_stored",false) else "Убрать второй экран"
 	package_button.get_parent().visible=package_button.visible or secondary_button.visible
-	caption.text=Store.TIERS[preview]+"  ·  "+screens+"  ·  "+(_money(package_cost) if package_cost>0 else "Собрано")
+	caption.text="Комплект «%s»  ·  %s"%[Store.TIERS[preview],screens]
+	total.text=_money(package_cost) if package_cost>0 else "Собрано"
 
 func _buy_package() -> void:
 	if package_cost>0:_ask(Store.PACKAGES[preview],preview,package_cost)
@@ -187,7 +198,7 @@ func _process(delta:float) -> void:
 func _refresh(message:="") -> void:
 	var gear:=Store.equipment(game.career)
 	var wallet:=Housing.balance(game.career)
-	var values:=[gear,wallet,parts,game.career.get("secondary_stored",false)]
+	var values:=[gear,wallet,parts,preview,game.career.get("secondary_stored",false)]
 	if values==signature and message.is_empty():return
 	signature=values
 	balance.text="Баланс   "+_money(wallet)
@@ -198,7 +209,9 @@ func _refresh(message:="") -> void:
 	var headings:=_row(rows)
 	_text(headings,"УСТРОЙСТВО",16,Kit.FAINT,true).custom_minimum_size.x=202
 	for t in range(1,Store.MAX_TIER+1):
-		_text(headings,"%02d   /   %s"%[t,Store.TIERS[t].to_upper()],17,COLORS[t],true,HORIZONTAL_ALIGNMENT_CENTER).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var title:="Т%d · %s"%[t,Store.TIERS[t]]
+		var heading:=_text(headings,title,19,VIOLET if preview==t else Kit.MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
+		heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for id in (Store.PARTS if parts else Store.DEVICES):
 		var line:=_row(rows)
 		var title:=VBoxContainer.new()
@@ -211,7 +224,7 @@ func _refresh(message:="") -> void:
 		if id=="secondary" and current==0:detail="Нет"
 		elif id=="secondary" and game.career.get("secondary_stored",false):detail+=" · убран"
 		if id=="pc" and Store.has_pc(gear) and current==0:detail="Своя сборка"
-		_text(title,detail,16,COLORS[current])
+		_text(title,detail,16,Kit.ACCENT if current>0 else Kit.FAINT)
 		for t in range(1,Store.MAX_TIER+1):_offer(line,gear,id,t,wallet)
 	var tip:="Нажми F6, чтобы увидеть изменения в квартире."
 	status.text=(message+"  " if not message.is_empty() else "")+tip
@@ -223,12 +236,17 @@ func _offer(line:Control,gear:Dictionary,id:String,t:int,wallet:int) -> void:
 	var button:=Button.new()
 	button.name="Offer_%s_%d"%[id,t]
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size.y=83 if parts else 92
+	button.custom_minimum_size.y=80 if parts else 93
 	button.disabled=price<=0 or price>wallet
 	button.mouse_default_cursor_shape=Control.CURSOR_ARROW if button.disabled else Control.CURSOR_POINTING_HAND
-	button.add_theme_stylebox_override("normal",Kit.skin(FILLS[t],Kit.EDGE,12))
-	button.add_theme_stylebox_override("hover",Kit.skin(FILLS[t].lightened(.1),COLORS[t],12))
-	button.add_theme_stylebox_override("disabled",Kit.skin(FILLS[t] if installed else Kit.BG,COLORS[t] if installed else Kit.EDGE,12))
+	var selected:=t==preview
+	var fill:=SELECTED if selected else TILE
+	var edge:=SELECTED_EDGE if selected else Kit.EDGE
+	button.add_theme_stylebox_override("normal",Kit.skin(fill,edge,10))
+	button.add_theme_stylebox_override("hover",Kit.skin(SELECTED.lightened(.08),VIOLET,10))
+	button.add_theme_stylebox_override("pressed",Kit.skin(SELECTED,VIOLET,10))
+	var inactive:=SELECTED.darkened(.22) if selected else Kit.BG
+	button.add_theme_stylebox_override("disabled",Kit.skin(OWNED if installed else inactive,Kit.ACCENT if installed else edge,10))
 	button.pressed.connect(_ask.bind(id,t,price))
 	line.add_child(button)
 	var stack:=VBoxContainer.new()
@@ -236,15 +254,22 @@ func _offer(line:Control,gear:Dictionary,id:String,t:int,wallet:int) -> void:
 	stack.alignment=BoxContainer.ALIGNMENT_CENTER
 	button.add_child(stack)
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.offset_left=6
+	stack.offset_right=-6
+	stack.add_theme_constant_override("separation",1)
 	var spec:String=Store.PRODUCTS[id][2][t-1]
 	button.tooltip_text="Не хватает "+_money(price-wallet) if price>wallet else spec
-	var description:=_text(stack,spec,17,Kit.MUTED if button.disabled else Kit.INK,false,HORIZONTAL_ALIGNMENT_CENTER)
+	var description:=_text(stack,spec,17,Kit.MUTED if button.disabled and not installed else Kit.INK,false,HORIZONTAL_ALIGNMENT_CENTER)
 	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	# Keep prices on a common baseline, including two-line descriptions.
+	description.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	stack.offset_bottom=-5 if parts else -10
 	if t==2 and id=="keyboard":button.tooltip_text+="\nIO Type 68 Magnetic Pro Wireless · магнитные переключатели"
 	if t==2 and id=="desk":button.tooltip_text+="\nСветовые панели, стереоколонки и белый коврик IO 90 × 40 см"
 	var tag:="Установлено" if installed else ("Пройдено" if t<current else _money(price))
 	if installed and id=="secondary" and game.career.get("secondary_stored",false):tag="Куплено"
-	_text(stack,tag,21,Kit.FAINT if button.disabled and not installed else COLORS[t],true,HORIZONTAL_ALIGNMENT_CENTER)
+	var tint:=Kit.FAINT if button.disabled else (VIOLET if selected else Kit.INK)
+	_text(stack,tag,21,Kit.ACCENT if installed else tint,true,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _ask(id:String,t:int,quote:int) -> void:
 	if game.browser_shell._busy():return
@@ -257,14 +282,16 @@ func _ask(id:String,t:int,quote:int) -> void:
 		return
 	pending={"id":id,"tier":t,"price":quote,"day":c.day}
 	if Store.PACKAGES.get(t)==id:
-		var furniture:String=["","Тёмный стол, кресло GL HF","Белый стол с ковриком IO XL, чёрно-белое кресло","Стол с панелями, кресло","Карбоновый стол, кресло с 4D-подлокотниками"][t]
+		var furniture:String=["","Стол б/у с микрофоном, кресло XINBAO","Белый стол с ковриком IO XL, чёрно-белое кресло","Стол с панелями, кресло с высокой спинкой","Именной стол с пультом RGB, кресло с 4D-подлокотниками"][t]
 		var screens:="два монитора" if t==4 else "монитор"
 		confirmation.dialog_text="Собрать «%s» за %s? Останется %s.\n%s, ПК, %s, клавиатура и мышь.\nБолее мощные устройства останутся на месте."%[Store.TIERS[t],_money(quote),_money(Housing.balance(c)-quote),furniture,screens]
 		if t!=4:confirmation.dialog_text+=" Второй экран покупается отдельно."
 		elif c.get("secondary_stored",false):confirmation.dialog_text+=" Второй экран останется убранным."
 	else:
 		confirmation.dialog_text="%s · %s · %s\nКупить за %s? Останется %s."%[Store.PRODUCTS[id][0],Store.TIERS[t],Store.PRODUCTS[id][2][t-1],_money(quote),_money(Housing.balance(c)-quote)]
-	if id=="secondary":confirmation.dialog_text+="\nУстановим слева на кронштейне. Экран покажет игровое время."
+	if id=="secondary":
+		var mount:="подставке" if t==1 else "кронштейне"
+		confirmation.dialog_text+="\nУстановим слева на %s. На экране будут обзор карьеры и игровое время."%mount
 	if id=="pc":confirmation.dialog_text+="\nУлучшим все восемь компонентов до выбранного уровня.\nБолее мощные детали останутся на месте."
 	confirmation.popup_centered()
 

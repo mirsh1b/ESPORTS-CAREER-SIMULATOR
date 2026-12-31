@@ -2,7 +2,7 @@ extends "res://apartment_preview/tiers/high/pc/finish.gd"
 ## Only the Middle room uses these materials. Raw sources survive a clean
 ## project followed by the same import/export fallback as the starter room.
 const Middle:=preload("res://apartment_preview/tiers/middle/middle_palette.gd")
-const OWN:={"display":"desk_screen","post":"desk_post","start":"desk_start","keytops":"keytops_dark"}
+const OWN:={"post":"desk_post","start":"desk_start","keytops":"keytops_dark"}
 const FIXTURE_TEXTURE_ROOT := "res://apartment_preview/tiers/middle/finish/"
 var own_palette:Middle=Middle.new()
 var own_maps:Dictionary={}

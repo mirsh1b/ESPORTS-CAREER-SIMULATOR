@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## Native Godot materials for the bedroom. No external shader/global resource changes.
-## The tournament LCD uses the wallpaper from the supplied setup photograph.
+## Both LCDs start on the in-game browser, including standalone room previews.
 
 const PATH := "res://apartment_preview/room/surface/"
 # Decode the largest paint/print sheets while the geometry is built.
@@ -50,7 +50,6 @@ const FINISH_SHADERS:={
 	"eclipse_alloy":preload("res://apartment_preview/room/eclipse_alloy.gdshader"),
 	"eclipse_nappa":Upholstery,
 	"eclipse_suede":Upholstery,
-	"mono_idle":preload("res://apartment_preview/room/mono_idle.gdshader"),
 	"volt_glass":preload("res://apartment_preview/room/volt_glass.gdshader"),
 	"volt_metal":preload("res://apartment_preview/room/volt_metal.gdshader"),
 	"volt_fabric":preload("res://apartment_preview/room/volt_fabric.gdshader"),
@@ -66,13 +65,6 @@ func finish_material(id:String) -> Material:
 			_hide.shader=preload("res://apartment_preview/room/starter_hide.gdshader")
 			_hide.set_shader_parameter("hide",_image("starter_grain"))
 		return _hide
-	if id=="starter_photo":
-		if not _pool.has(id):
-			var lcd:=ShaderMaterial.new()
-			lcd.shader=preload("res://apartment_preview/room/starter_lcd.gdshader")
-			lcd.set_shader_parameter("photo",_image(id))
-			_pool[id]=lcd
-		return _pool[id]
 	if FINISH_SHADERS.has(id):
 		if not finishes.has(id):
 			var material:=ShaderMaterial.new()
@@ -117,7 +109,6 @@ func _image(id: String) -> Texture2D:
 	var path := PATH + id + ".webp"
 	if id in ["starter_maple","oak_plank_n","oak_plank_r"]:
 		path="res://apartment_preview/tiers/middle/finish/"+("oak_plank" if id=="starter_maple" else id)+".webp"
-	if id=="starter_photo":path="res://assets/pc_store/rig-1.webp"
 	if id=="keytops_dark":path="res://apartment_preview/tiers/middle/finish/keytops_dark.webp"
 	var texture: Texture2D
 	# A fresh unpack has no .ctex cache yet. Reading its source bytes also gives
@@ -259,10 +250,6 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular=.36
 			n="case_powder_detail"
 			m.normal_scale=.11
-		"starter_phone":
-			# Satin screen protector softens the reflection from the monitor.
-			m.roughness=.43
-			m.metallic_specular=.13
 		"starter_lacquer":
 			m.roughness=.365
 			m.metallic_specular=.37
@@ -406,7 +393,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"tournament_sunset","starter_courtyard","eclipse_side","eclipse_main":
+		"starter_courtyard","browser_side":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)
 			m.texture_repeat=false
@@ -429,7 +416,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.roughness = .44
 		"display","post","start":
 			# The actual lit LCD contributes its own light, not a fully white emissive card.
-			m.albedo_texture = _image(id)
+			m.albedo_texture = _image("browser_home" if id=="display" else id)
 			m.albedo_color = Color(.22, .22, .22)
 			m.emission_enabled = true
 			m.emission_texture = m.albedo_texture

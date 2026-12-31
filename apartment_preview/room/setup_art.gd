@@ -33,7 +33,6 @@ static func anchor(node:Node3D,lv:int) -> Dictionary:
 	if lv in [2,3]:
 		var p:=Curved.MONO_P if lv==2 else Curved.WIDE_P
 		center=Vector3(p.z+.04,p.y,1.075-p.x)
-		size.x=size.y*16./9.
 	return {"center":node.to_global(center),"size":size,"normal":node.global_basis.x,
 		"right":-node.global_basis.z,"up":node.global_basis.y}
 
@@ -48,11 +47,6 @@ static func screen(d,lv:int) -> void:
 	var width:=size.x
 	var height:=size.y
 	Mount.primary(d,p,size,lv)
-	if lv in [1,4]:
-		d._moving_begin("Wallpaper")
-		if lv==1:Starter.wallpaper(d,p,size)
-		else:d.panel(p,R*width,-U*height,"eclipse_main")
-		d._moving_end()
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])
 		d.panel(p,R*(width if layer[0]=="Desktop" else height*1.25),-U*height,layer[1])
@@ -188,8 +182,8 @@ static func _edge_lights(d,lv:int) -> void:
 		2:[Color("4ae8ff"),Color("8ab6ff"),Color("c483ff")],
 		3:[Color("ff367a"),Color("e961ff"),Color("525bff")]
 	}[lv]
-	var depth:=.708 if lv==2 else .699
-	var w:=.837 if lv==2 else .85
+	var depth:=.707 if lv==2 else .697
+	var w:=.845 if lv==2 else .87
 	var height:=.733 if lv!=2 else .745
 	var glow:=Node3D.new()
 	glow.name="EdgeLights"
@@ -205,10 +199,10 @@ static func _edge_lights(d,lv:int) -> void:
 		var tint:Color=colours[i*2]
 		d.box(Vector3(s*w,height,.354),Vector3(.005,.007,.688),"edge_rgb",tint)
 		if lv==3:
-			d.box(Vector3(s*.771,.717,.351),Vector3(.006,.006,.681),"edge_rgb",tint)
+			d.box(Vector3(s*.771,.721,.351),Vector3(.006,.006,.681),"edge_rgb",tint)
 		var x:=s*(.578 if lv==2 else .821)
 		if lv!=3:
-			d.box(Vector3(x,1.493,.051),Vector3(.009,1.385,.01),"edge_rgb",tint,.002)
+			d.box(Vector3(x,1.493,.017),Vector3(.009,1.385,.01),"edge_rgb",tint,.002)
 		var lamp:=OmniLight3D.new()
 		lamp.position=d._place*Vector3(.558*s,.598,.506)
 		lamp.light_color=tint

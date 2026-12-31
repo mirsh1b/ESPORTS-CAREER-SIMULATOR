@@ -6,6 +6,7 @@ const Housing = preload("res://scripts/housing.gd")
 var _honors:Script
 const Store=preload("res://scripts/pc_store.gd")
 var installed:Dictionary={}
+const BrowserCapture=preload("res://apartment_preview/room/browser_capture.gd")
 var browser_frame:ImageTexture
 var work:CanvasLayer
 var room_panel:SubViewportContainer
@@ -93,14 +94,27 @@ func _refresh_honors() -> void:
 
 func _capture_browser() -> void:
 	if DisplayServer.get_name()=="headless": return
-	await RenderingServer.frame_post_draw
-	if not is_inside_tree(): return
-	var image:=get_viewport().get_texture().get_image()
-	if image==null or image.is_empty(): return
-	if image.get_width()>1600:
-		image.resize(1600,roundi(1600.0*image.get_height()/image.get_width()),Image.INTERPOLATE_BILINEAR)
-	image.generate_mipmaps()
-	browser_frame=ImageTexture.create_from_image(image)
+	var frame:=await BrowserCapture.main_frame(self)
+	if frame:browser_frame=frame
+
+func _apply_browser() -> void:
+	if not browser_frame:return
+	_desktop().call("set_browser_texture",browser_frame)
+	work.desktop.set_browser_frame(browser_frame)
+
+func _monitor_images() -> void:
+	if DisplayServer.get_name()=="headless":return
+	var room:=apartment
+	if not browser_frame:
+		var frame:=await BrowserCapture.main_frame(self)
+		if room!=apartment or not is_inside_tree() or state!="room":return
+		if not browser_frame:
+			browser_frame=frame
+			_apply_browser()
+	if installed.has("secondary"):
+		var portrait:=await BrowserCapture.portrait(self,game.career)
+		if portrait and is_inside_tree() and room==apartment and state=="room":
+			_desktop().call("set_side_texture",portrait)
 
 func _mark(value:String) -> void:
 	state=value
@@ -111,6 +125,7 @@ func _take_room() -> void:
 	_actor_input_owned(true)
 	room_panel.grab_focus()
 	state="room"
+	_monitor_images()
 	_start_room_clock()
 	_sync_time()
 
@@ -236,7 +251,7 @@ func _return_to_room() -> void:
 			_swap_room(next_room,destination)
 			return
 		actor.call("notice","Не удалось загрузить квартиру. Повтори вход в карьеру.")
-	if browser_frame:_desktop().call("set_browser_texture",browser_frame)
+	_apply_browser()
 	_refresh_honors()
 	_take_room()
 
@@ -405,8 +420,7 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool,rise_f
 	# every live fitting once after the complete room has entered the tree.
 	actor.call("_collect_stations")
 	var desktop:=_desktop()
-	if browser_frame:
-		desktop.call("set_browser_texture",browser_frame)
+	_apply_browser()
 	desktop.call("set_pc_power",true)
 	desktop.call("advance_pc",3.)
 	var camera:=actor.get("camera") as Camera3D
@@ -508,11 +522,7 @@ func _swap_room(next_room:Node3D,id:StringName) -> void:
 	if not is_inside_tree() or ticket!=_tier_changed_at:return
 	tier_sheet.close()
 	actor.set_physics_process(incoming_physics)
-	_actor_input_owned(true)
-	room_panel.grab_focus()
-	_mark("room")
-	_start_room_clock()
-	_sync_time()
+	_take_room()
 
 func _delivery_tick() -> void:
 	if game.clock_step_active: return

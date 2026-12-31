@@ -8,7 +8,7 @@ const REAR:=Vector3.BACK
 const TRIM:=Color("262a33")
 const PEARL:=Color("ecedf5")
 const PIPING:=Color("656d79")
-const CRIMSON:=Color("bc1821")
+const CRIMSON:=Color("a62932")
 const COLS:=64
 const ROWS:=72
 var level:int
@@ -243,6 +243,7 @@ func _back(d) -> void:
 					shade+=.19*exp(-pow((u-.59)*29.,2.))
 				colors.append(leather.darkened(shade))
 		d.drape(points,COLS+1,fabric,tone,Rect2(0,0,1.5,2.7),false,colors,holes)
+		if level==1 and not back:_torn_seam(d,points)
 		if level in [1,2]:
 			_starter_seams(d,points,back)
 			if level==2 and not back:Mono.bolster_seams(d,points,COLS+1)
@@ -322,6 +323,34 @@ func _back(d) -> void:
 			d.pop()
 
 # Follow the actual displaced vertices so the saddle stitch stays on the upholstery.
+# Follow the actual shoulder grid. The exposed backing and curled lip
+# share a torn edge, even where the bolster turns away from the seam.
+func _torn_seam(d,points:PackedVector3Array) -> void:
+	var backing:=PackedVector3Array()
+	var strip:=PackedVector3Array()
+	var fray:=PackedVector3Array()
+	for j in 9:
+		for i in 8:
+			var u:=i/7.
+			var t:=j/8.
+			var edge:=sin(PI*u)
+			var cut:=.25+.16*sin(i*3.1)+.34*sin(i*1.8)
+			var row:=(36+j)*(COLS+1)+4+i
+			var p:=points[row].lerp(points[row+COLS+1],.46+cut*.51)
+			var lift:=edge*(.012+.033*sin(PI*u)+.003*cos(i*4.))
+			var anchor:=p-REAR*.0013
+			backing.append(anchor-UP*(1.-t)*(.001+lift))
+			var flap:=anchor-UP*(lift*(1.-.44*t)+.002*edge*sin(16.*u))
+			flap-=REAR*(.001+edge*(.012*sin(t*PI*.72)+.004*t))
+			strip.append(flap)
+			if j==8:fray.append(flap)
+	d.drape(backing,8,"starter_hide",Color("ac937a"),Rect2(0,0,.19,.28))
+	d.drape(strip,8,"starter_hide",CRIMSON.darkened(.24),Rect2(0,0,.18,.21))
+	d.tube(fray,.00125,"starter_thread",Color("694340"),6)
+	for i in [2,3,5]:
+		var p:=fray[i]
+		d.tube([p,p+Vector3(.002,.003,-.003),p+Vector3(.003,-.009,-.005)],.00052,"starter_thread",Color("d4b491"),5)
+
 func _starter_seams(d,points:PackedVector3Array,back:bool) -> void:
 	var lift:=REAR*(.0011 if back else -.0011)
 	var boundary:=21 if level==1 and not back else 25
@@ -373,8 +402,8 @@ static func _pillow(u:float,a:float,head:bool) -> Vector3:
 
 func _racing_pads(d) -> void:
 	for head:bool in [true,false]:
-		var center:=Vector3(0,.961,.193) if head else Vector3(0,.583,.119)
-		d.push(center,Basis(SIDE,.12 if head else -.08))
+		var center:=Vector3(.005,.948,.186) if head else Vector3(0,.583,.119)
+		d.push(center,Basis(SIDE,.12 if head else -.08)*Basis(REAR,-.073 if head else 0.))
 		var fabric_points:=PackedVector3Array()
 		var tints:=PackedColorArray()
 		for j in 33:
@@ -393,11 +422,11 @@ func _racing_pads(d) -> void:
 			var thread:=PackedVector3Array()
 			for j in 33:thread.append(fabric_points[j*49+24+int(s*15)]-REAR*.0008)
 			Mono.stitch(d,thread,Color("61565a"))
-		Starter.embroidery(d,-REAR*.0435,-SIDE,-UP,"DXRACER",.00128,-.97 if head else 1.61)
+		if not head:Starter.embroidery(d,-REAR*.0435,-SIDE,-UP,"XINBAO",.00127,1.61)
 		d.pop()
 	var crown:=_skin(32,66,false)
 	var down:=(_skin(32,65,false)-_skin(32,67,false)).normalized()
-	Starter.embroidery(d,crown-REAR*.0015,-SIDE,down,"DXRACER",.00152,3.2)
+	Starter.embroidery(d,crown-REAR*.0015,-SIDE,down,"XINBAO",.00163,3.2)
 
 func _mechanism(d) -> void:
 	for s:float in [-1.,1.]:

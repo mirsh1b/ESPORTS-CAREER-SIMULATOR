@@ -63,7 +63,7 @@ func _check() -> void:
 	_press(standing,KEY_E)
 	await physics_frame
 	await physics_frame
-	assert(standing.mode=="walk" and parts.EdgeLights.visible and parts.Wallpaper.visible)
+	assert(standing.mode=="walk" and parts.EdgeLights.visible and parts.Desktop.visible)
 	assert(standing.station("rgb_desk").label=="Выключить RGB")
 	station.set_desk_lamp(false)
 	assert(not parts.ShelfLight.visible and parts.EdgeLights.visible)

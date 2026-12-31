@@ -99,33 +99,32 @@ static func secondary(d,lv:int,half_width:float) -> void:
 		center.x+=curve.MONO_P.x
 		center.z+=curve.MONO_P.z+.023-.255
 		center.y=maxf(center.y,.858+h*.5+bezel(lv))
-	var mount:=center-turn.z*.077
-	var base:=Vector3(-.368,.768,.047)
-	var elbow:=Vector3(-.539,1.043,.125)
-	var coat:=Color("eaeef9") if lv==4 else FRAME
-	d.box(base,Vector3(.076,.026,.097),"metal",coat,.006)
-	d.cylinder(base,base+U*.283,.016,"metal",ALLOY,24)
-	for pair in [[base+U*.244,elbow],[elbow,mount]]:
-		d.cylinder(pair[0],pair[1],.021 if lv==4 else .015,"case_powder" if lv==4 else "metal",coat,16 if lv==4 else 10)
-		d.cylinder(pair[1]-U*.021,pair[1]+U*.021,.021,"metal",ALLOY,24)
-	d.tube([base,base+U*.234,elbow-U*.021,mount-U*.021,center],.0033,"rubber",RUBBER,7,4)
+	if lv==1:
+		preload("res://apartment_preview/room/starter_setup.gd").mount(d,center,turn,true)
+	else:
+		var mount:=center-turn.z*.077
+		var base:=Vector3(center.x,.768,.094) if lv==4 else Vector3(-.368,.768,.049)
+		var elbow:=Vector3(-.539,1.043,.125)
+		var coat:=Color("eaeef9") if lv==4 else FRAME
+		if lv==4:
+			d.shade(base-U*.0124,.145,.143,.61)
+			d.cylinder(base+U*.013,base+U*.02,.03,"metal",ALLOY,26)
+		d.box(base,Vector3(.104 if lv==4 else .076,.026,.097),"metal",coat,.006)
+		d.cylinder(base,base+U*.283,.020 if lv==4 else .016,"metal",coat if lv==4 else ALLOY,24)
+		for pair in [[base+U*.244,elbow],[elbow,mount]]:
+			d.cylinder(pair[0],pair[1],.021 if lv==4 else .015,"case_powder" if lv==4 else "metal",coat,16 if lv==4 else 10)
+			d.cylinder(pair[1]-U*.021,pair[1]+U*.021,.021,"metal",ALLOY,24)
+		d.tube([base,base+U*.234,elbow-U*.021,mount-U*.021,center],.0033,"rubber",RUBBER,7,4)
 	d.push(center,turn)
 	chassis(d,Vector3.ZERO,w,h,lv)
-	d.cylinder(-F*.08,-F*.056,.023,"metal",FRAME,20)
+	if lv!=1:d.cylinder(-F*.08,-F*.056,.023,"metal",FRAME,20)
 	# A separate powered layer leaves the browser and its pointer on display one.
 	d._moving_begin("Portrait")
-	if lv==4:
-		d.panel(Vector3.ZERO,R*w,-U*h,"eclipse_side")
-		d._moving_end()
-		d.pop()
-		return
 	var panel:=MeshInstance3D.new()
 	var quad:=QuadMesh.new()
 	quad.size=Vector2(w,h)
 	panel.mesh=quad
-	var material:=ShaderMaterial.new()
-	material.shader=preload("res://apartment_preview/room/side_display.gdshader")
-	panel.material_override=material
+	panel.material_override=d.mats.get_surface("browser_side")
 	panel.transform=d._place
 	panel.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	d.root.add_child(panel)
@@ -133,9 +132,9 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	clock.name="SideClock"
 	clock.font=preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 	clock.font_size=96
-	clock.pixel_size=h*.00093
+	clock.pixel_size=h*.00050
 	clock.outline_size=0
-	clock.position=Vector3(0,h*.292,.001)
+	clock.position=Vector3(0,-h*.441,.001)
 	clock.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	panel.add_child(clock)
 	d._moving_end()
@@ -144,16 +143,19 @@ static func secondary(d,lv:int,half_width:float) -> void:
 # Replace the obstructing freestanding lamp and speakers with a bar light
 # and a low soundbar. The rocker remains at the fixed hand contact point.
 static func accessories(d) -> void:
-	var base:=Vector3(-.609,.766,.214)
+	var base:=Vector3(-.609,.765,.214)
 	d.box(base,Vector3(.106,.02,.08),"metal",ALLOY,.006)
 	d._moving_begin("Rocker")
 	d.cylinder(base+U*.01,base+U*.023,.011,"metal",FRAME,18)
 	d._moving_end()
 	var emitter:=Vector3(0,1.358,.289)
-	if d.gear.get("monitor")==4:emitter.y=1.316
 	if d.gear.get("monitor")==4:
-		d.box(Vector3(0,1.3,.25),Vector3(.064,.025,.048),"metal",FRAME,.004)
-		d.box(Vector3(0,1.314,.261),Vector3(.052,.012,.06),"metal",FRAME,.004)
+		emitter.y=1.312
+		# Rear jaw, bridge over the bezel and visible retaining lip.
+		d.box(Vector3(0,1.284,.236),Vector3(.064,.043,.022),"metal",FRAME,.004)
+		d.box(Vector3(0,1.3,.263),Vector3(.069,.014,.056),"metal",FRAME,.003)
+		d.box(Vector3(0,1.295,.265),Vector3(.059,.009,.007),"rubber",RUBBER,.001)
+		d.box(emitter,Vector3(.052,.024,.037),"metal",ALLOY,.004)
 	else:
 		d.tube([base,Vector3(-.634,.786,.035),Vector3(-.634,1.352,.035),
 			Vector3(0,1.352,.035),emitter],.007,"metal",FRAME,12)
@@ -186,7 +188,7 @@ static func accessories(d) -> void:
 		d.set_lamp(true)
 		return
 	d.set_lamp(true)
-	d.box(Vector3(0,.785,.335),Vector3(.437,.058,.068),"plastic",FRAME,.015)
+	d.box(Vector3(0,.784,.335),Vector3(.437,.058,.068),"plastic",FRAME,.015)
 	for x:float in [-.159,-.095,.095,.159]:
 		d.cylinder(Vector3(x,.785,.366),Vector3(x,.785,.37),.023,"speaker_cone",RUBBER,24)
 		d.ring(Vector3(x,.785,.371),F,.022,.001,"metal",ALLOY,24,5)

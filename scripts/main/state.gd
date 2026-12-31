@@ -17,7 +17,6 @@ const MatchAnalysis = preload("res://scripts/match_analysis.gd")
 const Memories = preload("res://scripts/career_memories.gd")
 const PlayerMail = preload("res://scripts/player_mail.gd")
 const CareerNetwork = preload("res://scripts/career_network.gd")
-const MailUI = preload("res://scripts/player_mail_ui.gd")
 var mail_filter := "ALL"
 var mail_selected := 0
 var mail_page := 0
@@ -47,7 +46,6 @@ var browser_shell: VBoxContainer
 var browser_state := {}
 var cyber_dashboard_script
 var cyber_dashboard_checked := false
-const CyberCareer = preload("res://scripts/cyber_career_ui.gd")
 const DynamicCareer = preload("res://scripts/dynamic_career.gd")
 const BuildInfo = preload("res://scripts/build_info.gd")
 const ContractData = preload("res://scripts/career_contract_data.gd")

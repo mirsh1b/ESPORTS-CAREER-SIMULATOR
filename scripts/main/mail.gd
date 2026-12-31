@@ -71,7 +71,7 @@ func _mail_mix_action(action: String,id: int,key: String,expires: int) -> void:
 		_mail_refresh()
 		return
 	if action=="accept":
-		var gate:=State.MailUI.mix_gate(scene)
+		var gate: String=State.Views.MailUI.mix_gate(scene)
 		if not gate.is_empty():
 			# The letter renders the live reason; never pin a stale failure above it.
 			_mail_refresh()
@@ -156,7 +156,7 @@ func _mail_clock_revision() -> int:
 	if scene.mail_selected!=0:
 		var letter:=State.PlayerMail.find(scene.career,scene.mail_selected)
 		if not letter.is_empty():
-			reader=[scene.mail_selected,scene.room_open,scene.role_selecting,scene.dm_waiting,State.MailUI.Links.destination(scene,letter)]
+			reader=[scene.mail_selected,scene.room_open,scene.role_selecting,scene.dm_waiting,State.Views.MailUI.Links.destination(scene,letter)]
 			# Availability of a mix, a friend request or a trial can change
 			# without changing its letter. Preserve periodic action checks.
 			if not State.PlayerMail.opportunity(scene.career,letter).is_empty() or letter.get("subject","")=="EXPIRY_REMINDER":
@@ -166,12 +166,13 @@ func _mail_clock_revision() -> int:
 func _build_inbox() -> void:
 	# Mail provides its own title, scoped theme and scrolling reading pane.
 	scene.shell_topbar.hide()
-	scene.shell_background.color=State.MailUI.BG
-	scene.page_container.theme=State.MailUI.platform_theme()
+	var mail: Variant=State.Views.MailUI
+	scene.shell_background.color=mail.BG
+	scene.page_container.theme=mail.platform_theme()
 	scene.page_scroll.theme=scene.page_container.theme
-	scene.page_scroll.add_theme_stylebox_override("panel",State.MailUI.paint(State.MailUI.BG))
+	scene.page_scroll.add_theme_stylebox_override("panel",mail.paint(mail.BG))
 	scene.page_container.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var margin := scene.page_container.get_parent() as MarginContainer
 	if is_instance_valid(margin): margin.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	State.MailUI.build(scene,scene.page_container)
+	mail.build(scene,scene.page_container)
 	scene.set_meta("mail_clock_revision",_mail_clock_revision())

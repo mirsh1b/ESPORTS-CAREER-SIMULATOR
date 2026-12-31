@@ -228,18 +228,24 @@ static func _parse_owned(bytes: PackedByteArray) -> Dictionary:
 	var fast:=NativeArchiveRead.try_json(bytes)
 	return _parse_fragment(bytes) if fast.is_empty() else fast
 
-static func _compact_live_field(parsed: Dictionary,key: String) -> void:
+static func _restore_field(parsed: Dictionary,key: String,marked: bool,owned: bool,cache: MatchIdentities.PackedBoards) -> bool:
+	var wire: Variant=null
+	if marked:
+		if cache!=null and key==MatchIdentities.ARCHIVE and parsed.get(key) is Dictionary:
+			wire=parsed[key].get(MatchIdentities.FIELD)
+		if not Blocks.restore(parsed,owned): return false
+	if cache==null: return true
 	# Release duplicates and old daily dictionaries before the roster grows,
 	# including when low memory forces the field onto the serial reader.
-	if key==MatchIdentities.ARCHIVE: MatchIdentities.compact_owned(parsed)
+	if key==MatchIdentities.ARCHIVE: MatchIdentities.compact_owned(parsed,cache,wire)
 	elif key in DailyPages.MODES: DailyPages.compact_mode(parsed.get(key))
+	return true
 
-static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool,chemistry: ChemistryRestore,live: bool) -> Dictionary:
+static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool,chemistry: ChemistryRestore,cache: MatchIdentities.PackedBoards) -> Dictionary:
 	var parsed:=_parse_archive_or_fragment(key,bytes,native_archive,resident,true)
-	if Blocks.marked(bytes) and not Blocks.restore(parsed,true): return {}
+	if not _restore_field(parsed,key,Blocks.marked(bytes),true,cache): return {}
 	if chemistry!=null and key==ChemistryRestore.Chemistry.FIELD and parsed.get(key) is Dictionary:
 		chemistry.build(parsed[key])
-	if live: _compact_live_field(parsed,key)
 	return parsed
 
 # Only the private slot loader owns the decoded histories. Each worker
@@ -288,6 +294,7 @@ class TableQueue:
 	var lazy:=false
 	var background:=false
 	var live:=false
+	var identity_blocks: MatchIdentities.PackedBoards
 	var field_limit:=2
 	var chemistry: ChemistryRestore
 	var budget: LoadBudget
@@ -492,6 +499,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		queue.link=rehydrate==Derived.relink_knowledge
 		queue.lazy=queue.link and on_players.get_object().compact
 		queue.live=queue.lazy and on_players.get_object().live
+		if queue.live: queue.identity_blocks=MatchIdentities.PackedBoards.new()
 		queue.background=defer_fields and (queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
 		# A mature Windows career is allocator/memory-bandwidth bound.
 		# On mid-sized desktops leave room for the history workers.
@@ -521,6 +529,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		return _read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident,false,budget)
 	if not verified_end: return {}
 	if result.is_empty() or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
+	if queue!=null and queue.live: on_players.get_object().identity_blocks=queue.identity_blocks
 	return result
 
 static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: CheckpointDigest,ctx: CheckpointDigest,pipe: VerifiedReadPipe,on_players: Callable=Callable(),allow_resident: bool=false,queue: TableQueue=null,budget: LoadBudget=null) -> Dictionary:
@@ -613,7 +622,8 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				part=literals.original_bytes(part,true)
 				literals=null
 				tail=_parse_fragment(part)
-			if tables and Blocks.marked(part) and not Blocks.restore(tail,queue!=null): return {}
+			if seen.has(current_key): return {}
+			if tables and not _restore_field(tail,current_key,Blocks.marked(part),queue!=null,queue.identity_blocks if queue!=null else null): return {}
 			if queue!=null and not queue.flush(batches,on_players): return {}
 			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches,on_players,link): return {}
 			part=PackedByteArray()
@@ -630,7 +640,9 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 		if part.size()>1 and count>quote+1 and block[0]==44 and block[quote]==34 and (not tables or block[1]==9):
 			var next_key:=_frame_field(block,quote)
 			if not next_key.is_empty() and (tables or next_key>current_key) and (tables or _short_section_frame(part,previous_size)):
+				if seen.has(current_key): return {}
 				part.append(125)
+				var cache:=queue.identity_blocks if queue!=null else null
 				# Independent fields use the same archive decoder in a worker.
 				# Keep custom callbacks and low-memory devices serial.
 				var defer:=queue!=null and queue.background and current_key not in Rows.FIELDS and literals==null
@@ -646,7 +658,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 						if not queue.join_field(result): return {}
 					if budget!=null and not budget.check(): return {}
 				if defer:
-					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry if not seen.has(current_key) else null,queue.live))
+					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry,cache))
 					# _take_fragment reserves this position. join_field replaces
 					# the placeholder only after checking the exact single key.
 				var section: Dictionary={current_key:null} if defer else (_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident,queue!=null))
@@ -657,8 +669,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					literals=null
 					section=_parse_fragment(part)
 				if not section.is_empty():
-					if tables and not defer and Blocks.marked(part) and not Blocks.restore(section,queue!=null): return {}
-					if not defer and queue!=null and queue.live: _compact_live_field(section,current_key)
+					if tables and not defer and not _restore_field(section,current_key,Blocks.marked(part),queue!=null,cache): return {}
 					if queue!=null and not queue.flush(batches,on_players): return {}
 					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches,on_players,link): return {}
 					# Release the raw bytes before restoring shared references.

@@ -1,6 +1,7 @@
 extends RefCounted
 const WorldLinks=preload("res://scripts/save_manager/world_links.gd")
 const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
+const MatchIdentities=preload("res://scripts/save_manager/match_identity_snapshot.gd")
 
 # Development replaces a whole daily sample, including for late settlements.
 # Form only appends events. Keep both arrays mutable and private to each owner.
@@ -127,6 +128,9 @@ class Restore:
 	var received:=false
 	var compact:=false
 	var live:=false
+	# Non-null only after every live field was processed and the reader
+	# accepted the complete stream, including its final digest.
+	var identity_blocks: MatchIdentities.PackedBoards
 	var chemistry: ChemistryRestore
 
 	func submit(players: Array) -> void:

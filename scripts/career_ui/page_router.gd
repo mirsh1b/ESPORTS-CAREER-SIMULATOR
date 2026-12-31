@@ -1,6 +1,5 @@
 extends RefCounted
 
-const PersonalNews = preload("res://scripts/personal_news.gd")
 const CyberDesign = preload("res://scripts/cyber_design.gd")
 const FaceitAccounts = preload("res://scripts/faceit_accounts.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
@@ -23,7 +22,7 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 			ui._build_faceit()
 		"ACHIEVEMENTS":
 			ui.top_title.text = "Грани · Достижения"
-			var collection := preload("res://scripts/grani/page.gd").new()
+			var collection: Control = Views.GraniPage.new()
 			ui.page_container.add_child(collection)
 			collection.build(ui)
 		"CS_UPDATES":
@@ -76,7 +75,7 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 			Views.DarknetUI.open_site(ui)
 		"DELIVERY":
 			ui.top_title.text = "Доставка еды"
-			var delivery := preload("res://scripts/delivery/page.gd").new()
+			var delivery: Control = Views.DeliveryPage.new()
 			delivery.game = ui
 			ui.page_container.add_child(delivery)
 		"PC_STORE":
@@ -112,7 +111,7 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 			ui._build_calendar()
 		"NEWS":
 			ui.top_title.text = "LINK · ЛИЧНЫЕ СОБЫТИЯ"
-			PersonalNews.build(ui,Views.FaceitUI.link_page(ui,"NEWS"))
+			Views.PersonalNews.build(ui,Views.FaceitUI.link_page(ui,"NEWS"))
 		"INBOX":
 			ui.top_title.text = "ПОЧТА"
 			ui._build_inbox()

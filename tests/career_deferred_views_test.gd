@@ -10,7 +10,8 @@ func _run() -> void:
 	# scene must not pull the heavy, optional sites into its dependency tree.
 	var career:=load("res://scenes/main.tscn") as PackedScene
 	assert(career!=null)
-	for path in ["aim_hub_ui","cybershoke_ui","faceit_ui","tournament_ui","pro_stats_ui","career_ui/settings"]:
+	for path in ["aim_hub_ui","cybershoke_ui","faceit_ui","tournament_ui","pro_stats_ui","career_ui/settings",
+			"grani/page","delivery/page","personal_news","player_mail_ui","cyber_career_ui","scrim_live","pro_live_match_ui"]:
 		assert(not ResourceLoader.has_cached("res://scripts/"+path+".gd"),path)
 	# Interrupt prefetch with navigation, then leave while a second
 	# request may still be active. A later scene can open all tabs again.
@@ -29,9 +30,11 @@ func _run() -> void:
 		Views.StatsUI,Views.ClubMarketUI,Views.TournamentUI,Views.AwardsUI,
 		Views.FaceitSeasonUI,Views.CareerSettings,Views.ContractsWorkspace,
 		Views.AimDevelopmentUI,Views.AimTrainingBoard,Views.MatchRoomView,
-		Views.MatchBoard,Views.QueueView,Views.LiveCenter,Views.IncidentDialog,Views.RoleDialog]
+		Views.MatchBoard,Views.QueueView,Views.LiveCenter,Views.IncidentDialog,Views.RoleDialog,
+		Views.GraniPage,Views.DeliveryPage,Views.PersonalNews,Views.MailUI,Views.CyberCareer,Views.ScrimLive]
 	for site in sites:
 		assert(site is Script and site.can_instantiate())
+		assert(is_same(Views._scripts.get(site.resource_path),site),site.resource_path)
 	assert(is_same(sites[0],Views.AimUI) and is_same(sites[1],Views.DMUI))
 	print("PASS career scene and ",sites.size()," deferred views")
 	quit()

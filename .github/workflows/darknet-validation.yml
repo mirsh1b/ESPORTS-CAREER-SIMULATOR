@@ -40,22 +40,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p test-output
-          godot --headless --path . --import 2>&1 | tee test-output/import.log
-          timeout 120s godot --headless --path . --script res://tests/compile_all.gd -- --include-tests 2>&1 | tee test-output/compile.log
+          godot --headless --audio-driver Dummy --path . --import 2>&1 | tee test-output/import.log
+          timeout 120s godot --headless --audio-driver Dummy --path . --script res://tests/compile_all.gd -- --include-tests 2>&1 | tee test-output/compile.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script' test-output/*.log; then exit 1; fi
           grep -F 'PASS: all production scripts loaded' test-output/compile.log
       - name: Accounts, escrow, NPCs and actual LIVE duo
         run: |
           set -euo pipefail
-          for test in darknet_whole_dollars_test darknet_shift_plan_test darknet_detailed_stats_test darknet_lifetime_stats_test darknet_work_history_test darknet_business_test darknet_market_status_test darknet_finance_chart_test darknet_worker_policy_test darknet_executor_directory_test darknet_trade_test darknet_followers_transfer_test darknet_service_test darknet_service_terms_test darknet_contract_panel_test darknet_order_ledger_test darknet_customer_test darknet_npc_test darknet_duo_rules_test darknet_duo_integration_test live_faceit_test npc_parties_integration darknet_ui_test; do
-            timeout 300s godot --headless --path . --script "res://tests/${test}.gd" 2>&1 | tee "test-output/${test}.log"
+          for test in darknet_whole_dollars_test darknet_shift_plan_test darknet_detailed_stats_test darknet_lifetime_stats_test darknet_work_history_test darknet_business_test darknet_market_status_test darknet_finance_chart_test darknet_worker_policy_test darknet_executor_directory_test darknet_trade_test darknet_followers_transfer_test darknet_service_test darknet_account_return_test darknet_service_terms_test darknet_contract_panel_test darknet_order_ledger_test darknet_customer_test darknet_npc_test darknet_duo_rules_test darknet_duo_integration_test live_faceit_test npc_parties_integration darknet_ui_test; do
+            timeout 300s godot --headless --audio-driver Dummy --path . --script "res://tests/${test}.gd" 2>&1 | tee "test-output/${test}.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' "test-output/${test}.log"; then exit 1; fi
             grep -F 'PASS' "test-output/${test}.log"
           done
       - name: Capture actual DARKNET interface at 1280x720
         run: |
           set -euo pipefail
-          timeout 300s xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --path . --script res://tests/darknet_ui_test.gd -- --screenshots 2>&1 | tee test-output/darknet-graphical.log
+          timeout 300s xvfb-run -a -s "-screen 0 1280x720x24" godot --audio-driver Dummy --rendering-method gl_compatibility --path . --script res://tests/darknet_ui_test.gd -- --screenshots 2>&1 | tee test-output/darknet-graphical.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/darknet-graphical.log; then exit 1; fi
           grep -F 'PASS: darknet browser route' test-output/darknet-graphical.log
           for name in boost work boosters messages deals market sell risks; do test -s "test-output/darknet_$name.png"; done

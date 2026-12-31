@@ -205,16 +205,17 @@ static func action(c: Dictionary, kind: String, token: String, persist: Callable
 	var bid:=kind in ["bid","bid_flexible"]
 	# Never replace an owned career while a cooperative writer still holds
 	# its live branches. Autonomous assignment does not use this UI entry point.
-	if bid or kind=="accept":
-		if c.has(Checkpoint.CALENDAR_KEY): return Helpers._reject(feedback,"Дождись конца текущего шага игрового времени и повтори отклик.")
-		if c.has(Checkpoint.KEY): return Helpers._reject(feedback,"Дождись завершения текущей операции и повтори отклик.")
+	var returning:=kind in ["claim","cancel"]
+	var taking:=bid or kind=="accept"
+	if (taking or returning) and Checkpoint.blocked(c):
+		return Helpers._reject(feedback,"Дождись завершения текущего шага и повтори действие.")
 	if Accounts.session_busy(c): return Helpers._reject(feedback,"Сначала выйди из очереди или заверши матч FACEIT.")
 	# The fast retry guard is read-only. Availability and social migration
 	# must run on the staged career, never on a failed live transaction.
 	if kind in ["duo","invite_duo"] and Duo.decision(c.get("darknet_service",{}).get("active",{}),Accounts.owner_id(token),int(c.get("day",1)))!="": return false
 	var profile:=kind in ["register","update_claim"]
-	var narrow:=(profile or bid) and _can_preview(c,persist)
-	var staged:=_preview(c,bid) if narrow else c.duplicate(true)
+	var narrow:=(profile or taking or returning) and _can_preview(c,persist)
+	var staged:=_preview(c,taking) if narrow else c.duplicate(true)
 	var ok := false
 	if profile:
 		var registered := player_registered(staged)
@@ -224,20 +225,19 @@ static func action(c: Dictionary, kind: String, token: String, persist: Callable
 		var flexible:=kind=="bid_flexible"
 		var terms:=_winning_bid(staged,token,flexible,feedback)
 		if terms.is_empty(): return false
-		# Detach every write target before the first transfer. These two large
-		# archives are never used or modified by a loan. Do not edit live c.
-		staged.erase("world_prehistory")
-		staged.erase("profile_match_archive")
-		staged=staged.duplicate(true)
-		for key in ["world_prehistory","profile_match_archive"]:
-			if c.has(key): staged[key]=c[key]
-		ok=Helpers.accept(staged,token,int(terms["quote"]),int(terms["due"]),flexible,feedback)
+		ok=Helpers.accept(staged,token,int(terms["quote"]),int(terms["due"]),flexible,feedback,true)
 	elif bid:
 		ok=compete(staged,token,kind=="bid_flexible",feedback)
 	elif kind=="accept":
-		ok=Helpers.accept(staged,token,-1,-1,false,feedback)
+		ok=Helpers.accept(staged,token,-1,-1,false,feedback,narrow)
+	elif returning:
+		if narrow:
+			var active: Dictionary=state(staged)["active"]
+			if active.is_empty(): return false
+			Helpers.detach_loan(staged,str(active["client"]),true)
+		ok=close(staged,kind=="claim")
 	else:
-		ok = Helpers.add_helper(staged,token) if kind=="duo" else Helpers.invite_helper(staged,token) if kind=="invite_duo" else Helpers.release_helper(staged) if kind=="release_duo" else Clients.rebind_player_helper(staged,token) if kind=="rebind_duo" else Contracts.request_extension(staged,state(staged)["active"],"you",int(staged.get("day",1))) if kind=="extend" else close(staged,kind=="claim") if kind in ["claim","cancel"] else false
+		ok = Helpers.add_helper(staged,token) if kind=="duo" else Helpers.invite_helper(staged,token) if kind=="invite_duo" else Helpers.release_helper(staged) if kind=="release_duo" else Clients.rebind_player_helper(staged,token) if kind=="rebind_duo" else Contracts.request_extension(staged,state(staged)["active"],"you",int(staged.get("day",1))) if kind=="extend" else false
 	if ok and kind=="extend":
 		var row: Dictionary=state(staged)["active"]
 		var day:=int(staged.get("day",1))

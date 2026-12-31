@@ -174,7 +174,52 @@ static func _unlisted_reason(c: Dictionary,token: String) -> String:
 	if Trade.busy(c,str(job["client"])): return "Заказчик сейчас занят в FACEIT. Попробуй позже."
 	return "Заказ больше не в списке доступных. Обнови биржу."
 
-static func accept(c: Dictionary, token: String, agreed_price: int=-1, agreed_due: int=-1, flexible: bool=false, feedback: Dictionary={}) -> bool:
+# Only for the synchronous SaveManager preview. The service, market and
+# planner have already been isolated by _preview. Detach transfer writes
+# without walking unrelated match archives, observer history or live rooms.
+static func detach_loan(view: Dictionary, client: String, returning: bool) -> void:
+	var ac: Dictionary=view["faceit_accounts"].duplicate()
+	view["faceit_accounts"]=ac
+	# NPC slots are inserted/removed, never edited. Picker positions and
+	# Schema.fill on activation can write to any of the player's slots.
+	for key in ["npc","own","next_npc_serial"]:
+		if ac.get(key) is Dictionary: ac[key]=ac[key].duplicate()
+	for slot in ac["own"]:
+		var row: Dictionary=ac["own"][slot].duplicate()
+		if row.get("data") is Dictionary: row["data"]=row["data"].duplicate()
+		ac["own"][slot]=row
+	var players: Array=view.get("faceit_players",[]).duplicate()
+	view["faceit_players"]=players
+	for i in players.size():
+		if players[i].get("id")==client:
+			# _take and _install_primary replace fields on this person only.
+			players[i]=players[i].duplicate()
+			break
+	if view.get("skin_market") is Dictionary:
+		var market: Dictionary=view["skin_market"].duplicate()
+		view["skin_market"]=market
+		if market.get("npc") is Dictionary:
+			var wallets: Dictionary=market["npc"].duplicate()
+			market["npc"]=wallets
+			# Closing can also pay a helper and settle monthly ranking prizes.
+			for id in wallets.keys() if returning else [client]:
+				if wallets.get(id) is Dictionary: wallets[id]=wallets[id].duplicate()
+	if view.get("pro_career") is Dictionary: view["pro_career"]=view["pro_career"].duplicate()
+	if view.get("faceit_followers") is Dictionary: view["faceit_followers"]=view["faceit_followers"].duplicate(true)
+	if returning:
+		for key in ["faceit_moderation","career_museum"]:
+			if view.get(key) is Dictionary: view[key]=view[key].duplicate(true)
+	elif view.get("link_private_inbox") is Dictionary:
+		# LINK cancellation invalidates requests in the original owner's feed.
+		var inbox: Dictionary=view["link_private_inbox"].duplicate()
+		view["link_private_inbox"]=inbox
+		if inbox.get("people") is Dictionary:
+			var people: Dictionary=inbox["people"].duplicate()
+			inbox["people"]=people
+			var owner:=LinkConsent.Identity.uid_for(client)
+			if people.get(owner) is Dictionary: people[owner]=people[owner].duplicate(true)
+
+static func accept(c: Dictionary, token: String, agreed_price: int=-1, agreed_due: int=-1, flexible: bool=false, feedback: Dictionary={}, narrow: bool=false) -> bool:
 	var s := state(c)
 	var ac := Accounts.state(c)
 	if player_tier(c)=="T1": return _reject(feedback,"Контракт TIER 1 не позволяет работать бустером.")
@@ -191,6 +236,9 @@ static func accept(c: Dictionary, token: String, agreed_price: int=-1, agreed_du
 	if not Policy.is_boost(offer): return _reject(feedback,"Этот тип заказа больше недоступен.")
 	if not Business.priority_allows(offer,"you",int(c.get("day",1))): return _reject(feedback,"Заказ пока только для доверенных исполнителей.")
 	var client := str(offer["client"])
+	if narrow:
+		detach_loan(c,client,false)
+		ac=Accounts.state(c)
 	var a := Trade.find(c,client,str(offer["uid"]))
 	var debit := Wallet.wallet(c,client)
 	if a.is_empty(): return _reject(feedback,"У заказчика больше нет указанного аккаунта.")

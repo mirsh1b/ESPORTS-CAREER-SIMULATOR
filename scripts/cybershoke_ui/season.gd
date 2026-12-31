@@ -22,6 +22,18 @@ class SeasonStatus extends StyleBox:
 		if prefix.width>0: prefix.draw(canvas,pos,career_ink)
 		plan.draw(canvas,pos+Vector2(prefix.width,0),plan_ink)
 
+static func _points_hint(version: int) -> String:
+	if version<2: return "Сезон завершён по старым правилам."
+	if version==2: return "Результат относительно ожидаемой эффективности оружия против реальных соперников с поправкой на стабильность."
+	return "\n".join([
+		"Убийства · 50% — до 1 000 очков. Лидер по фрагам получает максимум,",
+		"остальные — пропорционально числу убийств.",
+		"K/D · 35% — до 700 очков за долю побед в дуэлях, K / (K + D).",
+		"Сила соперников · 10% — до 200 очков с учётом оружия.",
+		"Стабильность · 5% — до 100 очков за ровные результаты.",
+		"Нужно хотя бы три дня с 50 и более контактами в каждом."
+	])
+
 static func _season_status(item: TreeItem,col: int) -> void:
 	var status := item.get_text(col).split(" · ",true,1)
 	if status.size()!=2:
@@ -92,7 +104,6 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	search.clear_button_enabled=true
 	catalogue.add_child(search)
 	var rules := label("",15,STUDIO_MUTE,true)
-	rules.tooltip_text="Очки: результат относительно ожидаемой эффективности оружия против реальных соперников, с поправкой на стабильность. За день нужны 15 мин. и 20 контактов. Активный бан исключает из призового рейтинга."
 	rules.mouse_filter=Control.MOUSE_FILTER_STOP
 	side.add_child(rules)
 	var fund_card := studio_panel(side,Color("#362f24"),Color("#746244"),10)
@@ -263,6 +274,10 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 				ranking_cache["rows"]=CareerDM.ladder(s,key,ui.career)
 			ladder=ranking_cache["rows"]
 		rules.text=("%d мин. · %d контактов · %d дней · 6+ игроков"%[CareerDM.MIN_RANK_MINUTES,CareerDM.MIN_RANK_ENCOUNTERS,CareerDM.MIN_RANK_DAYS]) if version>=2 else "Старые правила · 120 мин. · 100 контактов"
+		var points_hint := _points_hint(version)
+		rules.tooltip_text=points_hint
+		if version>=2:
+			rules.tooltip_text+="\nДля зачёта дня нужны 15 минут и 20 контактов. Активный бан исключает из призового рейтинга."
 		var prize_season := not legacy and (closed or (key==first and key>=int(award_book["first"])))
 		var receipts := SeasonReceipt.prizes(award_book,snapshot,key,day,ladder,prize_season)
 		fund_value.text=receipts["fund"]
@@ -316,7 +331,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 				if kills>=0 and deaths>=0: leaders[i].tooltip_text+="\nУбийства: %d · Смерти: %d"%[kills,deaths]
 				var points := CareerDM._whole(ladder[i].get("points"))
 				leader_scores[i].text=("%d очков DM" if table_width>=1050 else "%d DM")%points if points>=0 else "—"
-				leader_scores[i].tooltip_text=leader_scores[i].text
+				leader_scores[i].tooltip_text=leader_scores[i].text+"\n"+points_hint
 			var leader_receipt: Dictionary=receipts["entries"].get(occupant,receipts["empty"])
 			leader_prizes[i].text=leader_receipt["text"]
 			leader_prizes[i].tooltip_text=leader_receipt["hint"]
@@ -387,6 +402,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 			item.set_icon(1,listing.portrait(ui.career,id))
 			item.set_icon_max_width(1,25)
 			item.set_custom_color(points_column,STUDIO_MINT)
+			item.set_tooltip_text(points_column,points_hint)
 			item.set_custom_color(prize_column,STUDIO_MINT if receipt["paid"] else (Color("#ffcf83") if amount>0 else STUDIO_MUTE))
 			item.set_tooltip_text(prize_column,str(receipt["hint"]))
 			if amount>0 or i<3 or id=="you":

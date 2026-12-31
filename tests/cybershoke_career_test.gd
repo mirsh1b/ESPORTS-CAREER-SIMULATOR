@@ -1,4 +1,6 @@
 extends SceneTree
+const Report = preload("res://tests/daily_test_report.gd")
+const Profile = preload("res://scripts/dm_profile_view.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 
 func _initialize() -> void:
@@ -11,6 +13,8 @@ func _initialize() -> void:
 			CareerDM.record(s,a,"MIRAGE",day,15,[45,30,20],20,55.0,[40.0,74.0])
 			CareerDM.record(s,b,"INFERNO",day,15,[45,30,20],20,75.0,[35.0,74.0])
 		if day<7: assert(CareerDM.ladder(s,1).is_empty())
+		var total: Array=s.career_seasons["1"].you.total
+		Report.day(day,7,{"phase":"dm_qualification","minutes_total":total[0],"kills_total":total[1],"deaths_total":total[2]})
 	var ranks := CareerDM.ladder(s,1)
 	assert(ranks.size()==2 and ranks[0]["id"]=="npc_test")
 	assert(int(ranks[0]["rank_days"])==7)
@@ -35,8 +39,10 @@ func _initialize() -> void:
 	assert(CareerDM.ladder(saved,1)[0]["id"]=="npc_test")
 	var banned := {"day":7,"faceit_moderation":{"bans":{"npc_test":10}}}
 	assert(CareerDM.ladder(saved,1,banned).size()==1)
-	assert(CareerDM.points({"total":[300,580,420,0],"expected":580.0,"exposure":974.4})==1000)
-	assert(CareerDM.points({"total":[300,250,750,0],"expected":250.0,"exposure":750.0})==1000)
+	# Identical performance relative to expectations no longer erases K and K/D.
+	assert(CareerDM.points({"total":[300,580,420,0],"expected":580.0,"exposure":974.4},1000)==1070)
+	assert(CareerDM.points({"total":[300,250,750,0],"expected":250.0,"exposure":750.0},1000)==575)
+	_check_monthly_scores()
 	var legacy := {"career_seasons":{"1":{"you":{"name":"Human","total":[120,300,200,0],"weighted_k":300.0,"weighted_d":200.0}}}}
 	CareerDM.migrate_rankings(legacy,12)
 	assert(CareerDM.ladder(legacy,1).is_empty())
@@ -64,6 +70,60 @@ func _initialize() -> void:
 	_check_kernel_accounting()
 	print("PASS: DM career profiles, monthly ladder, exact purchases and evidence")
 	quit()
+
+func _check_monthly_scores() -> void:
+	var human := {"name":"Игрок","total":[1500,5000,5000,0],"rank_days":7,"expected":5000.0,"exposure":10000.0,
+		"rate_days":4,"rate_sum":2.0,"rate_sq":1.0}
+	var npc := {"name":"Соперник","total":[300,1000,600,0],"rank_days":7,"expected":800.0,"exposure":1600.0,
+		"rate_days":4,"rate_sum":2.0,"rate_sq":1.0}
+	# Exercise each contribution independently, including the zero-death limit.
+	assert(CareerDM.points(human,5000)==1550)
+	assert(CareerDM.points(human,10000)==1050)
+	var probe := human.duplicate(true)
+	probe.total[2]=0
+	probe.expected=2500
+	assert(CareerDM.points(probe,5000)==1900)
+	probe.expected=0
+	assert(CareerDM.points(probe,5000)==2000)
+	probe.rate_sq=2.0
+	assert(CareerDM.points(probe,5000)==1900)
+	probe.rate_days=2
+	probe.rate_sum=1.0
+	probe.rate_sq=0.5
+	assert(CareerDM.points(probe,5000)==1900)
+	probe.day_contacts=50
+	assert(CareerDM.points(probe,5000)==2000)
+	probe.total=[300,0,500,0]
+	probe.expected=250
+	assert(CareerDM.points(probe,0)==200)
+	var banned := human.duplicate(true)
+	banned.total[1]=20000
+	var unqualified := banned.duplicate(true)
+	unqualified.rank_days=6
+	var c := {"day":31,"faceit_moderation":{"bans":{"npc_banned":32}},"pro_career":{"balance":0}}
+	var book := {"you":human,"npc_test":npc,"npc_banned":banned,"npc_new":unqualified}
+	var s := {"ranking_version":2,"ranking_started_day":1,"career_seasons":{"1":book}}
+	var awards := CareerDM.award_state(s,1)
+	var old := {"ranking_version":2,"rows":[{"id":"you","points":1021}],"awards":{"you":200},"paid_days":{"you":1},"notified":true}
+	awards.archive["0"]=old.duplicate(true)
+	CareerDM.migrate_rankings(s,31)
+	assert(s.ranking_started_day==1 and s.ranking_version==3 and not s.has("legacy_career_seasons"))
+	assert(CareerDM.ladder(s,0,c)==old.rows)
+	var rows := CareerDM.ladder(s,1,c)
+	assert(rows.size()==2 and rows[0].id=="you" and rows[0].points==1550 and rows[1].points==838)
+	for i in rows.size():
+		var shown := Profile.season(c,s,rows[i].id,1,31)
+		assert(shown.rank==i+1 and shown.note=="Очки DM: %d"%rows[i].points)
+	print("DM_MONTHLY 5000/5000=",rows[0].points," 1000/600=",rows[1].points)
+	c.day=32
+	c["skin_market"]={"npc":{"npc_test":{"balance":0}}}
+	CareerDM.sync_awards(c,s,32)
+	assert(awards.archive["0"]==old and awards.archive["1"].ranking_version==3)
+	assert(awards.archive["1"].rows==rows and awards.archive["1"].awards.you==200)
+	assert(c.pro_career.balance==200 and CareerDM.ladder(s,1,c)==rows)
+	assert(c.skin_market.npc.npc_test.balance==120 and awards.pending.is_empty())
+	CareerDM.sync_awards(c,s,33)
+	assert(c.pro_career.balance==200 and c.skin_market.npc.npc_test.balance==120)
 
 func _check_kernel_accounting() -> void:
 	var kernel := preload("res://scripts/dm_combat_kernel.gd")

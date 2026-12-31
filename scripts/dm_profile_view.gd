@@ -170,23 +170,25 @@ static func season(c: Dictionary,s: Dictionary,id: String,first: int,today: int)
 # legacy IDs (e.g. 7 and "7"); fall back to the full ladder in that case.
 static func _current_standing(c: Dictionary,book: Dictionary,id: String,row: Dictionary) -> Dictionary:
 	if id.is_empty() or not row.has("name") or not row.has("expected") or not row.has("exposure"): return {}
-	var moderated := not c.is_empty()
-	if moderated and Moderation.banned(c,id): return {}
-	var score := Career.points(row)
+	for key in book:
+		if typeof(key)!=TYPE_STRING or key.is_empty(): return {}
+		var entry_row: Variant=book[key]
+		if not entry_row is Dictionary: return {}
+		var sample: Variant=entry_row.get("total")
+		if not sample is Array or sample.size()<3: return {}
+	var field := Career.ranked_field(book,c)
+	if not field.has(id): return {}
+	var peak := Career.most_kills(field)
+	var score := Career.points(row,peak)
 	var days := int(row["rank_days"])
 	var contacts := int(row["total"][1])+int(row["total"][2])
 	var place := 1
-	for key in book:
-		if typeof(key)!=TYPE_STRING or key.is_empty(): return {}
+	for key in field:
 		if key==id: continue
-		var other: Variant=book[key]
-		if not other is Dictionary: return {}
-		var total: Variant=other.get("total")
-		if not total is Array or total.size()<3: return {}
-		if not Career.qualified(other): continue
-		if moderated and Moderation.banned(c,key): continue
+		var other: Dictionary=field[key]
+		var total: Array=other["total"]
 		if not other.has("name") or not other.has("expected") or not other.has("exposure"): return {}
-		var other_score := Career.points(other)
+		var other_score := Career.points(other,peak)
 		if other_score!=score:
 			if other_score>score: place+=1
 			continue

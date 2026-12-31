@@ -9,7 +9,7 @@ const PLAN_PRICES := [0,50,500,1000]
 const PLAN_NAMES := ["FREE","COACH BASIC","COACH PRO","COACH ELITE"]
 const Progress = preload("res://scripts/dm_progress.gd")
 const TERM := 30*1440
-const RANK_VERSION := 2
+const RANK_VERSION := 3
 const MIN_RANK_MINUTES := 300
 const MIN_RANK_ENCOUNTERS := 500
 const MIN_RANK_DAYS := 7
@@ -40,7 +40,13 @@ static func month(s: Dictionary,day: int) -> int:
 # A live migration cannot invent the opponent mix of past encounters.
 # Preserve old provisional tables separately, never combine them with new scores.
 static func migrate_rankings(s: Dictionary,day: int) -> void:
-	if int(s.get("ranking_version",0))>=RANK_VERSION: return
+	var version := int(s.get("ranking_version",0))
+	if version>=RANK_VERSION: return
+	# v2 already recorded the exact encounters and daily rates used by v3.
+	# Keep the open season, qualification days and all frozen payouts.
+	if version==2:
+		s["ranking_version"]=RANK_VERSION
+		return
 	var old: Dictionary=s.get("career_seasons",{})
 	if not old.is_empty():
 		s["legacy_career_seasons"]=old
@@ -194,13 +200,21 @@ static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes
 static func _normalized_day(r: Dictionary) -> float:
 	return clampf(0.5+float(r.get("day_residual",0.0))/(float(r.get("day_exposure",0.0))+40.0),0.0,1.0)
 
-static func points(r: Dictionary) -> int:
-	# A reference player performing as expected scores 1000 on any loadout.
-	# Sensitivity normalization compensates for different baseline probabilities;
-	# a 200-contact prior keeps short/lucky samples from dominating the ladder.
+# K/(K+D) is K/D mapped to [0,1], with a finite limit at zero deaths.
+# The expected wins of a fixed reference player reflect the actual opponents
+# and loadouts. A lower expectation means a tougher field.
+static func points(r: Dictionary,peak: int) -> int:
 	var total: Array=r.get("total",EMPTY_TOTAL)
-	var residual := float(total[1])-float(r.get("expected",0.0))
-	var exposure := float(r.get("exposure",0.0))
+	var kills := int(total[1])
+	var contacts := kills+int(total[2])
+	if contacts<=0: return 0
+	var volume := float(kills)/maxi(1,peak)
+	var efficiency := float(kills)/contacts
+	var opposition := clampf(1.0-float(r["expected"])/contacts,0.0,1.0)
+	var consistency := _consistency(r)
+	return roundi(1000.0*volume+700.0*efficiency+200.0*opposition+100.0*consistency)
+
+static func _consistency(r: Dictionary) -> float:
 	var days := int(r.get("rate_days",0))
 	var sum := float(r.get("rate_sum",0.0))
 	var squared := float(r.get("rate_sq",0.0))
@@ -209,24 +223,43 @@ static func points(r: Dictionary) -> int:
 		days+=1
 		sum+=rate
 		squared+=rate*rate
-	var deviation := sqrt(maxf(0.0,squared/days-pow(sum/days,2.0))) if days>=3 else 0.0
-	return clampi(roundi(1000.0+2000.0*residual/(exposure+200.0)-100.0*deviation),0,2000)
+	# A daily rate is in [0,1], so its standard deviation is at most 0.5.
+	# No stability bonus before three days with enough evidence.
+	if days<3: return 0.0
+	var deviation := sqrt(maxf(0.0,squared/days-pow(sum/days,2.0)))
+	return clampf(1.0-2.0*deviation,0.0,1.0)
 
 static func qualified(r: Dictionary) -> bool:
 	var totals: Array=r.get("total",EMPTY_TOTAL)
 	return int(totals[0])>=MIN_RANK_MINUTES and int(totals[1])+int(totals[2])>=MIN_RANK_ENCOUNTERS and int(r.get("rank_days",0))>=MIN_RANK_DAYS
+
+# Profiles, standings and month-end awards must use the same denominator.
+static func ranked_field(season: Dictionary,c: Dictionary,day: int=-1) -> Dictionary:
+	var field := {}
+	var moderation: Script=load("res://scripts/faceit_moderation.gd") if not c.is_empty() else null
+	for id in season:
+		var r: Dictionary=season[id]
+		if not qualified(r): continue
+		if moderation!=null and moderation.banned(c,str(id),day): continue
+		field[id]=r
+	return field
+
+static func most_kills(field: Dictionary) -> int:
+	var peak := 0
+	for id in field:
+		peak=maxi(peak,int(field[id]["total"][1]))
+	return peak
 
 static func ladder(s: Dictionary,first: int,c: Dictionary = {},day: int = -1) -> Array:
 	var closed: Dictionary=s.get("season_awards",{}).get("archive",{}).get(str(first),{})
 	if not closed.is_empty(): return closed.get("rows",[])
 	var result := []
 	var season: Dictionary=s.get("career_seasons",{}).get(str(first),{})
-	var moderation: Script=load("res://scripts/faceit_moderation.gd") if not c.is_empty() else null
-	for id in season:
-		var r: Dictionary=season[id]
-		if not qualified(r): continue
-		if moderation!=null and moderation.banned(c,str(id),day): continue
-		result.append({"id":str(id),"name":str(r["name"]),"total":r["total"],"points":points(r),"rank_days":int(r["rank_days"]),"expected":float(r["expected"]),"exposure":float(r["exposure"])})
+	var field := ranked_field(season,c,day)
+	var peak := most_kills(field)
+	for id in field:
+		var r: Dictionary=field[id]
+		result.append({"id":str(id),"name":str(r["name"]),"total":r["total"],"points":points(r,peak),"rank_days":int(r["rank_days"]),"expected":float(r["expected"]),"exposure":float(r["exposure"])})
 	result.sort_custom(func(a,b):
 		if int(a["points"])==int(b["points"]):
 			if int(a["rank_days"])!=int(b["rank_days"]): return int(a["rank_days"])>int(b["rank_days"])

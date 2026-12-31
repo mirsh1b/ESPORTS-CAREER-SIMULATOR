@@ -81,20 +81,22 @@ const LEGEND := [
 		["Уважение","Репутация игрока. Зависит от FACEIT, выступлений на сцене, трофеев, наград, подписчиков и скинов."]
 	],
 	[
-		["Карты","Число твоих официальных карт в доступном архиве HLTV."],
-		["Рейтинг","Средний рейтинг на официальных картах."],
-		["K/D","Отношение убийств к смертям на официальных картах."]
+		["Сессии","Завершённые тренировки на серверах CYBERSHOKE."],
+		["Убийства","Всего убийств в выбранных тренировках."],
+		["Смерти","Сколько раз тебя убили за выбранный период."],
+		["K/D","Отношение всех убийств к смертям. При нуле смертей показывается прочерк."],
+		["HS","Доля убийств выстрелом в голову."],
+		["В голову","Количество убийств выстрелом в голову."]
 	],
 	[
-		["Дуэли","Число сыгранных дуэлей."],
-		["Победы","Выигранные дуэли."],
-		["Поражения","Проигранные дуэли."]
-	],
-	[
-		["Убийства","Убийства в режиме боя насмерть."],
-		["Смерти","Смерти в режиме боя насмерть."],
-		["K/D","Отношение убийств к смертям в режиме боя насмерть."]
+		["ELO","Текущий рейтинг AIM HUB. Учитываются только рейтинговые дуэли."],
+		["Дуэли","Все записанные дуэли, включая нерейтинговые."],
+		["Победы","Дуэли, в которых ты выиграл больше раундов, чем соперник."],
+		["Поражения","Число проигранных дуэлей."],
+		["Винрейт","Доля выигранных дуэлей за выбранный период."],
+		["Раунды, %","Доля выигранных раундов среди всех сыгранных за период."]
 	]
+
 ]
 
 static func group(index:int,values:Array) -> Array:
@@ -157,11 +159,19 @@ static func network(c:Dictionary) -> Array:
 		c.get("matches"),Followers.count(c,Followers.key(c,"you")),c.get("faceit_social",{}).get("friends",[]).size(),
 		R.fmt(preload("res://scripts/player_respect.gd").score(c))+" / 100"])
 
-static func modes(c:Dictionary,official:Array) -> Array:
-	var s:=R.select(c,official,true,0,Vector2i.ZERO)
-	var aim:Dictionary=c.get("aim_hub",{})
-	var dm:=preload("res://scripts/profile_mode_stats.gd").deathmatch(c,"you")
-	var totals:Dictionary=dm.summary
-	return [group(9,[official.size(),s.values[0],s.values[1]]),
-		group(10,[aim.get("played",0),aim.get("wins",0),aim.get("losses",0)]),
-		group(11,[totals.get("k",0),totals.get("d",0),R.ratio(totals.get("k"),totals.get("d"))])]
+static func headline(data:Dictionary,account:Dictionary,mode:int,summary:Dictionary) -> Array:
+	if mode==R.AIM: return group(10,summary.values)
+	if mode==R.DM:
+		var result:=group(9,summary.values)
+		if summary.daily: result[0]=["Записи",str(summary.count),"Сессии и дневные итоги. Данные за один день учитываются только один раз."]
+		return result
+	var items:=group(5,summary.values)
+	if mode==R.FACEIT:
+		var elo:=str(int(account.elo)) if data.has_account and account.has("elo") else R.EMPTY
+		if elo.length()>3: elo=elo.left(-3)+" "+elo.right(3)
+		items.push_front(["ELO",elo,"Текущий рейтинг аккаунта "+data.account+". График показывает изменение в выбранный период." if data.has_account else "У тебя пока нет аккаунта FACEIT."])
+	elif mode==R.HLTV:
+		items.push_front(["Карты",str(summary.count),"Официальные карты HLTV за выбранный период."])
+	else:
+		items.push_front(["Праки",str(summary.count),"Только командные тренировки с твоим участием, включая прежние команды. На ELO они не влияют."])
+	return items

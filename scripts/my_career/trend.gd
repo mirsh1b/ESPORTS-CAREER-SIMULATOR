@@ -8,13 +8,12 @@ const R=preload("res://scripts/my_career/results.gd")
 var points:PackedVector2Array
 var ids:Array[int]=[]
 var cursor:=-1
-var pro:=false
+var digits:=0
 var minimum:=0.0
 var maximum:=0.0
 
-func configure(rows:Array,official:bool) -> void:
-	pro=official
-	var key:="rating" if pro else "elo"
+func configure(rows:Array,key:String) -> void:
+	digits=2 if key in ["rating","kd"] else 0
 	for i in range(rows.size()-1,-1,-1):
 		var value:Variant=rows[i].get(key)
 		if value==null: continue
@@ -24,11 +23,11 @@ func configure(rows:Array,official:bool) -> void:
 		minimum=minf(minimum,value)
 		maximum=maxf(maximum,value)
 		ids.append(i)
-	var unit:=0.1 if pro else (50.0 if maximum-minimum>80 else 10.0)
+	var unit:=0.1 if digits else (50.0 if key=="elo" and maximum-minimum>80 else 10.0)
 	minimum=floorf(minimum/unit)*unit
 	maximum=ceilf(maximum/unit)*unit
 	if maximum<=minimum: maximum=minimum+unit
-	if not pro and unit==50.0 and int(maximum-minimum)%100!=0: minimum-=unit
+	if key=="elo" and unit==50.0 and int(maximum-minimum)%100!=0: minimum-=unit
 	for i in ids.size():
 		var v:=float(rows[ids[i]][key])
 		points.append(Vector2(53+(size.x-60)*i/maxi(1,ids.size()-1),10+(size.y-20)*(maximum-v)/(maximum-minimum)))
@@ -69,7 +68,7 @@ func _draw() -> void:
 	for i in 3:
 		var y:=10+(size.y-20)*i/2
 		draw_dashed_line(Vector2(53,y),Vector2(size.x,y),Color("#25354b"),1,4)
-		draw_string(K.FONT,Vector2(0,y+5),R.fmt(lerpf(maximum,minimum,i/2.0),2 if pro else 0),HORIZONTAL_ALIGNMENT_LEFT,52,15,K.MUTED)
+		draw_string(K.FONT,Vector2(0,y+5),R.fmt(lerpf(maximum,minimum,i/2.0),digits),HORIZONTAL_ALIGNMENT_LEFT,52,15,K.MUTED)
 	if points.size()>1:
 		# Two triangles per segment avoid expensive triangulation of long archives.
 		var mesh:=PackedVector2Array()

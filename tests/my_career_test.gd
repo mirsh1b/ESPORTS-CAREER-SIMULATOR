@@ -41,29 +41,74 @@ static func sample() -> Dictionary:
 		for i in 10:
 			board.append(["you" if i==5 else "npc_"+str(i),"Игрок",int(i>=5),18,12,4,2160,9,16,1.35,"RIFLER"])
 		c.pro_stats.maps.append({"id":j+1,"day":c.day-j*8,"tier":"T2","a":"A","b":"B","event":"Кубок","score_a":11,"score_b":16,"rounds":27,"map":"NUKE","rows":board})
+	var teams:={"A":{"history":[]},"B":{"history":[]},"C":{"history":[]}}
+	c.team_life={"teams":teams}
+	c.aim_hub={"played":6,"elo":1672,"history":[]}
+	c.cybershoke={"history":[]}
+	for i in 6:
+		var day:int=c.day-i*3
+		var team:String="A" if i<4 else "C"
+		var game:={"map":Profile.Attributes.MAPS[i%5],"our_score":16 if i%3!=1 else 12,"enemy_score":11 if i%3!=1 else 16,
+			"won":i%3!=1,"scoreboard":[{"id":"you","team":0,"rating":[1.31,0.93,1.56,1.12,1.07,1.25][i],
+			"kills":24-i,"deaths":15+i,"damage":2460-93*i,"headshots":12-i},{"id":"npc","team":1}]}
+		var life=preload("res://scripts/team_life.gd")
+		teams[team].history.append({"kind":"SCRIM","day":day,"report":life.scrim_report(game,0,"B",{"name":team},{"name":"Север"})})
+		teams.B.history.append({"kind":"SCRIM","day":day,"report":life.scrim_report(game,1,team)})
+		var weapon:String=["RIFLE","AWP","PISTOL"][i%3]
+		c.aim_hub.history.append({"day":day,"a":"you","b":"npc","name":["Vega","mist","sunray","dev","Ken","rail"][i],
+			"mode":weapon,"map":preload("res://scripts/aim_hub/common.gd").map_for_mode(weapon,i),
+			"our_score":13 if i%3 else 10,"enemy_score":i+6 if i%3 else 13,"ranked":i!=2,"elo_delta":15 if i%3 else -14})
+		c.cybershoke.history.append({"day":day,"map":["MIRAGE","DUST II","INFERNO"][i%3],"weapon":["AK-47","AWP","M4A1-S"][i%3],
+			"minutes":15,"k":[112,76,101,93,65,108][i],"d":60+i,"hs":47-i})
 	return c
+
+func _practice(c:Dictionary) -> void:
+	var scrims:=R.Practice.scrims(c)
+	assert(scrims.size()==6 and scrims.front().opponent=="Север" and scrims.back().event=="C")
+	var first:=R.select(c,scrims,R.SCRIMS,1,Vector2i.ZERO)
+	assert(first.count==1 and first.values==["1,31","1,60","91,1","50%","100%"])
+	var aim:=R.Practice.duels(c)
+	assert(aim.size()==6 and aim[2].delta==null)
+	var pair:=R.select(c,aim,R.AIM,-1,Vector2i(c.day-3,c.day))
+	assert(pair.count==2 and pair.delta==1 and pair.values==["1672","2","1","1","50%","53%"])
+	var visits:=R.Practice.sessions(c)
+	assert(visits.size()==6)
+	var dm:=R.select(c,visits,R.DM,1,Vector2i.ZERO)
+	assert(dm.values==["1","112","60","1,87","42%","47"])
+	var old:=c.duplicate(true)
+	old.cybershoke.personal={"sessions":28,"k":1800,"d":900,"hs":900,"minutes":430}
+	var daily:=preload("res://scripts/mode_daily_stats.gd")
+	daily.dm(old.cybershoke,"you",c.day-17,"AK-47",[65,19,21],10)
+	daily.dm(old.cybershoke,"you",c.day-15,"AK-47",[110,70,53],15)
+	var segment:=R.select(old,visits,R.DM,-1,Vector2i(c.day-17,c.day-15))
+	assert(segment.daily and segment.count==2 and segment.values[1]=="175" and segment.details.size()==1)
+	assert(R.select(old,visits,R.DM,0,Vector2i.ZERO).values==["28","1800","900","2,00","50%","900"])
+	for index in [R.SCRIMS,R.DM,R.AIM]:
+		assert(R.select({},[],index,-20,Vector2i.ZERO).count==0)
+	print("PASS: личные праки, дуэли AIM, сессии и дневные данные CYBERSHOKE")
 
 func _run() -> void:
 	var c:=sample()
 	var copy:Dictionary=c.duplicate(true)
+	_practice(c)
 	var face:=R.ranked(c)
 	var pro:=R.official(c)
 	assert(face.size()==20 and pro.size()==3)
-	var last:=R.select(c,face,false,-20,Vector2i.ZERO)
+	var last:=R.select(c,face,R.FACEIT,-20,Vector2i.ZERO)
 	assert(last.values==["1,20","1,20","85,1","54%","65%"] and last.delta==153)
-	assert(R.select(c,face,false,7,Vector2i.ZERO).count==7)
-	var h:=R.select(c,pro,true,7,Vector2i.ZERO)
+	assert(R.select(c,face,R.FACEIT,7,Vector2i.ZERO).count==7)
+	var h:=R.select(c,pro,R.HLTV,7,Vector2i.ZERO)
 	assert(h.count==1 and h.rows[0].score=="16:11" and h.values==["1,35","1,50","80,0","50%","100%"])
-	assert(R.select(c,pro,true,-1,Vector2i(c.day-16,c.day-8)).count==2)
-	assert(R.select(c,face,false,-1,Vector2i(1,2)).values==["—","—","—","—","—"])
-	assert(not R.select(c,face,false,30,Vector2i.ZERO).note.is_empty())
+	assert(R.select(c,pro,R.HLTV,-1,Vector2i(c.day-16,c.day-8)).count==2)
+	assert(R.select(c,face,R.FACEIT,-1,Vector2i(1,2)).values==["—","—","—","—","—"])
+	assert(not R.select(c,face,R.FACEIT,30,Vector2i.ZERO).note.is_empty())
 	assert(Profile.read(c).growth[0][1]=="82,4")
 	assert(c==copy)
 	var legacy:=c.duplicate(true)
 	legacy.match_archive[0].erase("headshots")
-	assert(R.select(legacy,R.ranked(legacy),false,-20,Vector2i.ZERO).values[3]=="—")
+	assert(R.select(legacy,R.ranked(legacy),R.FACEIT,-20,Vector2i.ZERO).values[3]=="—")
 	legacy.stats_totals={"matches":1246,"rating_sum":1246,"headshots":20,"kills":100,"damage":3600,"deaths":50,"wins":623,"rounds":40}
-	var all:=R.select(legacy,R.ranked(legacy),false,0,Vector2i.ZERO)
+	var all:=R.select(legacy,R.ranked(legacy),R.FACEIT,0,Vector2i.ZERO)
 	assert(all.values==["1,00","2,00","90,0","20%","50%"] and all.count==1246 and all.rows.size()==20)
 	var recent:Dictionary=legacy.match_archive[-1].duplicate()
 	recent.profile_match_id="101"
@@ -75,8 +120,8 @@ func _run() -> void:
 	assert(R.ranked({"faceit_history":[recent]}).front().elo==null)
 	assert(c==copy)
 	assert(not Profile.read({"faceit_accounts":{"own":{},"active":""}}).has_account)
-	assert(R.select(c,pro,true,0,Vector2i.ZERO).count==3)
-	assert(R.select(c,face,false,365,Vector2i.ZERO).count==20)
+	assert(R.select(c,pro,R.HLTV,0,Vector2i.ZERO).count==3)
+	assert(R.select(c,face,R.FACEIT,365,Vector2i.ZERO).count==20)
 	print("PASS: независимые архивы, периоды, сводки, пустые данные")
 	if "--ui" in OS.get_cmdline_user_args(): await _integration(c)
 	quit()
@@ -121,6 +166,10 @@ func _integration(sample_data:Dictionary) -> void:
 	var site:=game.page_container.find_child("MyCareer",true,false) as Page
 	assert(site!=null and site.summary.rows.is_empty())
 	await _capture("empty")
+	for index in [R.SCRIMS,R.DM,R.AIM]:
+		site._source(index)
+		assert(site.summary.count==0 and site.find_child("Match0",true,false)==null)
+	site._source(R.FACEIT)
 	browser.open_site("home")
 	await _settle()
 	# Only this isolated in-memory test receives the approved mock-up's snapshot.
@@ -154,7 +203,7 @@ func _integration(sample_data:Dictionary) -> void:
 	site.popup.find_child("Days7",true,false).pressed.emit()
 	assert(site.summary.count==7)
 	site.find_child("HLTV",true,false).pressed.emit()
-	assert(site.pro and site.summary.count==3)
+	assert(site.mode==R.HLTV and site.summary.count==3)
 	await _capture("hltv")
 	site._switch(4)
 	await _capture("hltv_matches")
@@ -166,11 +215,29 @@ func _integration(sample_data:Dictionary) -> void:
 	site.popup.find_child("From",true,false).text=R.Calendar.date_text(int(game.career.day)-8)
 	site.popup.find_child("Apply",true,false).pressed.emit()
 	assert(site.summary.count==2)
-	site._source(false)
+	for key in ["Scrims","DM","AIM"]:
+		site.find_child(key,true,false).pressed.emit()
+		assert(site.summary.count==6)
+		await _capture(key)
+		site.find_child("Match0",true,false).pressed.emit()
+		await _capture(key+"_card")
+		site.close_popup()
+		site._switch(3)
+		await _capture(key+"_maps")
+		site._switch(4)
+		await _capture(key+"_history")
+		site._apply(7,Vector2i.ZERO)
+		assert(site.summary.count==3)
+		site._switch(0)
+	site._source(R.FACEIT)
 	assert(site.summary.count==7)
 	for i in range(1,7):
 		site._switch(i)
 		await _capture("section%d"%i)
+	site._switch(5)
+	site.find_child("More",true,false).pressed.emit()
+	assert(site.tab==4 and site.mode==R.SCRIMS and site.summary.count==3)
+	site._source(R.FACEIT)
 	site._search()
 	var input:=site.popup.find_child("Query",true,false) as LineEdit
 	input.text="Клатчи"
@@ -193,10 +260,17 @@ func _integration(sample_data:Dictionary) -> void:
 		assert(site.page.size.x<=game.page_scroll.size.x+1)
 		assert(site.page.size.y<=game.page_scroll.size.y+1)
 		assert(site.find_child("ProfileHeader",true,false).size.y==250)
+	site._source(R.AIM)
+	site._apply(-1,Vector2i(game.career.day-8,game.career.day))
+	await _capture("AIM_range")
+	assert(site.summary.count==3)
+	site._source(R.DM)
+	assert(site.summary.count==3 and site.view.period[R.DM]==7)
+	site._source(R.FACEIT)
 	game.career.player_name="Тест_очень_длинное_имя_игрока"
 	site._render()
 	await _capture("long")
 	browser.open_site("home")
 	await _settle()
 	assert(game.active_page=="OVERVIEW")
-	print("PASS: сайт, выборка FACEIT и HLTV, поиск, история, изменение размера")
+	print("PASS: сайт, все пять режимов, поиск, история, изменение размера")

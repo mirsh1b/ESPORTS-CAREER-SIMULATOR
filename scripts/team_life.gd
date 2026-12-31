@@ -809,6 +809,64 @@ static func recover_lineups(c: Dictionary,lineups: Array,day: int,minute: int) -
 			activity.recover_break(person,day,minute)
 			snapshot["condition"]=CombatInputSnapshot.field("condition",Form.ensure(person))
 
+# A scheduled five can go stale between the daily draw and check-in.
+# Cover one missing professional with a free, contracted reserve only.
+# Keep the other four roles, future plans and signed invitations intact.
+static func _cover(c: Dictionary,t: Dictionary,missing: String,day: int,minute: int,duration: int,live: Array) -> Dictionary:
+	if t.tier not in ["T1","T2","T3"] or t.has("trial_id") or t.ids.size()!=5 or missing=="you" or missing not in t.ids: return {}
+	var role:=str(t.roles.get(missing,""))
+	if role not in Roles.ROLES: return {}
+	var club: Dictionary=c.get("club_market",{}).get("clubs",{}).get(t.key,{})
+	var transfers=load("res://scripts/club_market/transfers.gd")
+	var candidates: Array=[]
+	for contract in club.get("roster",[]):
+		var id:=str(contract.id)
+		if id=="you" or id in t.ids or A.owner_id(id)!=id or id in live: continue
+		var person:=A.owner(c,id)
+		if person.get("career_life",{}).get("club")!=t.key: continue
+		if not transfers.pro_age_eligible(person,day) or transfers._ac_excluded(person) or not transfers.LinkConnections.npc_pro_linkable(person): continue
+		if not Slots.participant_reason(c,day,[id]).is_empty(): continue
+		if session_spans(c,id,day).any(func(span):return span.x<minute+duration and span.y>minute): continue
+		var at:=LifeTime.stamp(day,minute)
+		if LifeTime.entries(person).any(func(row):return row is Dictionary and row.get("start",at+duration)<at+duration and row.get("end",at)>at): continue
+		var activity=load("res://scripts/npc_activity.gd")
+		if activity.cup_overlaps(person,day,minute,duration): continue
+		var work:=false
+		for clock in range(minute,minute+duration,15):
+			if not activity.work_status(person,day,clock).is_empty():
+				work=true
+				break
+		if work: continue
+		var probe:={"key":t.key,"tier":t.tier,"ids":[id],"roles":{id:role}}
+		if lineup(c,probe,day,live,minute).size()!=1: continue
+		candidates.append({"person":person,"contract":contract.role,"form":contract.get("form",1.0)})
+	var picks: Array=transfers.ClubRoles.select_cover(candidates,[role])
+	if picks.is_empty(): return {}
+	var replacement:=str(picks[0].person.id)
+	var updated:=t.duplicate(true)
+	updated.ids[updated.ids.find(missing)]=replacement
+	updated.roles.erase(missing)
+	updated.roles[replacement]=role
+	return updated
+
+static func _absence(c: Dictionary,t: Dictionary,issue: Dictionary,day: int,minute: int) -> String:
+	var id:=str(issue.get("id",""))
+	var name:=str(issue.get("nick","")).strip_edges()
+	if id=="you": name=str(c.get("player_name","Ты"))
+	var label:=str(t.key)
+	if not name.is_empty(): label+=" · "+name
+	if id in t.get("roles",{}): label+=" ("+str(t.roles[id])+")"
+	var reason:=str(issue.get("reason","состав %d из 5"%t.ids.size()))
+	if id!="":
+		var person: Dictionary=c if id=="you" else A.owner(c,id)
+		var now:=LifeTime.stamp(day,minute)
+		for span in LifeTime.entries(person):
+			if not span is Dictionary or span.get("start",now+1)>now or span.get("end",now)<=now: continue
+			var end:=int(span.end)-LifeTime.stamp(day,0)
+			if end<1440: reason+=" · занят до %02d:%02d"%[end/60,end%60]
+			break
+	return label+" — "+reason
+
 static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=null,defer_settlement: bool=false,minute: int=TIME) -> Dictionary:
 	var p: Dictionary=state(c)["plan"]
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return {}
@@ -875,21 +933,39 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 			session["teams"]=teams
 		if session.kind=="SCRIM" and session.get("flexible",false) and not Slots.day_reason(c,day,teams).is_empty(): continue
 		var lineups: Array=[]
-		var blocked:=false
+		var issues:=PackedStringArray()
 		var human:=false
 		for t in teams:
 			var includes: bool="you" in t["ids"]
 			human=human or includes
 			var reduced: bool=session.get("flexible",false) and session.kind=="TRAIN"
-			var members:=lineup(c,t,day,live,minute) if not includes or allow_human else []
+			var failure: Dictionary={}
+			var members:=lineup(c,t,day,live,minute,failure) if not includes or allow_human else []
+			if includes and not allow_human:
+				failure={"id":"you","reason":"не смог присоединиться к занятию"}
 			if reduced and members.size()>=3:
 				lineups.append(members)
 				continue
 			if members.size()!=5 and t.has("fallback") and (not includes or allow_human):
-				teams[lineups.size()]=t.fallback
-				members=lineup(c,t.fallback,day,live,minute)
-				if session.kind=="SCRIM" and not Slots.day_reason(c,day,[t.fallback]).is_empty(): blocked=true
-			if members.size()!=5: blocked=true
+				t=t.fallback
+				teams[lineups.size()]=t
+				failure={}
+				members=lineup(c,t,day,live,minute,failure)
+				if session.kind=="SCRIM":
+					var conflict:=Slots.day_reason(c,day,[t])
+					if not conflict.is_empty(): issues.append(str(t.key)+" — "+conflict)
+			if members.size()!=5 and failure.has("id") and t.tier!="AMATEUR":
+				# A substitute was not part of the disjoint batch proof.
+				await _flush_scrims(c,p,pending,queued,day,minute,tree)
+				reserved_ids.clear()
+				candidate=[]
+				var cover:=_cover(c,t,str(failure.id),day,minute,int(session.get("duration",Slots.LENGTH)),live)
+				if not cover.is_empty():
+					var checked:=lineup(c,cover,day,live,minute)
+					if checked.size()==5:
+						teams[lineups.size()]=cover
+						members=checked
+			if members.size()!=5: issues.append(_absence(c,t,failure,day,minute))
 			lineups.append(members)
 		# A malformed roster or alias must not occupy two seats. Check actual
 		# physical owners, not just the planned account strings.
@@ -897,13 +973,15 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 		for members in lineups:
 			for member in members:
 				var owner_id:=A.owner_id(str(member.get("id","")))
-				if owner_id.is_empty() or physical.has(owner_id): blocked=true
+				if owner_id.is_empty() or physical.has(owner_id): issues.append("Не удалось подтвердить уникальность состава")
 				physical[owner_id]=true
-		if blocked:
+		if not issues.is_empty():
 			await _flush_scrims(c,p,pending,queued,day,minute,tree)
 			reserved_ids.clear()
+			var title:="Прак" if session.kind=="SCRIM" else "Тренировка"
+			var detail:="%s %02d:%02d · %s"%[title,minute/60,minute%60," · ".join(issues)]
 			for t in teams:
-				remember(c,t,day,"MISSED","Roster unavailable")
+				remember(c,t,day,"MISSED",detail)
 				for id in t["ids"]: p["reserved"].erase(id)
 			continue
 		recover_lineups(c,lineups,day,minute)

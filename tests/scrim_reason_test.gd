@@ -81,4 +81,80 @@ func _run() -> void:
 	assert(saved.messages.size()==4 and saved.messages[3].detail==letter.detail)
 	assert("MIRAGE" in letter.detail and "16:30" in letter.detail and "01.12.2026" in letter.detail)
 	print("PASS scrim cancellation")
+	await _checks(c,slot,teams)
+	print("PASS background training, legal reserve and scrim reputation")
 	quit()
+
+func _checks(c: Dictionary,slot: Dictionary,teams: Array) -> void:
+	var rival: Dictionary=c.faceit_players[5]
+	rival.retired_day=1
+	slot.id="both"
+	Scrims.Slots.add(c,slot)
+	await Scrims.arrive(c,slot,Callable(),true)
+	assert(c.team_life.scrim_log[0].state=="CANCEL" and "BIG0" in c.team_life.scrim_log[0].detail)
+	rival.erase("retired_day")
+	var misses: Array=c.team_life.scrim_log.filter(func(row):return row.state=="MISSED")
+	assert(misses.size()==2 and misses[0].confirmed_miss and misses[1].confirmed_miss)
+	c.team_life.scrim_log=[]
+	var checked:=false
+	for day in range(2,8):
+		for at in Scrims.Slots.STARTS:
+			var probe:={"day":day,"start":at,"club":"HOME","rival":"BIG","map":"MIRAGE"}
+			var answer:=Scrims._answer(probe,c)
+			if not answer.is_empty(): continue
+			c.team_life.scrim_log=misses
+			if not "неявок" in Scrims._answer(probe,c):
+				c.team_life.scrim_log=[]
+				continue
+			for r in misses: r.rival="OTHER"
+			assert(Scrims._answer(probe,c)==answer)
+			for r in misses:
+				r.rival="BIG"
+				r.erase("confirmed_miss")
+			assert(Scrims._answer(probe,c)==answer)
+			checked=true
+			break
+		if checked: break
+	assert(checked)
+	print("PASS only a confirmed absence against this opponent affects the reply")
+	var life:=Scrims.Team.state(c)
+	var plan:={"day":1,"sessions":[],"reserved":{},"by_person":{},"ends":{}}
+	life.plan=plan
+	Scrims.Team.LifeTime.reserve(rival,1,985,50,"IN MATCH")
+	Scrims.Team._book(plan,"SCRIM",teams,990,100,"SCRIM")
+	await Scrims.Team.advance(c,1,true,null,true,990)
+	for tag in ["HOME","BIG"]:
+		var event: Dictionary=life.teams[tag].history[0]
+		assert(event.kind=="MISSED" and "BIG0" in event.detail and "FACEIT" in event.detail)
+		assert("16:30" in event.detail and "17:15" in event.detail and "RIFLER" in event.detail)
+		assert(life.teams[tag].scrims==0 and life.teams[tag].missed==1)
+	assert(plan.settled and life.pending_sessions.is_empty())
+	print("PASS both logs name the unavailable side, role and real end time")
+	var original: Dictionary=teams[0]
+	var starter: Dictionary=c.faceit_players[0]
+	starter.retired_day=1
+	var reserve: Dictionary=c.faceit_players[1].duplicate(true)
+	reserve.id="npc_0010"
+	reserve.name="Reserve"
+	reserve.skill=60.0
+	reserve.preferred_role="AWP"
+	reserve.role_skills={"AWP":65.0}
+	c.faceit_players.append(reserve)
+	c.club_market={"clubs":{"HOME":{"roster":[{"id":reserve.id,"role":"AWP"}]}}}
+	original.roles[starter.id]="AWP"
+	var guarded: Dictionary=original.duplicate(true)
+	assert(Scrims.Team._cover(c,original,starter.id,1,1125,45,[reserve.id]).is_empty())
+	reserve._ac_convictions=1
+	assert(Scrims.Team._cover(c,original,starter.id,1,1125,45,[]).is_empty())
+	reserve.erase("_ac_convictions")
+	Scrims.Team.LifeTime.reserve(reserve,1,1140,10,"IN MATCH")
+	assert(Scrims.Team._cover(c,original,starter.id,1,1125,45,[]).is_empty())
+	plan.settled=false
+	Scrims.Team._book(plan,"TRAIN",[original],1260,45,"DEMO")
+	await Scrims.Team.advance(c,1,true,null,true,1260)
+	assert(life.pending_sessions.size()==1)
+	var trained: Dictionary=life.pending_sessions[0].teams[0]
+	assert(trained.ids.size()==5 and reserve.id in trained.ids and starter.id not in trained.ids)
+	assert(trained.roles[reserve.id]=="AWP" and original==guarded)
+	assert(life.pending_people.has(reserve.id) and not life.pending_people.has(starter.id))
+	assert(life.teams.HOME.missed==1 and life.teams.HOME.training==0)

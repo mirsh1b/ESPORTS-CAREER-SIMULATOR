@@ -368,7 +368,7 @@ static func _archive_sort_skin(button: Button,active: bool,is_name: bool) -> voi
 	button.add_theme_color_override("font_pressed_color",Color.WHITE)
 	button.add_theme_font_size_override("font_size",14)
 
-static func _table(ui,window: Node,parent: Control,board: Array,side: int,id: String,rounds: int,caption: String,score: int,tint: Color,mvp: String="",other: int=-1,party_info: Dictionary={},archive_skin: bool=false) -> void:
+static func _table(ui,window: Node,parent: Control,board: Array,side: int,id: String,rounds: int,caption: String,score: int,tint: Color,mvp: String="",other: int=-1,party_info: Dictionary={},archive_skin: bool=false,excluded: bool=false) -> void:
 	var team := board.filter(func(p): return int(p.get("team",-1))==side)
 	var team_ink:=ResultBadge.tint(ResultBadge.outcome(score,other)) if other>=0 else tint
 	var grid := GridContainer.new()
@@ -418,7 +418,7 @@ static func _table(ui,window: Node,parent: Control,board: Array,side: int,id: St
 		grid.set_meta("row_height",clampf(floorf((minf(1000.0,viewport.y-54.0)-270.0)/10.0),28.0,64.0))
 		box.add_child(grid)
 		if not note.is_empty(): _label(ui,box,note,12,MUTED,true)
-	var state := {"key":"kills","descending":true}
+	var state := {"key":"kills","descending":true,"excluded":excluded}
 	_fill_table(ui,window,grid,team,id,rounds,state,mvp,party_info)
 
 static func _fill_table(ui,window: Node,grid: GridContainer,team: Array,id: String,rounds: int,state: Dictionary,mvp: String,party_info: Dictionary={}) -> void:
@@ -478,9 +478,10 @@ static func _fill_table(ui,window: Node,grid: GridContainer,team: Array,id: Stri
 		var role_cell := _cell(ui,grid,role,72,RoleDisplay.ink(role),fill,true)
 		role_cell.name="ProfileMatchRole_%d"%i
 		role_cell.tooltip_text=RoleDisplay.hint(role,ui.ui_language=="ru")
-		var d: Variant=Analysis.delta(p)
-		var before: Variant=p.get("elo_before")
-		var after: Variant=p.get("elo_after")
+		var excluded:=bool(state.get("excluded",false))
+		var d: Variant=null if excluded else Analysis.delta(p)
+		var before: Variant=null if excluded else p.get("elo_before")
+		var after: Variant=null if excluded else p.get("elo_after")
 		var transition := "%s → %s"%[str(int(before)) if Analysis.number(before) else "—",str(int(after)) if Analysis.number(after) else "—"]
 		var tile := PanelContainer.new()
 		tile.custom_minimum_size=Vector2(_column_width(grid,3),_row_height(grid))
@@ -525,6 +526,12 @@ static func _fill_table(ui,window: Node,grid: GridContainer,team: Array,id: Stri
 		_number(change)
 		change.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		tile.tooltip_text=transition+"  ("+Analysis.signed(d)+")"
+		if excluded:
+			tile.tooltip_text="Матч не зачтён. Изменение ELO отменено."
+		elif Analysis.number(p.get("elo_at_start")) and Analysis.number(p.get("elo_external_delta")):
+			tile.tooltip_text+="\nНа старте %d ELO. Коррекция до начисления за матч %s."%[int(p.elo_at_start),Analysis.signed(p.elo_external_delta)]
+		elif Analysis.number(before) and Analysis.number(after) and Analysis.number(d) and int(after)-int(before)!=int(d):
+			tile.tooltip_text+="\nВ старой записи изменение за матч расходится с балансом."
 		for key in ["kills","deaths","assists"]: _cell(ui,grid,_metric(p,key),42,ink,fill,selected)
 		_cell(ui,grid,"%.1f"%(float(p["damage"])/rounds) if _metric(p,"damage")!="—" and rounds>0 else "—",64,ink,fill)
 		_cell(ui,grid,"%.0f%%"%(100.0*float(p["headshots"])/float(p["kills"])) if _metric(p,"headshots")!="—" and _metric(p,"kills")!="—" and int(p["kills"])>0 else "—",58,ink,fill)
@@ -700,7 +707,9 @@ static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={})
 	var won := own>opponent if known else bool(entry.get("won",false))
 	var result_known := known or entry.has("won")
 	var outcome := "НИЧЬЯ" if draw else ("ПОБЕДА" if won else "ПОРАЖЕНИЕ") if result_known else "РЕЗУЛЬТАТ"
-	var tint := MUTED if draw or not result_known else GREEN if won else RED
+	var excluded:=Archive.EvidenceRules.invalid_legacy(card)
+	if excluded: outcome="НЕ ЗАЧТЁН"
+	var tint := MUTED if excluded or draw or not result_known else GREEN if won else RED
 	var map_name := str(entry.get("map",card.get("map","")))
 	var banner := _panel(header,Color("#191c21"),Color("#65402b"))
 	var hero := HBoxContainer.new()
@@ -748,7 +757,7 @@ static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={})
 	var rate:=_metric(rating_row,"rating",2)
 	if not card.is_empty() or rate!="—": _summary_metric(ui,quick,"РЕЙТИНГ",rate,Editorial.WIN if rate!="—" and float(rate)>=1.15 else Editorial.LOSS if rate!="—" and float(rate)<0.85 else WHITE)
 	_summary_metric(ui,quick,"K / D / A","%s / %s / %s"%[_metric(rating_row,"kills"),_metric(rating_row,"deaths"),_metric(rating_row,"assists")])
-	var delta: Variant=Analysis.delta(rating_row)
+	var delta: Variant=null if excluded else Analysis.delta(rating_row)
 	if not card.is_empty() or delta!=null:
 		_summary_metric(ui,quick,"Δ ELO",Analysis.signed(delta),Analysis.delta_color(delta))
 	if card.is_empty() and count>0:
@@ -766,8 +775,8 @@ static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={})
 				if card.is_empty():
 					_archive_summary(ui,body,rating_row,false)
 				else:
-					_table(ui,window,body,card["scoreboard"],side,id,rounds,"КОМАНДА ИГРОКА",own,ORANGE,str(best.get("id","")),opponent,party_info)
-					_table(ui,window,body,card["scoreboard"],1-side,id,rounds,"СОПЕРНИКИ",opponent,GREEN if opponent>own else MUTED,str(best.get("id","")),own,party_info)
+					_table(ui,window,body,card["scoreboard"],side,id,rounds,"КОМАНДА ИГРОКА",own,ORANGE,str(best.get("id","")),opponent,party_info,false,excluded)
+					_table(ui,window,body,card["scoreboard"],1-side,id,rounds,"СОПЕРНИКИ",opponent,GREEN if opponent>own else MUTED,str(best.get("id","")),own,party_info,false,excluded)
 			"RATING":
 				if card.is_empty() and parts.is_empty():
 					_archive_summary(ui,body,rating_row,true)

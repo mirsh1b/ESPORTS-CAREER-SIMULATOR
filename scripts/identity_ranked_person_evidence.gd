@@ -1,4 +1,5 @@
 extends RefCounted
+const EvidenceRules=preload("res://scripts/ranked_match_rules.gd")
 const Person = preload("res://scripts/identity_pro_evidence.gd")
 
 # Private, read-only qualification evidence. Never call for public account
@@ -14,11 +15,10 @@ static func _id(value: Variant) -> bool:
 	return value is String and not value.is_empty() and value==value.strip_edges()
 
 static func _settled(row: Dictionary) -> bool:
-	for key in ["elo_before","elo_after","elo_delta_actual"]:
-		if not _integer(row.get(key)): return false
-	return int(row["elo_before"])>=0 and int(row["elo_after"])>=0 and int(row["elo_after"])-int(row["elo_before"])==int(row["elo_delta_actual"])
+	return EvidenceRules.settled(row)
 
 static func _participant(card: Dictionary,stamp: Dictionary,id: String) -> Dictionary:
+	if EvidenceRules.invalid_legacy(card): return {}
 	var board: Variant=card.get("scoreboard")
 	if not board is Array or board.size()!=10 or stamp.size()!=10: return {}
 	var ids := {}

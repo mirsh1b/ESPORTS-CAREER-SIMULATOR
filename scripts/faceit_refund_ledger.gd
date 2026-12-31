@@ -1,4 +1,17 @@
 extends RefCounted
+const EvidenceRules=preload("res://scripts/ranked_match_rules.gd")
+const Cold=preload("res://scripts/cold_match_archive.gd")
+
+# Resolve only claims implicated by a verdict. A missing historical card
+# is not proof of a rollback and must not erase a legitimate old claim.
+static func _rolled_back(c: Dictionary,claim: Dictionary) -> bool:
+	var key:=str(claim.get("match_id",""))
+	if key.is_empty(): return false
+	var archive: Dictionary=c.get("profile_match_archive",{})
+	var card: Variant=archive.get("maps",{}).get(key)
+	if not card is Dictionary and Cold.has_id(archive,key): card=Cold.card(archive,key)
+	return EvidenceRules.invalid_legacy(card)
+
 # Verified ranked-loss claims belong to the played account, not its holder.
 # No world scan on match settlement; the inventory is resolved on verdict.
 static func record_uid(record: Dictionary, slot: String) -> String:
@@ -149,7 +162,7 @@ static func settle(c: Dictionary,s: Dictionary,item: Dictionary) -> Array:
 	var credits := []
 	for key in claims:
 		var loss: Dictionary=ledger[key]
-		if bool(loss.get("refunded",false)): continue
+		if bool(loss.get("refunded",false)) or _rolled_back(c,loss): continue
 		var points := maxi(0,int(loss.get("lost",0)))
 		if points==0: continue
 		var uid := str(loss.get("uid",""))
@@ -210,6 +223,7 @@ static func settle_gains(c: Dictionary,s: Dictionary,item: Dictionary) -> Array:
 	for key in ledger:
 		var gain: Dictionary=ledger[key]
 		if bool(gain.get("settled",false)) or not gain.get("cheaters",[]).any(func(id): return str(id) in item.get("cheating_accounts",[target])): continue
+		if _rolled_back(c,gain): continue
 		if holders.is_empty(): holders=accounts_by_uid(c)
 		var uid := str(gain["uid"])
 		var holder: Dictionary=holders.get(uid,{})

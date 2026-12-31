@@ -98,7 +98,8 @@ static func _answer(slot: Dictionary,c: Dictionary) -> String:
 		if event.club!=slot.club or event.day<slot.day-7: continue
 		if event.rival==slot.rival and event.state=="PLAYED" and absi(event.day-slot.day)<=1:
 			recent=true
-		if event.state=="MISSED": missed+=1
+		if event.state=="MISSED" and event.rival==slot.rival and event.get("confirmed_miss",false) and event.day<=slot.day:
+			missed+=1
 	var veto:=posmod(("%s/%d"%[slot.rival,Team.Dates.week(slot.day)]).hash(),Team.Attr.MAPS.size())
 	if slot.map==Team.Attr.MAPS[veto]: return "Соперник не тренирует эту карту на этой неделе."
 	var roll:=posmod(("%s/%s/%d/%d"%[slot.club,slot.rival,slot.day,slot.start/120]).hash(),100)
@@ -256,7 +257,7 @@ static func cancel(c: Dictionary,id: String) -> bool:
 	for slot in upcoming(c):
 		if slot.id!=id: continue
 		var late: bool=slot.day==c.day and int(slot.start)-int(c.calendar.minute)<30
-		Slots.close(c,slot,"MISSED" if late else "CANCEL","Поздняя отмена" if late else "Отменено заранее")
+		Slots.close(c,slot,"MISSED" if late else "CANCEL","Поздняя отмена" if late else "Отменено заранее",late)
 		return true
 	return false
 
@@ -349,12 +350,23 @@ static func arrive(c: Dictionary,slot: Dictionary,prompt: Callable,busy: bool) -
 			var warning:="" if int(c.calendar.energy)>=Calendar.MATCH_ENERGY and float(Team.Form.ensure(c).fatigue)<48.0 else "До начала лучше отдохнуть. Проверь энергию и усталость."
 			await prompt.call("REMINDER",slot,warning,null)
 		return
+	# A simultaneous opponent failure is a cancellation even when the
+	# player is busy. A stale booking alone is not proof of a no-show.
+	if busy and slot.teams.size()==2:
+		var rival: Dictionary=slot.teams[1]
+		var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
+		var failure: Dictionary={}
+		var lineup:=Team.lineup(c,rival,c.day,live,slot.start,failure)
+		if lineup.size()!=5:
+			Slots.close(c,slot,"CANCEL",Slots.Notice.lineup(slot,false,failure,lineup.size()))
+			return
 	var why:=Slots.Notice.missed(slot,true) if busy else ready(c,slot)
 	var joined:=false
 	if prompt.is_valid():
 		joined=await prompt.call("CHECKIN",slot,why,null)
 	if not why.is_empty() or not joined:
-		Slots.close(c,slot,"CANCEL" if not why.is_empty() and not busy else "MISSED",why if not why.is_empty() else Slots.Notice.missed(slot,false))
+		var missed:=busy or why.is_empty()
+		Slots.close(c,slot,"MISSED" if missed else "CANCEL",why if not why.is_empty() else Slots.Notice.missed(slot,false),missed)
 		return
 	var action=load("res://scripts/career/match_action.gd").new()
 	if action.execute(c,"scrim",slot.id)!=action.Outcome.LIVE:

@@ -610,13 +610,13 @@ static func _observer(local: Dictionary) -> Array:
 			tables[branch]=table
 	return [base,tables]
 
-static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: bool=true,link: bool=false,lazy: bool=false) -> bool:
+static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: bool=true,link: bool=false,lazy: bool=false,shared_ids: Dictionary={}) -> bool:
 	for branch in tables:
 		var ledger: Variant=tables[branch]
 		if branch not in LEDGERS or base.has(branch): return false
 		var packed: Variant=null
 		if branch==Encounters.BRANCH and ledger is Array:
-			packed=Encounters.decode(ledger,materialize,lazy)
+			packed=Encounters.decode(ledger,materialize,lazy,shared_ids)
 			if not packed is Dictionary: return false
 			ledger=ledger[3]
 		if not ledger is Dictionary: return false
@@ -700,6 +700,7 @@ static func restore_parsed(rows: Variant,seal: bool) -> bool:
 static func restore(key: String,rows: Variant,seal: bool=false,link: bool=false) -> bool:
 	var players:=key==PLAYERS
 	if (players and not rows is Array) or (not players and not rows is Dictionary): return false
+	var shared_ids: Dictionary={}
 	var pool:=ReputationPool.new() if players and seal and rows.size()>1 else null
 	for i in (range(rows.size()) if players else rows.keys()):
 		var wire: Variant=rows[i]
@@ -711,6 +712,6 @@ static func restore(key: String,rows: Variant,seal: bool=false,link: bool=false)
 			if not wire[0] is Dictionary or not wire[1] is Dictionary: return false
 			if players:
 				if not _restore_player(wire[0],wire[1],true,seal,pool): return false
-			elif not _restore_observer(wire[0],wire[1],true,link,seal and link): return false
+			elif not _restore_observer(wire[0],wire[1],true,link,seal and link,shared_ids): return false
 		rows[i]=wire[0]
 	return true

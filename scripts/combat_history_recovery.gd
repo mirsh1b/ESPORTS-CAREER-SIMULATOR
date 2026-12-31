@@ -1,4 +1,5 @@
 extends RefCounted
+const EvidenceRules=preload("res://scripts/ranked_match_rules.gd")
 
 const MatchFormat = preload("res://scripts/match_score_rules.gd")
 const StatRepair = preload("res://scripts/combat_stat_reconciliation.gd")
@@ -8,8 +9,8 @@ const FaceitRules = preload("res://scripts/faceit_rules.gd")
 
 const RestoreChecks=preload("res://scripts/career_restore_checks.gd")
 const VERSION := RestoreChecks.COMBAT_VERSION
-const DAMAGE_PER_KILL := 100
-const EXTREME_ROUND_LIMIT := 204
+const DAMAGE_PER_KILL := EvidenceRules.DAMAGE_PER_KILL
+const EXTREME_ROUND_LIMIT := EvidenceRules.EXTREME_ROUND_LIMIT
 const HISTORY_KEYS := ["history", "faceit_history", "match_archive"]
 
 # The bad combat build emitted non-lethal hit/miss events and accumulated
@@ -103,6 +104,11 @@ static func migrate(career: Dictionary) -> Dictionary:
 					if profile is Dictionary:
 						_accumulate(report, _rollback_record(profile, bad_ids, cards, str(profile.get("id", profile_id)), day, season_offset))
 
+		# A broken individual entry can invalidate even a plausible team
+		# total. Carry the decision with the card when it moves to cold pages.
+		for id in bad_ids:
+			var card: Variant=cards.get(id)
+			if card is Dictionary and not card.is_read_only(): card["combat_rollback_v1"]=true
 		_remove_match_references(career, bad_ids)
 		if career.has("role_kd_daily") or career.has("role_kd_daily_version"):
 			CareerStats._record_role_kd_daily(career, {})
@@ -131,41 +137,13 @@ static func _accumulate(target: Dictionary, source: Dictionary) -> void:
 
 
 static func _valid_number(value: Variant) -> bool:
-	return (value is int or value is float) and is_finite(float(value))
-
+	return EvidenceRules._valid_number(value)
 
 static func _round_count(card: Dictionary) -> int:
-	var count := maxi(0, int(card.get("our_score", 0)) + int(card.get("enemy_score", 0)))
-	var order: Variant = card.get("round_order", "")
-	if order is String:
-		count = maxi(count, order.length())
-	return count
-
+	return EvidenceRules._round_count(card)
 
 static func _bad_card(value: Variant) -> bool:
-	if not value is Dictionary:
-		return false
-	var card: Dictionary = value
-	if int(card.get("combat_flow_version", 2)) >= 3:
-		return false
-	if _round_count(card) > EXTREME_ROUND_LIMIT:
-		return true
-
-	var board: Variant = card.get("scoreboard", [])
-	if not board is Array or board.size() != 10:
-		return false
-	var total_kills := 0.0
-	var total_damage := 0.0
-	for raw_row in board:
-		if not raw_row is Dictionary:
-			return false
-		var row: Dictionary = raw_row
-		if not _valid_number(row.get("kills")) or not _valid_number(row.get("damage")):
-			return false
-		total_kills += maxf(0.0, float(row["kills"]))
-		total_damage += maxf(0.0, float(row["damage"]))
-	return total_damage > total_kills * float(DAMAGE_PER_KILL) + 0.01
-
+	return EvidenceRules.invalid_legacy(value)
 
 static func _entry_round_count(row: Dictionary) -> int:
 	var rounds := maxi(0, int(row.get("rounds", 0)))

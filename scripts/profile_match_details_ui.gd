@@ -153,6 +153,7 @@ static func _archive_hero(ui,parent: Control,card: Dictionary,entry: Dictionary,
 	result.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	result.add_theme_constant_override("separation",0)
 	hero.add_child(result)
+	var excluded:=Archive.EvidenceRules.invalid_legacy(card)
 	var state:=ResultBadge.outcome(own,other)
 	var tint:=ResultBadge.tint(state)
 	var score:=HBoxContainer.new()
@@ -166,7 +167,8 @@ static func _archive_hero(ui,parent: Control,card: Dictionary,entry: Dictionary,
 	colon.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	_hero_label(ui,score,str(other),px,Color("#f4f4f4"))
 	var verdict:="ПОБЕДА" if state=="WON" else "ПОРАЖЕНИЕ" if state=="LOSE" else "НИЧЬЯ" if state=="DRAW" else "ИТОГ"
-	var outcome:=_hero_label(ui,result,verdict,13,tint)
+	if excluded: verdict="НЕ ЗАЧТЁН"
+	var outcome:=_hero_label(ui,result,verdict,13,MUTED if excluded else tint)
 	outcome.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 
 	# Use the recorded identity and actual Elo delta, never today's account
@@ -196,7 +198,7 @@ static func _archive_hero(ui,parent: Control,card: Dictionary,entry: Dictionary,
 		stats.add_theme_constant_override("separation",12 if compact else 24)
 		player.add_child(stats)
 		var stat_px:=16 if compact else 20
-		var delta: Variant=Analysis.delta(focus)
+		var delta: Variant=null if excluded else Analysis.delta(focus)
 		var kda:="%s / %s / %s"%[_metric(focus,"kills"),_metric(focus,"deaths"),_metric(focus,"assists")]
 		_archive_stat(ui,stats,"K / D / A",kda,WHITE,stat_px)
 		_archive_stat(ui,stats,"RATING",_metric(focus,"rating",2),WHITE,stat_px)
@@ -223,6 +225,7 @@ static func build_archive(ui, parent: Control) -> void:
 	var own:=int(card.get("our_score",0) if side==0 else card.get("enemy_score",0))
 	var other:=int(card.get("enemy_score",0) if side==0 else card.get("our_score",0))
 	_archive_hero(ui,parent,card,entry,id,side,own,other)
+	var excluded:=Archive.EvidenceRules.invalid_legacy(card)
 	var tight:=UI.workspace_size(ui).y<680.0
 	var rail:=PanelContainer.new()
 	rail.name="ArchiveNavigation"
@@ -268,8 +271,8 @@ static func build_archive(ui, parent: Control) -> void:
 			_archive_tab_skin(tab_buttons[tab_key],tab_key==key)
 		match key:
 			"TABLE":
-				_table(ui,parent,body,card["scoreboard"],side,id,own+other,"КОМАНДА ИГРОКА",own,ORANGE,str(best.get("id","")),other,party_info,true)
-				_table(ui,parent,body,card["scoreboard"],1-side,id,own+other,"СОПЕРНИКИ",other,MUTED,str(best.get("id","")),own,party_info,true)
+				_table(ui,parent,body,card["scoreboard"],side,id,own+other,"КОМАНДА ИГРОКА",own,ORANGE,str(best.get("id","")),other,party_info,true,excluded)
+				_table(ui,parent,body,card["scoreboard"],1-side,id,own+other,"СОПЕРНИКИ",other,MUTED,str(best.get("id","")),own,party_info,true,excluded)
 			"ROUNDS": Analysis.rounds_view(ui,body,card,side)
 			"COMPARE": Analysis.comparison(ui,body,card["scoreboard"],id,own+other)
 			"ELO": Analysis.elo_history(ui,body,card["scoreboard"],id)

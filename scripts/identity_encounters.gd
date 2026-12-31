@@ -1,4 +1,5 @@
 extends RefCounted
+const EvidenceRules=preload("res://scripts/ranked_match_rules.gd")
 
 # Read-only adapter for personal encounters. Private stamps authenticate the
 # participant and account keys; the projection contains only scoreboard facts.
@@ -33,7 +34,7 @@ static func _prepare_match(c: Dictionary,event: String,as_of_day: int,score_targ
 	if card.is_empty():
 		archived=ColdArchive.record_for(archive,event)
 		card=_dict(archived.get("card"))
-	if card.is_empty(): return {}
+	if card.is_empty() or EvidenceRules.invalid_legacy(card): return {}
 	var day: Variant=card.get("day")
 	if not _day(day) or int(day)>as_of_day: return {}
 	var board: Variant=card.get("scoreboard")

@@ -1,4 +1,5 @@
 extends RefCounted
+const Outcomes=preload("res://scripts/pro_bracket_outcomes.gd")
 
 const Dates=preload("res://scripts/career_dates.gd")
 const Phase=preload("res://scripts/npc_life_phase.gd")
@@ -116,7 +117,7 @@ static func resolve(events:Array)->void:
 static func reserve(e:Dictionary)->void:
 	var dates:={}
 	for box in bracket(e):
-		if box.state not in ["READY","DONE"]: continue
+		if box.state not in ["READY","DONE"] or box.get("vacancy",false): continue
 		var key:=str(int(box.day))
 		if not dates.has(key): dates[key]={}
 		dates[key][box.a]=box.best_of
@@ -138,8 +139,8 @@ static func _box(e:Dictionary,played:Dictionary,stage:String,slot:int,phase:int,
 		a=_next(played,source[0],stage=="LOWER" or stage=="DECIDER")
 		b=_next(played,source[1],stage=="LOWER")
 	var state:="DONE" if played.has(id) else ("VOID" if e.finished else ("READY" if a!="" and b!="" else "WAITING"))
-	return {"id":id,"stage":stage,"slot":slot,"day":int(e.days[phase]),"minute":int(e.start_minutes[phase]),
-		"best_of":bo,"from":source,"a":a,"b":b,"state":state,"winner":played.get(id,{}).get("winner","")}
+	return Outcomes.annotate({"id":id,"stage":stage,"slot":slot,"day":int(e.days[phase]),"minute":int(e.start_minutes[phase]),
+		"best_of":bo,"from":source,"a":a,"b":b,"state":state,"winner":played.get(id,{}).get("winner","")},played)
 
 static func bracket(e:Dictionary)->Array:
 	if e.get("days",[]).size()!=6 or e.get("start_minutes",[]).size()!=6: return []
@@ -178,7 +179,7 @@ static func fixtures(s:Dictionary,day:int)->Array:
 			for stage in ["LOWER","DECIDER"]:
 				var out:={}
 				for m in e.matches:
-					if m.stage==stage and m.winner in [m.a,m.b]: out[int(m.slot)]=m.b if m.a==m.winner else m.a
+					if m.stage==stage and not m.get("bye",false) and m.winner in [m.a,m.b]: out[int(m.slot)]=m.b if m.a==m.winner else m.a
 				for i in [0,2]:
 					if out.has(i) and out.has(i+1):
 						result.append({"tag":out[i],"opponent":out[i+1],"tier":e.tier})
@@ -229,7 +230,9 @@ static func valid(e:Dictionary,ids:Dictionary)->bool:
 	for box in bracket(e):
 		if not receipts.has(box.id): return false
 		var m:Dictionary=receipts[box.id]
-		if m.a==m.b or m.a not in [box.a,box.b] or m.b not in [box.a,box.b] or m.winner not in [m.a,m.b]: return false
+		if m.get("bye",false) or box.a=="" or box.b=="":
+			if not Outcomes.valid_bye(m,box): return false
+		elif m.a==m.b or m.a not in [box.a,box.b] or m.b not in [box.a,box.b] or (m.winner not in [m.a,m.b] and not Outcomes.double_forfeit(m)): return false
 		if m.stage!=box.stage or m.slot!=box.slot or m.day!=box.day or m.best_of!=box.best_of or m.final!=(box.stage=="FINAL"): return false
 		var target:=int((int(box.best_of)+1)/2)
 		var a:=int(m.a_maps)
@@ -246,5 +249,5 @@ static func valid(e:Dictionary,ids:Dictionary)->bool:
 			ids[int(map.map_id)]=true
 			played=true
 		if wins!=a or diff!=int(m.round_diff): return false
-		if m.final and (m.winner!=e.champion or e.runner_up!=(m.b if m.winner==m.a else m.a)): return false
+		if m.final and (m.winner=="" or m.winner!=e.champion or e.runner_up!=(m.b if m.winner==m.a else m.a)): return false
 	return played

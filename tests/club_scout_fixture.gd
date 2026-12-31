@@ -40,7 +40,9 @@ static func ranked(c: Dictionary,count: int,rating: float) -> void:
 				"elo_before":before,"elo_after":before+change,"elo_delta_actual":change})
 			stamp[id]={"operator_id":id,"owner_id":id,"nick":id,
 				"slot":"main" if j==0 else id,"account_uid":uid if j==0 else "faceit_primary_"+id}
-		archive["maps"][key]={"scoreboard":board,"day":day,"map":map_name,"our_score":13,"enemy_score":10}
+		# Current-engine damage can exceed 100 per kill. Unversioned cards
+		# with these values belong to the legacy combat rollback test.
+		archive["maps"][key]={"combat_flow_version":3,"scoreboard":board,"day":day,"map":map_name,"our_score":13,"enemy_score":10}
 		archive["identity_by_match"][key]=stamp
 		var row: Dictionary=board[0].duplicate()
 		row.merge({"won":true,"rounds":23,"day":day,"map":map_name,"score":"13:10","profile_match_id":key})

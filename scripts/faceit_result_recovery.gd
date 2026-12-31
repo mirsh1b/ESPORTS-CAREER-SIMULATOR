@@ -28,7 +28,7 @@ static func _candidate(c: Dictionary, raw: Variant) -> Dictionary:
 	var current_stamp := (current_day-1)*1440+int(c.get("calendar",{}).get("minute",0))
 	if int(stamp)>current_stamp: return {}
 	var board: Array = r["scoreboard"]
-	if board.size()!=10 or Snapshot.match_card(r).is_empty(): return {}
+	if board.size()!=10 or Snapshot.match_card(r).is_empty() or Archive.EvidenceRules.invalid_legacy(r): return {}
 	var human_index := -1
 	var seen := {}
 	for side in range(2):
@@ -136,7 +136,8 @@ static func _credit(c: Dictionary,item: Dictionary) -> bool:
 		if minute>=0: entry["finished_at"]=(day-1)*1440+minute
 		details[row["id"]]=entry
 	var own: Dictionary = details["you"]
-	own.merge({"elo_before":before,"elo_after":after,"elo_delta_actual":after-before,"recovery_key":item["key"]},true)
+	Archive.EvidenceRules.settle(own,before,after)
+	own["recovery_key"]=item["key"]
 	Archive.record_elo(c,match_id,own)
 	r["player_stats"]=details
 	target["elo"]=after

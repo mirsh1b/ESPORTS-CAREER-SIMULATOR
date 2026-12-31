@@ -75,8 +75,8 @@ static func _agenda(ui,parent: Control,tag: String,signed: bool,detail: VBoxCont
 static func _no_session(parent: Control,tag: String,life: Dictionary,today: int,slots: Array,match_today: bool) -> void:
 	var log: Array=life.get("teams",{}).get(tag,{}).get("history",[])
 	if not log.is_empty() and int(log[0].get("day",0))==today:
-		if str(log[0].get("kind",""))=="MISSED" and str(log[0].get("detail",""))=="Roster unavailable":
-			Section.empty(parent,"Занятие отменено","К началу не собралась свободная пятёрка. Других занятий сегодня нет.")
+		if str(log[0].get("kind",""))=="MISSED":
+			Section.empty(parent,"Занятие отменено",_description(log[0]))
 			return
 		Section.empty(parent,"Занятия на сегодня закончились","Подробности сохранены в журнале ниже.")
 	elif Phase.offseason(today):

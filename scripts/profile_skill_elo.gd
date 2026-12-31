@@ -32,6 +32,7 @@ static func _matches(points: Dictionary,rows: Variant,own_archive: bool,context:
 		var day:=_number(row.get("day"))
 		if day<1: continue
 		var card:=_dict(context.cards.get(match_id))
+		if preload("res://scripts/ranked_match_rules.gd").invalid_legacy(card): continue
 		var finish:=_number(row.get("finished_at",card.get("finished_at")))
 		if finish>=(day-1)*1440: day=floori(float(finish)/1440.0)+1
 		if day<context.first or day>=context.today: continue

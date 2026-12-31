@@ -1,4 +1,5 @@
 extends RefCounted
+const EvidenceRules=preload("res://scripts/ranked_match_rules.gd")
 const MatchIdentity = preload("res://scripts/identity_match_session.gd")
 const EncounterMemory = preload("res://scripts/identity_encounter_memory.gd")
 const BackgroundReceipt = preload("res://scripts/identity_background_receipt.gd")
@@ -174,6 +175,9 @@ static func record_elo(c: Dictionary,match_id: String,entry: Dictionary) -> void
 		if str(row["id"])!=account: continue
 		for key in SETTLED_ELO_FIELDS:
 			if entry.has(key): row[key]=entry[key]
+		for key in ["elo_at_start","elo_external_delta"]:
+			if entry.has(key): row[key]=entry[key]
+			else: row.erase(key)
 		# A missing Elo field is enough to reject an unfinished settlement.
 		# Avoid repeating the expensive numeric/identity validation during
 		# the first nine callbacks. The final helper still validates every

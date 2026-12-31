@@ -167,7 +167,7 @@ static func _collect_playoffs(events: Array,edition: int,known: Dictionary,slots
 				board[tag] = row
 			winners.append(winner)
 		winners = Schedule.seeded_field(event,winners,participants)
-		if winners.size()!=8 or event.get("teams")!=winners or str(event.get("champion","")) not in winners or str(event.get("runner_up","")) not in winners: return {}
+		if winners.size()!=8 or event.get("teams")!=winners or str(event.get("champion","")) not in winners or (str(event.get("runner_up","")) not in winners and event.get("runner_up")!=""): return {}
 		if str(event.champion)==str(event.runner_up): return {}
 		for tag in winners:
 			board[tag].cups = 1
@@ -187,7 +187,9 @@ static func _collect_playoffs(events: Array,edition: int,known: Dictionary,slots
 			var target := 2 if slot.stage=="FINAL" else 1
 			var a_maps := int(m.a_maps)
 			var b_maps := int(m.b_maps)
-			if a==b or a not in winners or b not in winners or winner not in [a,b]: return {}
+			if m.get("bye",false):
+				if not Schedule.Circuit.Outcomes.valid_bye(m,slot): return {}
+			elif a==b or a not in winners or b not in winners or (winner not in [a,b] and not Schedule.Circuit.Outcomes.double_forfeit(m)): return {}
 			if not ((a==slot.a and b==slot.b) or (a==slot.b and b==slot.a)): return {}
 			if m.stage!=slot.stage or int(m.slot)!=int(slot.slot) or int(m.day)!=int(slot.day) or bool(m.get("final",false))!=(target==2): return {}
 			if a_maps<0 or b_maps<0 or mini(a_maps,b_maps)>=target or maxi(a_maps,b_maps)>target or m.maps.size()!=a_maps+b_maps: return {}

@@ -1,4 +1,5 @@
 extends RefCounted
+const EvidenceRules=preload("res://scripts/ranked_match_rules.gd")
 
 # Reserved observer-local branch in the stage-6 knowledge graph. Only archive
 # references are stored, not another copy of match or identity evidence.
@@ -26,9 +27,7 @@ static func _integer(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and absf(float(value))<=9007199254740991.0 and floor(float(value))==float(value)
 
 static func _settled(row: Dictionary) -> bool:
-	for key in ["elo_before","elo_after","elo_delta_actual"]:
-		if not _integer(row.get(key)): return false
-	return int(row["elo_before"])>=0 and int(row["elo_after"])>=0 and int(row["elo_after"])-int(row["elo_before"])==int(row["elo_delta_actual"])
+	return EvidenceRules.settled(row)
 
 static func _refs(raw: Variant) -> Array:
 	return Refs.normalize(raw)
@@ -53,6 +52,7 @@ static func remember_settled(c: Dictionary,event: String) -> bool:
 	if c.is_read_only() or not _event(event) or bool(c.get("_world_generation_active",false)): return false
 	var archive:=_dict(c.get("profile_match_archive"))
 	var card:=_dict(_dict(archive.get("maps")).get(event))
+	if EvidenceRules.invalid_legacy(card): return false
 	var stamps:=_dict(_dict(archive.get("identity_by_match")).get(event))
 	var day: Variant=card.get("day")
 	var board: Variant=card.get("scoreboard")
@@ -210,9 +210,9 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 		# Imported dictionaries can mix numeric types and custom fields.
 		# Only compact diaries we created, always replacing the entire page
 		# so a pending save can keep reading the preceding version.
-		var own_book:=not ledger.has(uid) or ledger[uid] is DiaryPages.LiveDiary
+		var own_book:=not ledger.has(uid) or DiaryPages.live_book(ledger[uid])
 		if own_book and not ledger.is_typed() and uid is String and uid.begins_with(DiaryPages.PREFIX):
-			ledger[uid]=DiaryPages.compact_live(retained)
+			ledger[uid]=DiaryPages.compact_live(retained,ledger.size()>=DiaryPages.DENSE_PEERS)
 		else:
 			ledger[uid]=retained
 		if samples.size()<3: continue

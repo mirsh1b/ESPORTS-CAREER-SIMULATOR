@@ -15,6 +15,10 @@ const COMMON:=["day","map","rating","rating_model_version","role"]
 const LIMIT:=1024*1024
 const LINK:=1
 const NAMED:=2
+# Dense observer ledgers otherwise allocate a script instance per peer.
+# Retain a single page anchor for verified wire reuse. Short rows fit a
+# Variant inline, longer rows use immutable copy-on-write integer buffers.
+const DENSE_PEERS:=128
 
 class Diary:
 	# All entries for one observer share a single validated buffer. Keep
@@ -38,11 +42,37 @@ class LiveDiary extends Diary:
 
 # Only called for new, locally authored books and their replacements. Keep
 # hot, long-running partnerships editable to bound the work per settlement.
-static func compact_live(book: Dictionary) -> Variant:
+static func compact_live(book: Dictionary,dense: bool=false) -> Variant:
 	if book.events.size()>16: return book
 	var words:=PackedInt32Array()
 	if not _pack(words,book): return book
+	if dense: return _dense(words,0,true)
 	return LiveDiary.new(words)
+
+# The live bit uses the sign of the length or complemented last_day.
+# Never put this in the file. It preserves integer vs JSON float types.
+static func _dense(words: PackedInt32Array,offset: int,live: bool) -> Variant:
+	var count:=words[offset]
+	if count==5:
+		var day:=words[offset+1]
+		return Vector4i(~day if live else day,words[offset+2],words[offset+3],words[offset+4])
+	var block:=words.slice(offset,offset+count)
+	if live: block[0]= -count
+	return block
+
+static func live_book(value: Variant) -> bool:
+	if value is Vector4i: return value.x<0
+	if value is PackedInt32Array: return not value.is_empty() and value[0]<0
+	return value is LiveDiary
+
+static func _words(value: Variant) -> PackedInt32Array:
+	if value is Vector4i:
+		return PackedInt32Array([5,~value.x if value.x<0 else value.x,value.y,value.z,value.w])
+	var result: PackedInt32Array=value
+	if result[0]<0:
+		result=result.duplicate()
+		result[0]= -result[0]
+	return result
 
 static func _integer(x: Variant,maximum: int) -> bool:
 	return (x is int or x is float) and x>=0 and x<=maximum and int(x)==x
@@ -93,6 +123,18 @@ static func _append(out: PackedInt32Array,row: Variant,key: Variant,days: Dictio
 # Do not partially encode a diary. Unfamiliar samples, extra metadata and
 # divergent projections all retain the literal representation.
 static func _pack(out: PackedInt32Array,value: Variant) -> bool:
+	if value is Vector4i:
+		out.append(5)
+		out.append(~value.x if value.x<0 else value.x)
+		out.append(value.y)
+		out.append(value.z)
+		out.append(value.w)
+		return true
+	if value is PackedInt32Array:
+		if value.size()<5 or absi(value[0])!=value.size() or (value.size()-2)%3!=0: return false
+		if value[0]>0: out.append_array(value)
+		else: out.append_array(_words(value))
+		return true
 	if value is Diary:
 		value.append_to(out)
 		return true
@@ -125,6 +167,7 @@ static func encode(ledger: Dictionary,literal: Dictionary,legacy: Callable) -> V
 	# original sequence. Keep literal rows live. On a replacement, deletion
 	# or reordering, copy the contiguous prefix once and resume normal packing.
 	var first: Diary
+	var anchor: Diary
 	var offset:=0
 	for uid in keys:
 		var entry: Variant=ledger[uid]
@@ -138,6 +181,7 @@ static func encode(ledger: Dictionary,literal: Dictionary,legacy: Callable) -> V
 				offset+=first._page[offset]
 				continue
 		if first!=null:
+			if entry is Vector4i or entry is PackedInt32Array: anchor=first
 			words=first._page.slice(0,offset)
 			first=null
 		var start:=words.size()
@@ -151,12 +195,15 @@ static func encode(ledger: Dictionary,literal: Dictionary,legacy: Callable) -> V
 			var ascii: PackedByteArray=first._wire[1]
 			return [TAG,names,[first._wire[0],ascii.get_string_from_ascii()],literal]
 		words=first._page.slice(0,offset)
+	if anchor!=null and words==anchor._page:
+		var saved: PackedByteArray=anchor._wire[1]
+		return [TAG,names,[anchor._wire[0],saved.get_string_from_ascii()],literal]
 	if names.is_empty(): return literal
 	return [TAG,names,Block.encode(words.to_byte_array()),literal]
 
 # Validate all offsets, duplicate event/day keys and enum ranges before
 # publishing any private data. No length from the file drives allocation.
-static func decode(table: Array,materialize: bool,lazy: bool) -> Variant:
+static func decode(table: Array,materialize: bool,lazy: bool,shared_ids: Dictionary={}) -> Variant:
 	if table.size()!=4 or table[0]!=TAG or not table[1] is Array or not table[3] is Dictionary: return null
 	var ids: Array=table[1]
 	if ids.is_empty(): return null
@@ -176,7 +223,12 @@ static func decode(table: Array,materialize: bool,lazy: bool) -> Variant:
 	for i in ids.size():
 		var suffix: Variant=ids[i]
 		if not suffix is String or (i>0 and ids[i-1]>=suffix) or offset+5>words.size(): return null
-		var id: String=PREFIX+suffix
+		# The same account appears across hundreds of observers in one block.
+		# Share only immutable keys. The bounded pool dies with this read.
+		var id: String=shared_ids.get(suffix,"")
+		if id.is_empty():
+			id=PREFIX+suffix
+			if materialize and lazy and shared_ids.size()<4096: shared_ids[suffix]=id
 		if table[3].has(id): return null
 		var length:=words[offset]
 		var end:=offset+length
@@ -201,16 +253,25 @@ static func decode(table: Array,materialize: bool,lazy: bool) -> Variant:
 					days[date]=true
 			if (stamp&LINK) and not (stamp&NAMED): return null
 		if materialize:
-			var diary:=Diary.new(words,offset,wire)
-			result[id]=diary if lazy else expand(diary)
+			if lazy and i>0 and ids.size()>=DENSE_PEERS:
+				result[id]=_dense(words,offset,false)
+			else:
+				var diary:=Diary.new(words,offset,wire)
+				result[id]=diary if lazy else expand(diary)
 		offset=end
 	return result if offset==words.size() else null
 
 static func expand(value: Variant) -> Variant:
-	if not value is Diary: return value
-	var live:=value is LiveDiary
-	var data: PackedInt32Array=value._page
-	var start: int=value._start
+	var start:=0
+	var data: PackedInt32Array
+	if value is Diary:
+		data=value._page
+		start=value._start
+	elif value is Vector4i or value is PackedInt32Array:
+		if value is PackedInt32Array and (value.size()<5 or absi(value[0])!=value.size() or (value.size()-2)%3!=0): return value
+		data=_words(value)
+	else: return value
+	var live:=live_book(value)
 	var events: Dictionary={}
 	var days: Dictionary={}
 	for i in range(start+2,start+data[start],3):
@@ -243,7 +304,8 @@ static func portable_local(local: Dictionary) -> Dictionary:
 	if not ledger is Dictionary: return local
 	var copy:=local
 	for uid in ledger:
-		if not ledger[uid] is Diary: continue
+		var book: Variant=ledger[uid]
+		if not (book is Diary or book is Vector4i or book is PackedInt32Array): continue
 		if is_same(copy,local):
 			copy=local.duplicate()
 			copy[BRANCH]=ledger.duplicate()

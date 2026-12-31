@@ -72,16 +72,34 @@ static func match_for(slot: Dictionary,index: Dictionary) -> Dictionary:
 	var b:=str(slot.get("b",""))
 	var x:=str(record.get("a",""))
 	var y:=str(record.get("b",""))
+	if record.get("bye",false):
+		return record if preload("res://scripts/pro_bracket_outcomes.gd").valid_bye(record,slot) else {}
 	if a.is_empty() or b.is_empty() or a==b or not ((a==x and b==y) or (a==y and b==x)): return {}
 	return record
 
 static func _states(ui,parent: Control,title: String,tint: Color) -> void:
 	Desk.copy(ui,parent,title,14,tint,true)
 
+static func _shortage_text(m: Dictionary) -> String:
+	var lines:=PackedStringArray()
+	var info: Variant=m.get("shortages")
+	if not info is Dictionary: return ""
+	for tag in info:
+		var row: Variant=info[tag]
+		if not row is Dictionary or not Sheet.recorded(row.get("ready")) or not row.get("blocks") is Dictionary: continue
+		var parts:=PackedStringArray()
+		for issue in row.blocks:
+			parts.append("%s (%s)"%[issue,row.blocks[issue]])
+		lines.append("%s · собрались %d из 5"%[tag,int(row.ready)]+(" · "+", ".join(parts) if not parts.is_empty() else ""))
+	return "\n".join(lines)
+
 static func _status(slot: Dictionary,match_data: Dictionary) -> String:
 	if not match_data.is_empty():
+		if match_data.get("bye",false): return "Без соперника" if match_data.winner!="" else "Обе ветки пусты"
+		if match_data.get("forfeit",false) and match_data.get("winner","")=="": return "Двойная неявка"
 		return "Технический итог" if bool(match_data.get("forfeit",false)) else "Завершён"
 	match str(slot.get("state","")):
+		"BYE": return "Без соперника"
 		"READY": return "По календарю"
 		"VOID": return "Не состоялся"
 		"DONE": return "Счёт недоступен"
@@ -211,7 +229,10 @@ static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dict
 	var info:=Sheet.flow(tile,6)
 	Sheet.chip(ui,info,"Матч %d  ·  BO%d"%[int(slot.get("slot",0))+1,int(slot.get("best_of",0))],tint)
 	if int(slot.get("day",0))>0: Sheet.cell(ui,info,Calendar.clock_text(int(slot.get("minute",LifeTime.FIXTURE_TIME))),0,Desk.SILVER,true)
-	Sheet.chip(ui,info,"Идёт матч" if live else _status(slot,m),Desk.LIVE if not m.is_empty() else Desk.SILVER)
+	var status:=Sheet.chip(ui,info,"Идёт матч" if live else _status(slot,m),Desk.LIVE if not m.is_empty() else Desk.SILVER)
+	if m.has("shortages"):
+		status.tooltip_text=_shortage_text(m)
+		status.mouse_filter=Control.MOUSE_FILTER_PASS
 	var sources: Array=slot.get("from",[])
 	var maps: Array=m.get("maps",[])
 	var singly: bool=not final and not bool(m.get("forfeit",false)) and maps.size()==1 and maps[0] is Dictionary
@@ -222,7 +243,8 @@ static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dict
 		if slot.stage=="LOWER" or (slot.stage=="DECIDER" and i==0): name="После поражения"
 		var value: String="—"
 		if singly and Sheet.recorded(maps[0].get(side)): value=str(int(maps[0][side]))
-		elif Sheet.recorded(m.get(side+"_maps")): value=str(int(m[side+"_maps"]))
+		elif not m.get("bye",false) and Sheet.recorded(m.get(side+"_maps")): value=str(int(m[side+"_maps"]))
+		if slot.get("vacancy",false) and tag.is_empty(): name="Нет участника"
 		_club(ui,tile,tag,name,not tag.is_empty() and tag==str(m.get("winner","")),open_team,value)
 	if m.is_empty(): return tile.get_parent() as Control
 	var actions:=Sheet.flow(tile,6)

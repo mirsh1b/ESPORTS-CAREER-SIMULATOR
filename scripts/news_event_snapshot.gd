@@ -18,12 +18,12 @@ static func match_card(result: Dictionary) -> Dictionary:
 		ids[id]=true
 		sides[side]+=1
 		var p := {"id":id.left(128),"name":str(raw.get("name",id)).left(100),"team":side}
-		for key in ["kills","deaths","assists","rating","damage","headshots","rounds","kas","rating_model_version","impact_points","team_points","objective_points","elo","elo_before","elo_after","elo_delta","elo_delta_actual","role","grief_target","grief_target_name","grief_round","griefed_by","griefed_by_name"]:
+		for key in ["kills","deaths","assists","rating","damage","headshots","rounds","kas","rating_model_version","impact_points","team_points","objective_points","elo","elo_at_start","elo_external_delta","elo_before","elo_after","elo_delta","elo_delta_actual","role","grief_target","grief_target_name","grief_round","griefed_by","griefed_by_name"]:
 			var v = raw.get(key)
 			if key=="rating_model_version": continue
 			if key in ["role","grief_target","grief_target_name","griefed_by","griefed_by_name"]:
 				if v is String: p[key]=v.left(80)
-			elif key in ["elo_delta","elo_delta_actual"]:
+			elif key in ["elo_delta","elo_delta_actual","elo_external_delta"]:
 				if (v is int or v is float) and is_finite(float(v)): p[key]=v
 			elif RatingV2.valid_number(v): p[key]=v
 		if raw.has("rating_model_version"): p["rating_model_version"]=RatingV2.recorded_version(raw)
@@ -44,6 +44,7 @@ static func match_card(result: Dictionary) -> Dictionary:
 	var b := int(result["enemy_score"])
 	var card := {"map":str(result.get("map","")).left(40),"our_score":a,"enemy_score":b,"scoreboard":rows}
 	card.merge(MatchParties.capture(result,rows))
+	if result.get("combat_rollback_v1",false)==true: card["combat_rollback_v1"]=true
 	if result.has("combat_flow_version"):
 		card["combat_flow_version"] = int(result["combat_flow_version"])
 	var lobby: Variant=result.get("lobby",{})

@@ -1,4 +1,5 @@
 extends RefCounted
+const EvidenceRules=preload("res://scripts/ranked_match_rules.gd")
 # Calendar-month qualification; prize positions are ordered by main-account Elo.
 const Dates = preload("res://scripts/career_dates.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
@@ -154,6 +155,7 @@ static func _recover_global(c: Dictionary,s: Dictionary,before_serial: int,first
 		var serial:=int(serial_text)
 		if serial<=maxi(0,pre_count) or (before_serial>0 and serial>=before_serial): continue
 		var card: Dictionary=cards[mid]
+		if EvidenceRules.invalid_legacy(card): continue
 		var day:=_completion_day(card,int(card.get("day",0)))
 		if day<1: continue
 		var key:=month(day)

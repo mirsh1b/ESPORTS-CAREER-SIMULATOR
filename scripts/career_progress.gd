@@ -95,9 +95,7 @@ static func apply_faceit_result(career: Dictionary, pending_lobby: Dictionary, r
 		FaceitWorld.MonthlyLadder.record(career,career,"you",bool(result["won"]),int(career["day"]),str(result.get("profile_match_id","")))
 	var archived: Dictionary=result.get("player_stats",{}).get("you",{})
 	if not archived.is_empty():
-		if not archived.has("elo_before"): archived["elo_before"]=previous_elo
-		archived["elo_after"]=int(career["elo"])
-		archived["elo_delta_actual"]=int(result["elo_delta"])
+		FaceitWorld.MatchArchive.EvidenceRules.settle(archived,previous_elo,int(career["elo"]))
 		FaceitWorld.MatchArchive.record_elo(career,str(result.get("profile_match_id","")),archived)
 	DMProgress.record_faceit(career,result)
 	var coach_entry := personal.duplicate()

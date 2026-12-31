@@ -179,9 +179,7 @@ static func _snapshot(team: Array, ranks: Dictionary, career: Dictionary = {}) -
 static func _append(profile: Dictionary, entry: Dictionary, delta: int, totals: Accounts.DetailStats.LiveTotals=null,prepared_elo: int=-1) -> void:
 	var old_elo := int(profile["elo"])
 	profile["elo"] = prepared_elo if prepared_elo>=FLOOR else maxi(FLOOR, old_elo + delta)
-	if not entry.has("elo_before"): entry["elo_before"]=old_elo
-	entry["elo_after"]=int(profile["elo"])
-	entry["elo_delta_actual"]=int(profile["elo"])-old_elo
+	MatchArchive.EvidenceRules.settle(entry,old_elo,int(profile["elo"]))
 	var match_day := int(entry.get("day",0))
 	if match_day>0:
 		var period := Rules.season_period(match_day)

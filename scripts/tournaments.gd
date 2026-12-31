@@ -22,6 +22,7 @@ const Activity = preload("res://scripts/npc_activity.gd")
 const Divisions = preload("res://scripts/club_divisions.gd")
 const Schedule = preload("res://scripts/pro_cup_schedule.gd")
 const Circuit=Schedule.Circuit
+const Outcomes=Circuit.Outcomes
 const INTERVAL := Activity.CUP_INTERVAL
 const PURSES := [6000, 30000, 120000]
 const TITLES := ["Challenger Cup", "Masters Cup", "Premier Cup"]
@@ -156,7 +157,12 @@ static func _archive_final_day(event: Dictionary,tier: String,start: int) -> int
 		members[tag]=true
 	var champion := str(event.get("champion",""))
 	var runner := str(event.get("runner_up",""))
-	if champion==runner or not members.has(champion) or not members.has(runner): return 0
+	if champion==runner or not members.has(champion) or (not members.has(runner) and not (playoff and runner=="")): return 0
+	var frames:={}
+	var special: bool=playoff and matches.any(func(m):return m is Dictionary and (m.get("bye",false) or m.get("winner","")==""))
+	if special:
+		if not event.get("days") is Array or event.days.size()!=3: return 0
+		for box in Schedule.bracket(event): frames[box.id]=box
 	var final_day := 0
 	var stages := {}
 	var played_map := false
@@ -166,10 +172,17 @@ static func _archive_final_day(event: Dictionary,tier: String,start: int) -> int
 		var b := str(m.get("b",""))
 		var winner := str(m.get("winner",""))
 		var final := bool(m.get("final",false))
-		if a==b or not members.has(a) or not members.has(b) or (winner!="" and winner!=a and winner!=b): return 0
+		if special:
+			var slot: Dictionary=frames.get(m.get("id",""),{})
+			if slot.is_empty() or m.get("stage")!=slot.stage or m.get("slot")!=slot.slot or m.get("day")!=slot.day: return 0
+			frames.erase(slot.id)
+			if m.get("bye",false):
+				if not Outcomes.valid_bye(m,slot): return 0
+			elif a==b or a=="" or b=="" or a not in [slot.a,slot.b] or b not in [slot.a,slot.b] or (winner not in [a,b] and not Outcomes.double_forfeit(m)): return 0
+		elif a==b or not members.has(a) or not members.has(b) or (winner!="" and winner!=a and winner!=b): return 0
 		if playoff:
 			var stage := str(m.get("stage",""))
-			if stage not in Schedule.PHASES or final!=(stage=="FINAL") or winner.is_empty(): return 0
+			if stage not in Schedule.PHASES or final!=(stage=="FINAL") or (winner.is_empty() and not special): return 0
 			stages[stage]=int(stages.get(stage,0))+1
 			var maps: Variant = m.get("maps")
 			if not maps is Array: return 0
@@ -220,6 +233,22 @@ static func _starter(c: Dictionary, a: String, b: String, day: int) -> String:
 		return tag
 	return ""
 
+# Retain what was actually observed at the failed map start, separately
+# from the result. A reserve may be missing for more than one reason.
+static func _shortages(c: Dictionary,day: int,minute: int,live: Array,a: String,b: String,ours: Array,theirs: Array) -> Dictionary:
+	var missing: Dictionary={}
+	for tag in [a,b]:
+		var chosen: Array=ours if tag==a else theirs
+		if chosen.size()==5: continue
+		var reasons: Dictionary={}
+		var club: Dictionary=c.get("club_market",{}).get("clubs",{}).get(tag,{})
+		for contract in club.get("roster",[]):
+			var person:=Activity.Accounts.owner(c,str(contract.get("id","")))
+			var why:=Activity.Presence.fixture_block(c,person,day,minute,live)
+			if not why.is_empty(): reasons[why]=int(reasons.get(why,0))+1
+		missing[tag]={"ready":chosen.size(),"minute":minute,"blocks":reasons}
+	return missing
+
 static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day: int, is_final: bool, allow_player: bool = true,best_of:int=0) -> Dictionary:
 	var player_tag := _starter(c, a, b, day) if allow_player else ""
 	# Orient the actual engine with the player's club on side A.
@@ -233,6 +262,7 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 	var theirs: Array=[]
 	var live:=World.live_ids(c)
 	var forfeit:=false
+	var shortages: Dictionary={}
 	var forfeit_winner: String=""
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ("%d/%s/%s/%s" % [day, event["tier"], a, b]).hash()
@@ -252,6 +282,7 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 		theirs=Market.lineup(c,b,false,enemy_unavailable)
 		if ours.size()!=5 or theirs.size()!=5:
 			forfeit=true
+			shortages=_shortages(c,day,minute,live,a,b,ours,theirs)
 			forfeit_winner=a if ours.size()==5 else (b if theirs.size()==5 else "")
 			break
 		var map_name: String = MAPS[(day + maps.size()) % MAPS.size()]
@@ -282,7 +313,9 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 		maps.append({"map": map_name, "a": a_score, "b": b_score, "engine_version": result["engine_version"], "round_count": result["rounds"].size(), "duration_minutes":duration, "overtime_rules_version":int(result.get("overtime_rules_version",2)), "rating_model_version":int(result.get("rating_model_version",1))})
 		if Schedule.is_playoff(event): maps.back()["map_id"] = int(c["pro_stats"]["serial"])
 	var winner := forfeit_winner if forfeit else (a if wins_a > wins_b else b)
-	return {"forfeit":forfeit,"day": day, "a": a, "b": b, "a_maps": wins_a, "b_maps": wins_b, "maps": maps, "winner": winner, "round_diff": round_diff, "final": is_final, "player_tag": player_tag if human_played else "", "duration_minutes":elapsed}
+	var result_row:={"forfeit":forfeit,"day": day, "a": a, "b": b, "a_maps": wins_a, "b_maps": wins_b, "maps": maps, "winner": winner, "round_diff": round_diff, "final": is_final, "player_tag": player_tag if human_played else "", "duration_minutes":elapsed}
+	if forfeit: result_row["shortages"]=shortages
+	return result_row
 
 # Both clocked and legacy series use exactly the same settlement path.
 static func _settle_map(c: Dictionary,event: Dictionary,a: String,b: String,day: int,is_final: bool,player_tag: String,opponent_name: String,ours: Array,theirs: Array,result: Dictionary,rng: RandomNumberGenerator,ended_at: int=-1) -> bool:
@@ -377,6 +410,7 @@ static func _clock_complete(c: Dictionary,s: Dictionary,job: Dictionary,event: D
 	var b:=str(job["b"])
 	var winner:=winner_override if forfeit else (a if int(job["wins_a"])>int(job["wins_b"]) else b)
 	var match_data: Dictionary={"forfeit":forfeit,"day":int(job["day"]),"a":a,"b":b,"a_maps":int(job["wins_a"]),"b_maps":int(job["wins_b"]),"maps":job["maps"],"winner":winner,"round_diff":int(job["round_diff"]),"final":bool(job["final"]),"player_tag":str(job["player_tag"]) if bool(job["human_played"]) else "","duration_minutes":int(job.get("elapsed",0))}
+	if forfeit and job.has("shortages"): match_data["shortages"]=job.shortages
 	if bool(job["regular"]):
 		if Schedule.settle_qualifier(s,job,match_data,int(c.get("pro_stats",{}).get("serial",0))):
 			_seed_results(s,str(job["tier"]))
@@ -403,6 +437,7 @@ static func _clock_map_start(c: Dictionary,s: Dictionary,job: Dictionary,event: 
 	var enemy_unavailable:=func(p: Dictionary)->bool: return str(p.get("id","")) in chosen or unavailable.call(p)
 	var theirs:=Market.lineup(c,b,false,enemy_unavailable)
 	if ours.size()!=5 or theirs.size()!=5:
+		job["shortages"]=_shortages(c,day,minute,live,a,b,ours,theirs)
 		_clock_complete(c,s,job,event,true,a if ours.size()==5 else (b if theirs.size()==5 else ""))
 		return false
 	for member in ours+theirs:
@@ -527,6 +562,7 @@ static func _record(s: Dictionary, event: Dictionary, match_data: Dictionary) ->
 		if id.is_empty() or event["matches"].any(func(m):return str(m.get("id",""))==id): return
 	event["matches"].append(match_data)
 	if Circuit.active(event): Circuit.reserve(event)
+	if match_data.get("bye",false): return
 	var a: String = match_data["a"]
 	var b: String = match_data["b"]
 	var winner: String = match_data["winner"]
@@ -558,6 +594,9 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 	if Schedule.is_playoff(e):
 		if champion.is_empty():
 			_cancel_playoff(c,s,e,"NO_FINAL_WINNER",settled_day)
+			return
+		if final_result.get("bye",false) and not e["matches"].any(func(m):return champion in [m.a,m.b] and not m.get("maps",[]).is_empty()):
+			_cancel_playoff(c,s,e,"NO_PLAYED_MAPS",settled_day)
 			return
 		if not e["matches"].any(func(m):return not m.get("maps",[]).is_empty()):
 			_cancel_playoff(c,s,e,"NO_PLAYED_MAPS",settled_day)
@@ -695,14 +734,19 @@ static func _advance_playoff(c: Dictionary,s: Dictionary,e: Dictionary,day: int,
 	if series.is_empty(): return
 	for box in series:
 		if box.state=="DONE": continue
-		if box.state!="READY":
+		if box.state not in ["READY","BYE"]:
 			_cancel_playoff(c,s,e,"PREVIOUS_WINNER_UNAVAILABLE",day)
 			return
 	var slice_started := Time.get_ticks_usec()
 	for box in series:
 		if box.state=="DONE" or bool(e.get("recovery_blocked",false)): continue
 		var final_round: bool = box.stage=="FINAL"
-		if final_round: e["finalists"] = [box.a,box.b]
+		if final_round: e["finalists"] = [box.a,box.b].filter(func(tag):return tag!="")
+		if box.state=="BYE":
+			var administrative:=Outcomes.advance(box)
+			_record(s,e,administrative)
+			if final_round: _finish(c,s,e,administrative)
+			continue
 		if tree!=null and Time.get_ticks_usec()-slice_started>=8000:
 			await tree.process_frame
 			slice_started = Time.get_ticks_usec()

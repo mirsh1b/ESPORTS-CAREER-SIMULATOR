@@ -1,4 +1,5 @@
 extends SceneTree
+const Report = preload("res://tests/daily_test_report.gd")
 const Data = preload("res://scripts/game_data.gd")
 const Cups = preload("res://scripts/tournaments.gd")
 const ProStats = preload("res://scripts/pro_stats.gd")
@@ -7,9 +8,29 @@ const World = preload("res://scripts/faceit_world.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const Market = preload("res://scripts/club_market.gd")
 
+# This test exercises the three-team legacy format. An unstarted fresh
+# career now opts into GSL immediately. Restore an actual in-flight draw
+# at each boundary, just as on loading a pre-calendar save.
+func _legacy_draw(c: Dictionary,s: Dictionary,sign_player: bool=false) -> void:
+	var start:=int(s.next_start)
+	s.last_day=start-1
+	Cups._start(s,start,c)
+	assert(not Cups.Schedule.enabled(s) and s.events.size()==3)
+	if sign_player:
+		var p:=Pro.state(c)
+		var club: Dictionary=s.events[0]
+		p["contract"] = {"tag":club.teams[0],"tier":club.tier,"start":1,"end":100,"daily":20,"role":"AWP"}
+		p["confidence"] = 100
+		Cups.state(c)
+	for offset in 4:
+		c.day=start+offset
+		Cups.advance(c)
+		Report.day(offset+1,4,{"phase":"legacy %s edition %d"%["player" if sign_player else "world",int(s.edition)],"archive_total":s.archive.size(),"day":c.day})
+
 func _initialize() -> void:
 	var c := Data.fresh_career()
-	World.ensure_world(c)
+	c.world_seed=11072
+	World.ensure_world(c,Callable(),false)
 	c["faceit_players"][0]["country"] = "PL"
 	c["single_region_migrated"] = false
 	World.ensure_world(c)
@@ -38,8 +59,7 @@ func _initialize() -> void:
 	for row in rankings:
 		assert(expected_tags.erase(str(row["tag"])), "Missing or duplicate club in rankings.")
 	assert(expected_tags.is_empty())
-	c["day"] = 6
-	Cups.advance(c)
+	_legacy_draw(c,s)
 	assert(s["archive"].size() == 3)
 	var tracked_maps := 0
 	var prize := 0
@@ -110,18 +130,21 @@ func _initialize() -> void:
 	Cups.advance(c)
 	assert(s["archive"].size() == 3)
 	assert(ProStats.filtered(c).size() == tracked_maps)
-	c["day"] = 20
-	Cups.advance(c)
+	# The idle live world now switches to GSL. Restore the serialized
+	# legacy state to exercise the next already-drawn legacy edition.
+	assert(Cups.Schedule.enabled(s))
+	c=restored_stats
+	s=Cups.state(c)
+	_legacy_draw(c,s)
 	assert(s["archive"].size() == 6 and s["edition"] == 2)
 	var player := Data.fresh_career()
 	player["skill"] = 90.0
 	player["elo"] = 1600
+	player.world_seed=11072
+	World.ensure_world(player,Callable(),false)
+	var player_state:=Cups.state(player)
+	_legacy_draw(player,player_state,true)
 	var p := Pro.state(player)
-	p["contract"] = {"tag":"POL","tier":"T3","start":1,"end":100,"daily":20}
-	p["confidence"] = 100
-	Cups.state(player)
-	player["day"] = 6
-	Cups.advance(player)
 	assert(int(p["matches"]) >= 2)
 	assert(int(player["elo"]) == 1600 and int(player["matches"]) == 0)
 	assert(int(Cups.state(player)["player_prize"]) > 0)

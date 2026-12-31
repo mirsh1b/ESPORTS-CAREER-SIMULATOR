@@ -325,9 +325,9 @@ static func bracket(event: Dictionary) -> Array:
 				sources = [slot_id(event,previous,index*2),slot_id(event,previous,index*2+1)]
 				a = str(played.get(sources[0],{}).get("winner",""))
 				b = str(played.get(sources[1],{}).get("winner",""))
-			boxes.append({"id":id,"stage":stage,"slot":index,"day":int(event.days[i]),"minute":minute(event,int(event.days[i])),"best_of":3 if i==2 else 1,"from":sources,
+			boxes.append(Circuit.Outcomes.annotate({"id":id,"stage":stage,"slot":index,"day":int(event.days[i]),"minute":minute(event,int(event.days[i])),"best_of":3 if i==2 else 1,"from":sources,
 				"a":a,"b":b,"state":"DONE" if played.has(id) else ("VOID" if bool(event.get("finished",false)) else ("READY" if a!="" and b!="" else "WAITING")),
-				"winner":str(played.get(id,{}).get("winner",""))})
+				"winner":str(played.get(id,{}).get("winner",""))},played))
 	return boxes
 
 static func series_on(event: Dictionary,day: int) -> Array:
@@ -339,7 +339,7 @@ static func maps_on(event: Dictionary,tag: String,day: int) -> int:
 		if tag not in event.teams or phase_on(event,day)<0: return 0
 		if event.has("reservations"): return int(event.reservations.get(str(day),{}).get(tag,0))
 		for box in series_on(event,day):
-			if tag in [box.a,box.b]: return int(box.best_of)
+			if not box.get("vacancy",false) and tag in [box.a,box.b]: return int(box.best_of)
 		return 0
 	var phase := phase_on(event,day)
 	if phase<0: return 0
@@ -354,6 +354,9 @@ static func maps_on(event: Dictionary,tag: String,day: int) -> int:
 				if q.get("winner","")==tag and event.get("direct",[]).is_empty(): return 1
 		return 0
 	if tag not in event.get("teams",[]): return 0
+	if event.get("matches",[]).any(func(m):return m is Dictionary and m.get("forfeit",false) and (m.get("winner","")=="" or m.get("bye",false))):
+		for box in series_on(event,day):
+			if box.get("vacancy",false) and tag in [box.a,box.b]: return 0
 	var previous: String = PHASES[phase-1]
 	for m in event.get("matches",[]):
 		if m.get("stage","")==previous and m.get("winner","")==tag: return 3 if phase==2 else 1
@@ -362,7 +365,7 @@ static func maps_on(event: Dictionary,tag: String,day: int) -> int:
 static func semifinal_losers(event: Dictionary) -> Array:
 	var tags: Array = []
 	for m in event.get("matches",[]):
-		if m.get("stage","")!="SF" or str(m.get("winner","")).is_empty(): continue
+		if m.get("stage","")!="SF" or m.get("bye",false) or str(m.get("winner","")).is_empty(): continue
 		var loser := str(m.b if m.winner==m.a else m.a)
 		if not tags.has(loser): tags.append(loser)
 	return tags

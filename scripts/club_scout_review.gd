@@ -1,4 +1,5 @@
 extends RefCounted
+const EvidenceRules=preload("res://scripts/ranked_match_rules.gd")
 
 # A review lives only for the current recruitment decision. It does not own
 # matches, reroll results, or save pointers to account, club or LINK ledgers.
@@ -106,6 +107,7 @@ static func _ranked_card(w: Dictionary,key: String) -> Dictionary:
 	known[key]={}
 	var card: Variant=w["cards"].get(key)
 	if not card is Dictionary or not card.get("scoreboard") is Array or card["scoreboard"].size()!=10: return {}
+	if EvidenceRules.invalid_legacy(card): return {}
 	if not _integer(card.get("day")) or not _integer(card.get("our_score")) or not _integer(card.get("enemy_score")): return {}
 	if not key.is_valid_int() or int(key)<1 or str(int(key))!=key or card.has("prehistory_id") or bool(card.get("trial",false)): return {}
 	if not card.get("map") is String or str(card["map"]).is_empty(): return {}
@@ -115,6 +117,7 @@ static func _ranked_card(w: Dictionary,key: String) -> Dictionary:
 	var members: Dictionary={}
 	var owners: Dictionary={}
 	var accounts: Dictionary={}
+	var excluded: Array=[]
 	var stamp: Variant=w["stamps"].get(key)
 	# Legacy or partially stamped cards cannot prove who played on a
 	# transferred account. They remain in history, not in new shortlists.
@@ -127,10 +130,11 @@ static func _ranked_card(w: Dictionary,key: String) -> Dictionary:
 		if not row.get("id") is String: return {}
 		var id:=str(row["id"])
 		if id.is_empty() or members.has(id) or float(row["rating"])<0.0: return {}
-		# All ten players must be settled. Never use a partial board as
-		# evidence for one side while rejecting its opponents.
+		# Missing values still mean settlement may be in progress. A complete
+		# legacy row with conflicting arithmetic only disqualifies that row.
+		# Verify all ten identities and both teams before dropping it.
 		if not _integer(row.get("elo_before")) or not _integer(row.get("elo_after")) or not _integer(row.get("elo_delta_actual")): return {}
-		if int(row["elo_before"])<0 or int(row["elo_after"])<0 or int(row["elo_after"])-int(row["elo_before"])!=int(row["elo_delta_actual"]): return {}
+		if int(row["elo_before"])<0 or int(row["elo_after"])<0: return {}
 		var receipt: Variant=stamp.get(id)
 		if not receipt is Dictionary: return {}
 		var actor:=str(receipt.get("operator_id",""))
@@ -150,10 +154,15 @@ static func _ranked_card(w: Dictionary,key: String) -> Dictionary:
 		var team:=int(row["team"])
 		members[id]=row
 		sides[team]+=1
-		if float(row["elo_before"])>=100.0:
-			sums[team]+=float(row["elo_before"])
+		if not EvidenceRules.settled(row):
+			excluded.append(id)
+			continue
+		var kickoff:=float(row.get("elo_at_start",row["elo_before"]))
+		if kickoff>=100.0:
+			sums[team]+=kickoff
 			count[team]+=1
 	if sides!=[5,5]: return {}
+	for id in excluded: members.erase(id)
 	for i in range(2):
 		sums[i]=float(sums[i])/float(count[i]) if int(count[i])>=3 else 0.0
 	known[key]={"day":int(card["day"]),"members":members,"strength":sums,
@@ -218,7 +227,7 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 		var value:=clampf(float(member["rating"]),0.0,2.0)
 		var a:=int(card["scores"][side])
 		var b:=int(card["scores"][1-side])
-		var mask:=Method.observe(signals,day,at,value,str(card["map"]),a,b,false,opp,float(member["elo_before"]))
+		var mask:=Method.observe(signals,day,at,value,str(card["map"]),a,b,false,opp,float(member.get("elo_at_start",member["elo_before"])))
 		if collect:
 			var evidence:=Desk.sample(at,str(card["map"]),role,float(member["rating"]),a,b,opp)
 			Desk.personal_stats(evidence,member,a+b,card.get("started_at"))

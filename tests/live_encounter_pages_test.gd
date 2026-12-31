@@ -52,6 +52,28 @@ func _fallback() -> bool:
 	print("PASS exact fallback for unsupported scores, roles and imported data")
 	return true
 
+func _dense_updates() -> bool:
+	var ledger: Dictionary[String,Dictionary]={}
+	var control:={Pages.BRANCH:ledger}
+	var local:={Pages.BRANCH:{}}
+	for i in Pages.DENSE_PEERS:
+		var uid:=Pages.PREFIX+str(i)
+		ledger[uid]={"custom":i}
+		local[Pages.BRANCH][uid]=ledger[uid]
+	var first: Variant
+	for i in 4:
+		for target in [local,control]: _observe(target,i+1,7+int(i/2))
+		var current: Variant=local[Pages.BRANCH][PEER]
+		if i==0:
+			assert(current is Vector4i)
+			first=current
+		else: assert(current is PackedInt32Array)
+		assert(Pages.expand(current)==ledger[PEER] and Pages.expand(current).last_day is int)
+		assert(Rows.encode(Rows.KNOWLEDGE,local)==Rows.encode(Rows.KNOWLEDGE,control))
+	assert(Pages.expand(first).events.size()==1)
+	print("PASS large live ledger, integer types, same-day replacement, immutable snapshots")
+	return true
+
 func _checkpoint() -> bool:
 	var local: Dictionary={}
 	_observe(local,10,5)
@@ -71,5 +93,5 @@ func _checkpoint() -> bool:
 	return true
 
 func _initialize() -> void:
-	var ok:=_updates() and _fallback() and _checkpoint()
+	var ok:=_updates() and _dense_updates() and _fallback() and _checkpoint()
 	quit(0 if ok else 1)

@@ -18,7 +18,7 @@ static func _card_hash(card: Dictionary, stamp: Dictionary) -> String:
 	var projection := Snapshot.match_card(card)
 	if projection.is_empty(): return ""
 	for row in projection["scoreboard"]:
-		for key in ["elo_before","elo_after","elo_delta_actual"]: row.erase(key)
+		for key in ["elo_before","elo_after","elo_delta_actual","elo_at_start","elo_external_delta"]: row.erase(key)
 	var order := Snapshot.round_order(card)
 	return _digest([projection,order,stamp])
 

@@ -169,13 +169,14 @@ static func add(c: Dictionary,slot: Dictionary) -> void:
 	list.append(slot)
 	list.sort_custom(func(a,b):return a.start<b.start)
 
-static func log_event(c: Dictionary,slot: Dictionary,state: String,detail: String) -> void:
+static func log_event(c: Dictionary,slot: Dictionary,state: String,detail: String,confirmed_miss: bool=false) -> void:
 	var life: Dictionary=c.team_life
 	if not life.has("scrim_log"): life["scrim_log"]=[]
 	var log: Array=life.scrim_log
 	log.push_front({"id":slot.id,"club":slot.club,"rival":slot.rival,"name":slot.name,
 		"day":slot.day,"start":slot.start,"map":slot.map,"state":state,"detail":detail,
 		"at":int(c.day)*1440+int(c.calendar.minute)})
+	if state=="MISSED" and confirmed_miss: log[0]["confirmed_miss"]=true
 	# Today's played maps still count after many negotiations. Retain them
 	# until midnight even when a run of declines fills the visible history.
 	if log.size()>40:
@@ -184,14 +185,14 @@ static func log_event(c: Dictionary,slot: Dictionary,state: String,detail: Strin
 			oldest-=1
 		log.remove_at(oldest)
 
-static func close(c: Dictionary,slot: Dictionary,state: String,detail: String) -> void:
+static func close(c: Dictionary,slot: Dictionary,state: String,detail: String,confirmed_miss: bool=false) -> void:
 	var list:=on_day(c,slot.day)
 	for i in list.size():
 		if list[i].id!=slot.id: continue
 		list.remove_at(i)
 		if list.is_empty(): c.team_life.scrim_slots.erase(str(slot.day))
 		if c.team_life.scrim_slots.is_empty(): c.team_life.erase("scrim_slots")
-		log_event(c,slot,state,detail)
+		log_event(c,slot,state,detail,confirmed_miss)
 		if state in ["CANCEL","MISSED"] and slot.get("captain_id","") not in ["","you"]:
 			var subject:="SCRIM_CANCELLED" if state=="CANCEL" else "SCRIM_MISSED"
 			var message:="Прак с %s · %s в %02d:%02d · %s\n\n%s"%[slot.name,Dates.date_text(slot.day),int(slot.start)/60,int(slot.start)%60,slot.map,detail]

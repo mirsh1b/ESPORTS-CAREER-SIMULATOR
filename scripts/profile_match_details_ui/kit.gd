@@ -583,6 +583,28 @@ static func _summary_metric(ui,parent: Control,title: String,value: String,tint:
 	amount.tooltip_text=value
 	amount.mouse_filter=Control.MOUSE_FILTER_PASS
 
+static func _archive_summary(ui,parent:Control,row:Dictionary,rating:bool) -> void:
+	var box:=_panel(parent,Color("#191c21"),Color("#40444c"))
+	box.add_theme_constant_override("separation",10)
+	var title:=_label(ui,box,str(row.get("name","Игрок")),19,ORANGE,true)
+	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	var note:Label
+	if rating:
+		var rate:=_metric(row,"rating",2)
+		var heading:="Рейтинг не сохранён" if rate=="—" else "Рейтинг за матч  ·  "+rate
+		_label(ui,box,heading,22,WHITE,true)
+		note=_label(ui,box,"В архиве нет данных для разбора вклада по раундам.",16,MUTED)
+	else:
+		var details:=HBoxContainer.new()
+		details.add_theme_constant_override("separation",8)
+		box.add_child(details)
+		var fields:={"kills":"УБИЙСТВА","deaths":"СМЕРТИ","assists":"ПОМОЩЬ","headshots":"ХЕДШОТЫ","damage":"УРОН"}
+		for field in fields:
+			var value:=_metric(row,field)
+			if value!="—": _summary_metric(ui,details,fields[field],value)
+		note=_label(ui,box,"В архиве осталась только личная статистика. Командное табло недоступно.",16,MUTED)
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
 static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={}) -> void:
 	# FACEIT renders the room before the archive while room_open is set.
 	# Keep the profile mounted and use the detail window in that case.
@@ -700,11 +722,19 @@ static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={})
 	date_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	date_label.tooltip_text=date_label.text
 	date_label.name="ProfileMatchDate"
+	if card.is_empty() and MatchDate.stamps(entry,card).is_empty():
+		date_label.text="День карьеры %d"%int(entry.day) if int(entry.get("day",0))>0 else "Архив матча"
+		date_label.tooltip_text=date_label.text
 	var duration:=MatchDate.duration_text(entry,ui.ui_language=="ru",card)
 	if not duration.is_empty():
 		var length_label:=_label(ui,summary,("Длительность: " if ui.ui_language=="ru" else "Duration: ")+duration,11,MUTED)
 		length_label.name="ProfileMatchDuration"
 	var rating_row: Dictionary=entry.duplicate()
+	if card.is_empty():
+		for stat in ["kills","deaths","assists"]:
+			var short_key:String=stat.left(1)
+			if not rating_row.has(stat) and rating_row.has(short_key):
+				rating_row[stat]=rating_row[short_key]
 	for player in card.get("scoreboard",[]):
 		if str(player["id"])==id: rating_row.merge(player,true);break
 	if not rating_row.has("name"): rating_row["name"]=str(profile.get("name",id))
@@ -716,10 +746,13 @@ static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={})
 	quick.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	hero.add_child(quick)
 	var rate:=_metric(rating_row,"rating",2)
-	_summary_metric(ui,quick,"RATING",rate,Editorial.WIN if rate!="—" and float(rate)>=1.15 else Editorial.LOSS if rate!="—" and float(rate)<0.85 else WHITE)
+	if not card.is_empty() or rate!="—": _summary_metric(ui,quick,"РЕЙТИНГ",rate,Editorial.WIN if rate!="—" and float(rate)>=1.15 else Editorial.LOSS if rate!="—" and float(rate)<0.85 else WHITE)
 	_summary_metric(ui,quick,"K / D / A","%s / %s / %s"%[_metric(rating_row,"kills"),_metric(rating_row,"deaths"),_metric(rating_row,"assists")])
 	var delta: Variant=Analysis.delta(rating_row)
-	_summary_metric(ui,quick,"Δ ELO",Analysis.signed(delta),Analysis.delta_color(delta))
+	if not card.is_empty() or delta!=null:
+		_summary_metric(ui,quick,"Δ ELO",Analysis.signed(delta),Analysis.delta_color(delta))
+	if card.is_empty() and count>0:
+		_summary_metric(ui,quick,"РАУНДЫ",str(count))
 	var group:=ButtonGroup.new()
 	var best:=best_player
 	var rounds:=maxi(0,own+opponent)
@@ -731,27 +764,22 @@ static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={})
 		match key:
 			"TABLE":
 				if card.is_empty():
-					var legacy:=_panel(body,Color("#101c2c"),Color("#2e4965"))
-					var note:=_label(ui,legacy,"В старом сохранении есть только личная статистика. Полное табло недоступно.",13,MUTED)
-					note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-					var details:=GridContainer.new()
-					details.columns=4
-					legacy.add_child(details)
-					for field in ["kills","deaths","assists","headshots","damage","rounds","elo_delta"]:
-						_label(ui,details,ui._t(field.to_upper()),12,MUTED)
-						_label(ui,details,_metric(entry,field),14)
+					_archive_summary(ui,body,rating_row,false)
 				else:
 					_table(ui,window,body,card["scoreboard"],side,id,rounds,"КОМАНДА ИГРОКА",own,ORANGE,str(best.get("id","")),opponent,party_info)
 					_table(ui,window,body,card["scoreboard"],1-side,id,rounds,"СОПЕРНИКИ",opponent,GREEN if opponent>own else MUTED,str(best.get("id","")),own,party_info)
 			"RATING":
-				RatingPanel.build(body,rating_row,parts,count,ui.ui_language=="ru",str(best.get("id",""))==id,Art.view(Art.account_avatar(ui.career,id),Vector2(40,40)))
+				if card.is_empty() and parts.is_empty():
+					_archive_summary(ui,body,rating_row,true)
+				else:
+					RatingPanel.build(body,rating_row,parts,count,ui.ui_language=="ru",str(best.get("id",""))==id,Art.view(Art.account_avatar(ui.career,id),Vector2(40,40)))
 			"COMPARE": Analysis.comparison(ui,body,card["scoreboard"],id,rounds)
 			"ROUNDS": Analysis.rounds_view(ui,body,card,side)
 			"ELO": Analysis.elo_history(ui,body,card["scoreboard"],id)
 		FaceitPalette.faceit_controls(body)
 		scroll.scroll_vertical=0
 		scroll.scroll_horizontal=0
-	var tabs: Array=[["TABLE","Таблица"],["RATING","Отчёт Rating"]]
+	var tabs: Array=[["TABLE","Личная статистика" if card.is_empty() else "Таблица"],["RATING","Отчёт о рейтинге"]]
 	if not card.is_empty():
 		tabs.append_array([["ROUNDS","Раунды"],["COMPARE","Сравнение"],["ELO","ELO · 20 матчей"]])
 	for tab in tabs:
@@ -798,6 +826,9 @@ static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={})
 	var viewport: Vector2=ui.get_viewport_rect().size
 	FaceitPalette.faceit_controls(background)
 	background.modulate.a=0.0
-	window.popup_centered(Vector2i(maxi(1,mini(1640,int(viewport.x)-32)),maxi(1,mini(1000,int(viewport.y)-54))))
+	var target:=Vector2i(1640,1000)
+	if card.is_empty():
+		target=Vector2i(1024,274 if parts.is_empty() else 720)
+	window.popup_centered(target.min(Vector2i(viewport)-Vector2i(32,54)))
 	var reveal := background.create_tween()
 	reveal.tween_property(background,"modulate:a",1.0,0.19).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)

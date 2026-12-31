@@ -1,5 +1,6 @@
 extends "res://scripts/career_modal.gd"
 ## Native, draft-only topic picker. All gameplay goes through the original composer.
+const OverlayType = preload("res://scripts/ui_text_readability.gd")
 const Design = preload("res://scripts/faceit_social_design.gd")
 const Icons = preload("res://scripts/link_visuals.gd")
 const Art = preload("res://scripts/visual_assets.gd")
@@ -71,6 +72,7 @@ func _skin(bg: Color, edge: Color, x: float=12, y: float=8) -> StyleBoxFlat:
 
 func _label(parent: Control, value: String, points: int, color: Color=FG, strong: bool=false) -> Label:
 	var l:=Design.caption(host,value,points,color,strong)
+	l.add_theme_font_override("font",OverlayType.overlay_font(strong))
 	l.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	l.autowrap_mode=TextServer.AUTOWRAP_OFF
 	parent.add_child(l)
@@ -96,6 +98,7 @@ func _space(parent: Control) -> void:
 func _style(b: Button, active: bool=false) -> void:
 	if not b.has_meta("dialogue_style_ready"):
 		Design.action(b)
+		b.add_theme_font_override("font",OverlayType.overlay_font())
 		b.set_meta("dialogue_style_ready",true)
 	var accent:=_accent()
 	if _styleboxes.is_empty():
@@ -194,7 +197,8 @@ func _ready() -> void:
 	search=LineEdit.new()
 	search.placeholder_text="Поиск тем и формулировок…"
 	search.custom_minimum_size.y=38
-	search.add_theme_font_size_override("font_size",16)
+	search.add_theme_font_size_override("font_size",17)
+	search.add_theme_font_override("font",OverlayType.overlay_font())
 	search.add_theme_stylebox_override("normal",_skin(Color("#181620") if link_mode else Color("#141414"),Color("#484053") if link_mode else Color("#393939"),10,6))
 	search.add_theme_stylebox_override("focus",_skin(Color("#181620") if link_mode else Color("#141414"),_accent(),10,6))
 	right.add_child(search)
@@ -227,41 +231,43 @@ func _ready() -> void:
 	var foot:=_h(footer,14)
 	var col:=_v(foot,4)
 	col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	_label(col,"ЧЕРНОВИК РЕПЛИКИ",13,_accent(),true)
+	_label(col,"ЧЕРНОВИК РЕПЛИКИ",16,_accent(),true)
 	draft=_label(col,"Выбери тему общения",19,FG,true)
 	draft.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	variant_row=_h(col,6)
+	variant_row=_h(col,14)
 	variant_prev=Button.new()
 	variant_prev.text="‹"
 	variant_prev.tooltip_text="Предыдущая формулировка"
 	_style(variant_prev)
-	variant_prev.custom_minimum_size=Vector2(32,28)
+	variant_prev.custom_minimum_size=Vector2(44,38)
 	variant_row.add_child(variant_prev)
 	variant_prev.pressed.connect(_step_variant.bind(-1))
-	variant_count=_label(variant_row,"",13,SUB)
+	variant_count=_label(variant_row,"",17,FG)
 	variant_next=Button.new()
 	variant_next.text="›"
 	variant_next.tooltip_text="Следующая формулировка"
 	_style(variant_next)
-	variant_next.custom_minimum_size=Vector2(32,28)
+	variant_next.custom_minimum_size=Vector2(44,38)
 	variant_row.add_child(variant_next)
 	variant_next.pressed.connect(_step_variant.bind(1))
 	variant_row.hide()
-	var note:=_label(col,"Текст можно изменить. Отправка только вручную.",14,SUB)
+	var note:=_label(col,"Текст можно изменить перед отправкой.",16,SUB)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	commit=Button.new()
 	commit.text="В черновик"
 	commit.name="PrivateTopicDraft"
 	if link_mode: preload("res://scripts/link_workspace_ui.gd").action(commit,true,"ARROW")
 	else: Design.action(commit,true,"ARROW")
-	commit.custom_minimum_size=Vector2(200,46)
+	commit.custom_minimum_size=Vector2(200,50)
+	commit.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	commit.add_theme_font_override("font",OverlayType.overlay_font(true))
 	commit.add_theme_font_size_override("font_size",17)
 	foot.add_child(commit)
 	commit.pressed.connect(_insert)
 	var lower:=_h(root,8)
-	_label(lower,"Собеседник сам решает, когда и как ответить.",14,SUB)
+	_label(lower,"Собеседник сам решает, когда и как ответить.",16,SUB)
 	_space(lower)
-	_label(lower,"Esc — закрыть",13,SUB)
+	_label(lower,"Esc — закрыть",16,SUB)
 	for i in range(groups.size()):
 		var entry: Dictionary=groups[i]
 		var b:=Button.new()
@@ -288,7 +294,7 @@ func _layout() -> void:
 	if not is_instance_valid(_screen) or not is_instance_valid(_panel): return
 	var available:=_screen.size
 	if available.x<=0 or available.y<=0: available=get_viewport().get_visible_rect().size
-	_panel.size=Vector2(minf(1450,available.x-48),minf(900,available.y-40))
+	_panel.size=Vector2(minf(1340,available.x-48),minf(780,available.y-40))
 	grid.columns=1 if _panel.size.x<950 else 2
 	_center_panel()
 
@@ -328,7 +334,7 @@ func _rebuild_cards() -> void:
 		var b:=Button.new()
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		_style(b,false)
-		b.custom_minimum_size.y=60
+		b.custom_minimum_size.y=70
 		b.tooltip_text=str(row["text"])
 		grid.add_child(b)
 		_cards.append(b)
@@ -341,7 +347,7 @@ func _rebuild_cards() -> void:
 		line.offset_bottom=-8
 		line.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		var glyph:=Art.view(Icons.icon("MESSAGES"),Vector2(25,25))
-		glyph.modulate=Color("#9c9c9c")
+		glyph.modulate=_accent().lerp(SUB,0.42)
 		glyph.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		glyph.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		line.add_child(glyph)
@@ -349,10 +355,10 @@ func _rebuild_cards() -> void:
 		tx.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		tx.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		tx.alignment=BoxContainer.ALIGNMENT_CENTER
-		var label:=_label(tx,str(row["title"]),17,FG,true)
+		var label:=_label(tx,str(row["title"]),18,FG,true)
 		label.clip_text=true
 		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		var phrase:=_label(tx,str(row["text"]),14,SUB)
+		var phrase:=_label(tx,str(row["text"]),16,SUB)
 		phrase.clip_text=true
 		phrase.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		var arrow:=_label(line,"›",22,SUB,true)

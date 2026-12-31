@@ -72,6 +72,8 @@ func _initialize() -> void:
 	var c := Data.fresh_career()
 	var s := Rules.social(c)
 	var id := "npc_0000"
+	assert(not D.can_contact(c,s,id))
+	s["friends"].append(id)
 	var value := D.bond(s, id)
 	assert(D.contact(c, s, id, "PRAISE"))
 	assert(int(value["trust"]) == 42)
@@ -139,6 +141,7 @@ func _initialize() -> void:
 	action_c["faceit_players"] = [starter,stranger]
 	action_c["calendar"] = {"minute":19*60}
 	var action_s := Rules.social(action_c)
+	action_s["friends"].append(starter["id"])
 	var room: Array = []
 	var found := false
 	for minute in range(0,1440,15):

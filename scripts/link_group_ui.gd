@@ -561,13 +561,15 @@ static func appointment_dialog(ui,parent: Control,key: String) -> void:
 	if busy(ui) or not G.allowed(ui.career,key): return
 	var group: Dictionary=G.state(ui.career)["groups"].get(key,{})
 	var dialog := ConfirmationDialog.new()
+	dialog.name="LinkAppointment"
 	dialog.title=S.loc(ui,"Договориться о катке","Arrange a match")
 	dialog.ok_button_text=S.loc(ui,"Предложить","Propose")
+	dialog.dialog_hide_on_ok=false
 	parent.add_child(dialog)
 	var box := VBoxContainer.new()
 	box.custom_minimum_size.x=420
 	dialog.add_child(box)
-	S.label(box,S.loc(ui,"Выбери участника и игровое время. NPC вправе отказаться.","Choose a member and game time. NPCs may decline."),14,MUTED)
+	S.label(box,"С кем играем",16,MUTED)
 	var people := OptionButton.new()
 	var ids: Array[String]=[]
 	for raw in group.get("members",[]):
@@ -575,19 +577,43 @@ static func appointment_dialog(ui,parent: Control,key: String) -> void:
 		if not Sessions.eligible(ui.career,id): continue
 		ids.append(id)
 		people.add_item(str(World.profile(ui.career,id).get("name",id)))
+	people.clip_text=true
 	box.add_child(people)
+	S.label(box,"День и время игры",16,MUTED)
+	var schedule:=HBoxContainer.new()
+	schedule.add_theme_constant_override("separation",10)
+	box.add_child(schedule)
 	var day := OptionButton.new()
 	day.add_item(S.loc(ui,"Сегодня","Today"))
 	day.add_item(S.loc(ui,"Завтра","Tomorrow"))
 	day.add_item(S.loc(ui,"Послезавтра","In two days"))
-	box.add_child(day)
 	var time := OptionButton.new()
-	for hour in range(8,24):
-		for minute in [0,30]: time.add_item("%02d:%02d"%[hour,minute])
-	time.select(20)
-	box.add_child(time)
-	dialog.get_ok_button().disabled=ids.is_empty()
-	if ids.is_empty(): S.label(box,S.loc(ui,"Нет друзей, доступных для договорённости.","No eligible friends to arrange a game with."),13,GOLD)
+	time.get_popup().max_size=Vector2i(640,320)
+	for field:OptionButton in [day,time]:
+		field.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		field.custom_minimum_size.y=44
+		field.add_theme_font_size_override("font_size",17)
+		schedule.add_child(field)
+	var status:=Label.new()
+	box.add_child(status)
+	dialog.set_meta("booking_day",int(ui.career.get("day",1)))
+	var refresh:=func(expired:bool):
+		var minute:=int(ui.career.get("calendar",{}).get("minute",0))
+		var preferred:=time.get_selected_id() if time.selected>=0 else 1080
+		day.set_item_disabled(0,minute>=1410)
+		if day.selected==0 and day.is_item_disabled(0): day.select(1)
+		time.clear()
+		for slot in range(480,1440,30):
+			if day.selected==0 and slot<=minute: continue
+			time.add_item("%02d:%02d"%[floori(slot/60.0),slot%60],slot)
+		time.select(time.get_item_index(preferred) if preferred>=time.get_item_id(0) else 0)
+		dialog.get_ok_button().disabled=ids.is_empty() or time.selected<0
+		status.text="Сейчас %02d:%02d. Участник может отклонить приглашение."%[floori(minute/60.0),minute%60]
+		if expired: status.text="Время изменилось. Проверь новый день и время."
+		if ids.is_empty(): status.text="Нет друзей, доступных для договорённости."
+		status.add_theme_color_override("font_color",GOLD if expired or ids.is_empty() else MUTED)
+	day.item_selected.connect(func(_index:int): refresh.call(false))
+	refresh.call(false)
 	dialog.confirmed.connect(func():
 		if busy(ui) or not G.allowed(ui.career,key) or people.selected<0 or people.selected>=ids.size():
 			dialog.queue_free()
@@ -596,12 +622,13 @@ static func appointment_dialog(ui,parent: Control,key: String) -> void:
 		if not id in G.state(ui.career)["groups"].get(key,{}).get("members",[]):
 			dialog.queue_free()
 			return
-		var at := (int(ui.career.get("day",1))-1+day.selected)*1440+480+time.selected*30
+		var opened_day:=int(dialog.get_meta("booking_day"))
+		var at := (opened_day-1+day.selected)*1440+time.get_selected_id()
 		var now := (int(ui.career.get("day",1))-1)*1440+int(ui.career.get("calendar",{}).get("minute",0))
-		if at<=now:
-			ui.social_notice=S.loc(ui,"Выбранное время уже прошло.","That time has already passed.")
-			dialog.queue_free()
-			ui._set_social_tab("GROUPS")
+		if at<=now or int(ui.career.get("day",1))!=opened_day:
+			dialog.set_meta("booking_day",int(ui.career.get("day",1)))
+			refresh.call(true)
+			time.grab_focus()
 			return
 		var name := str(World.profile(ui.career,id).get("name",id))
 		var caption := Sessions.time_text(at)

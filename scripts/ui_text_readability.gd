@@ -21,6 +21,17 @@ var _scheduled := false
 var _hover_button: Button
 var _hover_down := false
 
+# Small floating panels share a denser glyph atlas at fractional canvas scales.
+# Keep the original font resources untouched for the rest of the interface.
+static var _overlay_fonts:Dictionary={}
+
+static func overlay_font(bold:bool=false) -> FontFile:
+	if not _overlay_fonts.has(bold):
+		var face:FontFile=(BOLD if bold else REGULAR).duplicate()
+		face.oversampling=2.0
+		_overlay_fonts[bold]=face
+	return _overlay_fonts[bold]
+
 static func label_size(requested: int) -> int:
 	# Give shared labels semantic minimums before they enter the tree.
 	if requested <= 12: return CAPTION

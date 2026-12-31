@@ -89,6 +89,35 @@ func _run() -> void:
 	await process_frame
 	assert(G.messages(c,key).back()["text"]=="Привет! Кто сегодня готов сыграть?")
 	await screenshot("/mnt/data/link_groups_private.png")
+	var saved_minute:int=c.calendar.minute
+	c.calendar.minute=1015
+	var schedule:=game.find_child("LinkGroupSchedule",true,false) as Button
+	assert(schedule!=null and not schedule.disabled)
+	schedule.pressed.emit()
+	await process_frame
+	var booking:=game.find_child("LinkAppointment",true,false) as ConfirmationDialog
+	assert(booking!=null and booking.visible)
+	var fields:=booking.find_children("*","OptionButton",true,false)
+	var day:=fields[1] as OptionButton
+	var time:=fields[2] as OptionButton
+	assert(time.get_item_id(0)==1020 and not booking.get_ok_button().disabled)
+	day.select(1)
+	day.item_selected.emit(1)
+	assert(time.item_count==32 and time.get_item_id(0)==480)
+	day.select(0)
+	day.item_selected.emit(0)
+	time.select(0)
+	var original_count:=G.messages(c,key).size()
+	for minute in [1020,1410]:
+		c.calendar.minute=minute
+		booking.get_ok_button().pressed.emit()
+		await process_frame
+		assert(booking.visible and G.messages(c,key).size()==original_count)
+		if minute==1020: assert(time.get_selected_id()==1050)
+		else: assert(day.selected==1 and day.is_item_disabled(0))
+	booking.get_cancel_button().pressed.emit()
+	await process_frame
+	c.calendar.minute=saved_minute
 	(game.find_child("LinkRoom_elo_3000",true,false) as Button).pressed.emit()
 	assert(game.find_child("LinkGroupInput",true,false)==null)
 	c["elo"]=3000

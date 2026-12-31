@@ -481,7 +481,7 @@ static func _refresh_bracket_totals(ui,bracket:Control,stages:Array) -> void:
 	totals.tooltip_text=totals.text+"\nОранжевый контур отмечает твои матчи. Зелёный счёт показывает победителя."
 
 # Details are projected only from rounds in the recorded result.
-static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Array) -> void:
+static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Array,dialog:AcceptDialog=null) -> void:
 	var inspector := bracket.find_child("AimMatchInspector",true,false) as Control
 	if not is_instance_valid(inspector): return
 	var key := str(bracket.get_meta("inspected_match",""))
@@ -512,13 +512,17 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 		child.queue_free()
 	# Keep the draw in place when opening a result. The round strip sits
 	# beside the score on wide screens and flows beneath it only if needed.
-	var panel:=CupCards._cup_section(inspector,ALT,8,0)
+	var panel:=CupCards._cup_section(inspector,ALT,18 if dialog else 8,0)
 	var bar:=row(panel,10)
-	var flow:=HFlowContainer.new()
-	flow.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	flow.add_theme_constant_override("h_separation",16)
-	flow.add_theme_constant_override("v_separation",5)
-	bar.add_child(flow)
+	var flow:Container
+	if dialog:
+		flow=column(bar,16)
+	else:
+		flow=HFlowContainer.new()
+		flow.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		flow.add_theme_constant_override("h_separation",16)
+		flow.add_theme_constant_override("v_separation",5)
+		bar.add_child(flow)
 	var top:=row(flow,12)
 	top.size_flags_stretch_ratio=2.2
 	top.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -531,10 +535,14 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 	heading.add_child(title)
 	heading.add_child(label("Матч %02d"%[int(match_row["match_index"])+1],15,MUTED))
 	var close:=action(bar,"×",func():
+		if dialog:
+			dialog.hide()
+			dialog.queue_free()
+			return
 		bracket.set_meta("inspected_match","")
 		inspector.hide(),false,false,28)
-	close.custom_minimum_size.x=32
-	close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	close.custom_minimum_size.x=38 if dialog else 32
+	close.size_flags_vertical=Control.SIZE_SHRINK_BEGIN if dialog else Control.SIZE_SHRINK_CENTER
 	close.size_flags_horizontal=Control.SIZE_SHRINK_END
 	close.tooltip_text="Закрыть подробности"
 	var versus:=row(top,10)
@@ -621,4 +629,8 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 		if not has_rounds and not forfeited:
 			var blank:="История раундов не сохранилась." if not match_row.get("winner","").is_empty() else "Раунды появятся после завершения карты."
 			details.add_child(label(blank,15,MUTED,true))
+	if dialog:
+		# Measure wrapped notices at the available width before the first popup.
+		for child in details.get_children():
+			if child is Label: child.size.x=800
 	inspector.show()

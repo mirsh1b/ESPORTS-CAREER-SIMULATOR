@@ -62,7 +62,7 @@ static func _style(background: Color,border: Color) -> StyleBoxFlat:
 	s.set_corner_radius_all(4)
 	return s
 
-static func _archive_player(ui,p: Dictionary,elo: Dictionary) -> void:
+static func _archive_player(ui,p: Dictionary,elo: Dictionary,origin:Window=null) -> void:
 	var archive := AcceptDialog.new()
 	archive.name="NewsArchivedPlayer"
 	archive.title=str(p.get("name",p.get("id","")))
@@ -73,8 +73,15 @@ static func _archive_player(ui,p: Dictionary,elo: Dictionary) -> void:
 	archive.confirmed.connect(archive.queue_free)
 	archive.canceled.connect(archive.queue_free)
 	archive.close_requested.connect(archive.queue_free)
+	if origin:
+		# Two exclusive siblings cannot own input at once. Keep the table and
+		# its current sort mounted while the archived result has focus.
+		origin.hide()
+		archive.tree_exited.connect(func():
+			if is_instance_valid(origin) and origin.is_inside_tree() and not origin.is_queued_for_deletion():
+				origin.popup_centered(origin.size),CONNECT_ONE_SHOT)
 	ui.add_child(archive)
-	DecisionUI.ask(archive,"LINK   /   АРХИВ",DecisionUI.VIOLET,"Закрыть",504)
+	DecisionUI.ask(archive,"FACEIT   /   АРХИВ МАТЧА",DecisionUI.ORANGE,"К матчу" if origin else "Закрыть",504)
 
 # Resolve a live account only from the actual archived match's immutable
 # participant UID. Never derive identity from the slot or nickname alone.
@@ -128,7 +135,7 @@ static func _open_player(ui,dialog: Window,p: Dictionary) -> void:
 		ui._open_profile(str(p["id"]),"FACEIT")
 	else:
 		# Keep the original match open when only archival evidence exists.
-		_archive_player(ui,p,elo)
+		_archive_player(ui,p,elo,dialog)
 
 static func _team(ui,dialog: Window,parent: Control,board: Array,side: int,focus: String,score: int,other: int,featured: bool,mvp: String="",party_info: Dictionary={}) -> void:
 	var panel := PanelContainer.new()

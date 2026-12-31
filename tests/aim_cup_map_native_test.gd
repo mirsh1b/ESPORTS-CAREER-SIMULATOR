@@ -135,7 +135,12 @@ func _run()->void:
 		var info:=m.context.find_child("AimMapDetails",true,false) as Button
 		await click(info)
 		if not check(is_instance_valid(m.detail_window) and m.detail_window.visible,"Нет детального протокола"):return
-		m.detail_window.hide();m.detail_window.queue_free();await frames()
+		if not check(m.detail_window.size.y<600,"Окно матча слишком высокое"):return
+		var cross:=m.detail_window.find_children("*","Button",true,false).filter(func(b):return b.text=="×")
+		if not check(cross.size()==1,"Нет кнопки закрытия матча"):return
+		cross[0].pressed.emit()
+		await frames()
+		if not check(not is_instance_valid(m.detail_window),"После закрытия осталось пустое окно"):return
 		var my:=game.page_container.find_child("AimSideMyMatch",true,false) as Button
 		if not check(my!=null and my.disabled==(n!=32),"Доступ к чужому матчу"):return
 		if n==32:

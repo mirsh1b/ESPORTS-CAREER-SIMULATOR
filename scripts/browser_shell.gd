@@ -378,19 +378,22 @@ func _show_tab_manager() -> void:
 		_manager.visibility_changed.connect(_manager_visibility_changed)
 		add_child(_manager)
 		var scroll := ScrollContainer.new()
-		scroll.custom_minimum_size = Vector2(780,170)
+		scroll.custom_minimum_size = Vector2(780,116)
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		_manager.add_child(scroll)
 		_manager_rows = VBoxContainer.new()
+		_manager_rows.add_theme_constant_override("separation",7)
 		_manager_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(_manager_rows)
 		_manager_help = Label.new()
+		_manager_help.add_theme_font_size_override("font_size",17)
+		_manager_help.add_theme_color_override("font_color",DecisionUI.SUB)
 		_manager_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_manager_rows.add_child(_manager_help)
 	if _manager.theme != theme: _manager.theme = theme
 	_refresh_manager()
 	DecisionUI.action(_manager.get_ok_button(),DecisionUI.MINT,true)
-	_manager.popup_centered_clamped(Vector2i(980,clampi(190+_manager_rows.get_child_count()*54,306,712)))
+	_manager.popup_centered_clamped(Vector2i(900,clampi(110+(_manager_rows.get_child_count()-1)*49,212,720)))
 
 func _refresh_manager() -> void:
 	if not is_instance_valid(_manager_rows): return
@@ -404,7 +407,7 @@ func _refresh_manager() -> void:
 		else:
 			_manager_rows.remove_child(child)
 			child.queue_free()
-	_manager_help.text = "Закреплено %d/%d · ↑ ↓ — порядок · ширину меняй счётчиком или перетаскиванием края вкладки" % [state["pinned"].size(),MAX_PINNED_TABS]
+	_manager_help.text = "Закреплено %d из %d    ·    Стрелки меняют порядок вкладок, поле с числом — ширину." % [state["pinned"].size(),MAX_PINNED_TABS]
 	var order: Array = state["order"].filter(func(id): return id!="home")
 	_manager_help.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER if order.is_empty() else HORIZONTAL_ALIGNMENT_LEFT
 	_manager_help.size_flags_vertical=Control.SIZE_EXPAND_FILL if order.is_empty() else Control.SIZE_FILL
@@ -426,18 +429,20 @@ func _refresh_manager() -> void:
 			_manager_rows.remove_child(old)
 			old.queue_free()
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation",9)
 		row.set_meta("manager_site",id)
 		row.set_meta("manager_signature",signature)
 		_manager_rows.add_child(row)
 		if row.get_index() != i+1: _manager_rows.move_child(row,i+1)
 		var emblem := TextureRect.new()
 		emblem.texture=SiteArt.icon(id)
-		emblem.custom_minimum_size=Vector2(24,24)
+		emblem.custom_minimum_size=Vector2(30,30)
 		emblem.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 		emblem.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		emblem.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		row.add_child(emblem)
 		var label := Label.new()
+		label.add_theme_font_size_override("font_size",18)
 		label.text = _title(id)+( " · "+"скрыта" if not visible.has(id) else "")
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.add_theme_color_override("font_color",_chrome.muted if not visible.has(id) else Chrome.INK)
@@ -449,7 +454,7 @@ func _refresh_manager() -> void:
 		width_control.step = 4
 		width_control.value = tab_width(id)
 		width_control.suffix = " px"
-		width_control.custom_minimum_size = Vector2(92,34)
+		width_control.custom_minimum_size = Vector2(115,42)
 		width_control.tooltip_text = "Ширина вкладки в пикселях"
 		width_control.value_changed.connect(_manager_width_changed.bind(id))
 		row.add_child(width_control)
@@ -475,8 +480,12 @@ func _refresh_manager() -> void:
 			row.add_child(_button("×","Закрыть",_tab_action.bind(3,id)))
 		else:
 			var spacer := Control.new()
-			spacer.custom_minimum_size.x=34
+			spacer.custom_minimum_size.x=44
 			row.add_child(spacer)
+		for control in row.get_children():
+			if control is Button:
+				control.custom_minimum_size=Vector2(44,42)
+				control.add_theme_font_size_override("font_size",21)
 
 func move_tab(source: String, target: String, after: bool = false) -> bool:
 	var order: Array = state["order"]

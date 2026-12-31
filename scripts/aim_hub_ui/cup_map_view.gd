@@ -1,5 +1,6 @@
 extends VBoxContainer
 
+const DecisionUI=preload("res://scripts/decision_ui.gd")
 const K=preload("res://scripts/aim_hub_ui/kit.gd")
 const Cards=preload("res://scripts/aim_hub_ui/cup_cards.gd")
 const Bracket=preload("res://scripts/aim_hub_ui/bracket.gd")
@@ -376,15 +377,20 @@ func _dialog(match_only:bool)->void:
 	detail_window.ok_button_text="Закрыть"
 	add_child(detail_window)
 	var container:=VBoxContainer.new();container.size_flags_vertical=Control.SIZE_EXPAND_FILL;detail_window.add_child(container)
-	var viewport:=ScrollContainer.new();viewport.size_flags_vertical=Control.SIZE_EXPAND_FILL;container.add_child(viewport)
-	var parent:=K.column(viewport,4)
+	detail_window.confirmed.connect(detail_window.queue_free)
+	detail_window.canceled.connect(detail_window.queue_free)
 	if match_only:
+		var parent:=K.column(container,8)
 		parent.set_meta("inspected_match","%d:%d"%[selected.x,selected.y])
 		var inspector:=K.column(parent,4);inspector.name="AimMatchInspector"
-		Legacy._refresh_match_inspector(ui,parent,cup,stages)
-	else:
-		Legacy._bracket(ui,parent,cup)
-		var legacy:=parent.find_child("AimCupBracket",true,false) as Control
-		if legacy!=null:Legacy._sync_bracket(ui,legacy,cup,stages,0)
-	detail_window.confirmed.connect(detail_window.queue_free);detail_window.canceled.connect(detail_window.queue_free)
+		Legacy._refresh_match_inspector(ui,parent,cup,stages,detail_window)
+		DecisionUI.form(detail_window,container,"AIM HUB   /   КУБОК",DecisionUI.MINT,916)
+		return
+	var viewport:=ScrollContainer.new()
+	viewport.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	container.add_child(viewport)
+	var bracket:=K.column(viewport,4)
+	Legacy._bracket(ui,bracket,cup)
+	var legacy:=bracket.find_child("AimCupBracket",true,false) as Control
+	if legacy!=null:Legacy._sync_bracket(ui,legacy,cup,stages,0)
 	detail_window.popup_centered_ratio(.80)

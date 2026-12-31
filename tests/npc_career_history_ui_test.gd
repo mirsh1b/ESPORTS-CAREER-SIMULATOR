@@ -205,12 +205,17 @@ func _run() -> void:
 	# behavior is an archived-statistics dialog, never a guessed live profile.
 	var archived := game.find_child("NewsArchivedPlayer",true,false) as AcceptDialog
 	assert(is_instance_valid(archived) and archived.visible)
-	assert(archived.dialog_text.contains("Профиль больше недоступен"))
+	assert(archived.dialog_text.contains("Связь с текущим аккаунтом не подтверждена"))
+	assert(not detail.visible and archived.exclusive)
 	assert(game.get("profile_id")==origin_id and not game.has_meta("profile_match_return"))
 	assert(not destination_id.is_empty())
 	archived.confirmed.emit()
 	for frame in range(3): await process_frame
 	assert(not is_instance_valid(archived))
+	assert(is_instance_valid(detail) and detail.visible)
+	assert(detail.find_child("ProfileMatchScore",true,false).text==exact_score)
+	detail.close_requested.emit()
+	for frame in range(3): await process_frame
 	assert(not is_instance_valid(detail))
 	assert(game.get("profile_tab")=="FACEIT")
 	print("PASS: prehistory match opens safe archived profile fallback without false identity linking")

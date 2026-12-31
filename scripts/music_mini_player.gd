@@ -1,7 +1,7 @@
 extends CanvasLayer
 # Persistent radio overlay. Only the dock and open panel receive pointer input.
 const INK := Color("#f4f3f6")
-const MUTED := Color("#a4b4cd")
+const MUTED := Color("#becce1")
 const ACCENT := Color("#56f5c5")
 const SURFACE := Color("#111b2b")
 const BORDER := Color("#30435e")
@@ -116,7 +116,8 @@ func _icon(key: String) -> Texture2D:
 func _label(parent: Control, caption: String, pixels: int, tint: Color=INK) -> Label:
 	var l:=Label.new()
 	l.text=caption
-	l.add_theme_font_size_override("font_size",maxi(TextReadability.CAPTION,pixels))
+	l.add_theme_font_override("font",TextReadability.overlay_font(tint==ACCENT or pixels>=20))
+	l.add_theme_font_size_override("font_size",maxi(TextReadability.BODY,pixels))
 	l.add_theme_color_override("font_color",tint)
 	l.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
@@ -175,7 +176,7 @@ func setup(service: Node) -> void:
 	panel_style.shadow_offset=Vector2(0,4)
 	popup.add_theme_stylebox_override("panel",panel_style)
 	var body:=VBoxContainer.new()
-	body.add_theme_constant_override("separation",7)
+	body.add_theme_constant_override("separation",9)
 	popup.add_child(body)
 	var header:=_row(body,5)
 	_grip(header,"MiniMusicPanelGrip",28)
@@ -185,7 +186,7 @@ func setup(service: Node) -> void:
 	_button(header,"close","Свернуть",_flip,28,28)
 	var track_row:=_row(body,12)
 	cover=Cover.new()
-	cover.custom_minimum_size=Vector2(68,68)
+	cover.custom_minimum_size=Vector2(82,82)
 	cover.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	track_row.add_child(cover)
 	var info:=VBoxContainer.new()
@@ -193,14 +194,14 @@ func setup(service: Node) -> void:
 	info.add_theme_constant_override("separation",2)
 	track_row.add_child(info)
 	status_label=_label(info,"",11,ACCENT)
-	playing=_label(info,"",21,INK)
+	playing=_label(info,"",24,INK)
 	metadata=_label(info,"",12,MUTED)
 	for label in [status_label,playing,metadata]:
 		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	progress=ProgressBar.new()
 	progress.name="MiniMusicProgress"
 	progress.show_percentage=false
-	progress.custom_minimum_size.y=5
+	progress.custom_minimum_size.y=7
 	progress.max_value=1.0
 	progress.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	progress.add_theme_stylebox_override("background",_style(Color("#36323d"),Color("#36323d"),3,0))
@@ -247,7 +248,11 @@ func setup(service: Node) -> void:
 	picker=OptionButton.new()
 	picker.name="MiniMusicTrack"
 	picker.clip_text=true
-	picker.custom_minimum_size.y=32
+	picker.custom_minimum_size.y=40
+	picker.get_popup().max_size=Vector2i(880,364)
+	picker.add_theme_font_size_override("font_size",17)
+	picker.add_theme_font_override("font",TextReadability.overlay_font())
+	picker.get_popup().about_to_popup.connect(_position_playlist,CONNECT_DEFERRED)
 	for i in range(music.TRACKS.size()):
 		var track: Dictionary=music.TRACKS[i]
 		picker.add_item("%02d  ·  %s  /  %s"%[i+1,track["title"],track["genre"]])
@@ -325,6 +330,15 @@ func _layout_overlay() -> void:
 		elif right+popup.size.x<=available.x-EDGE_MARGIN: x=right
 	var max_origin := (available-popup.size-Vector2.ONE*EDGE_MARGIN).max(Vector2.ONE*EDGE_MARGIN)
 	popup.position=Vector2(x,y).clamp(Vector2.ONE*EDGE_MARGIN,max_origin)
+
+func _position_playlist() -> void:
+	var menu:=picker.get_popup()
+	if not menu.visible: return
+	var y:=popup.position.y-menu.size.y-POPUP_GAP
+	if y<EDGE_MARGIN: y=popup.position.y+popup.size.y+POPUP_GAP
+	var limit:=overlay.size-Vector2(menu.size)-Vector2.ONE*EDGE_MARGIN
+	menu.position=Vector2i(Vector2(picker.global_position.x,y).clamp(Vector2.ONE*EDGE_MARGIN,limit))
+	menu.scroll_to_item(picker.selected)
 
 func _input(event: InputEvent) -> void:
 	if not dragging: return
@@ -455,7 +469,7 @@ func refresh() -> void:
 	metadata.tooltip_text=metadata.text
 	status_label.text = str(music.call("playback_caption"))
 	playlist_label.text="ПЛЕЙЛИСТ"
-	count_label.text="%d ТРЕКА"%music.TRACKS.size()
+	count_label.text="%02d / %02d"%[index+1,music.TRACKS.size()]
 	# The control already redraws on resize or show; the only additional
 	# drawing input for this procedural cover is the track palette.
 	if cover.track!=index:

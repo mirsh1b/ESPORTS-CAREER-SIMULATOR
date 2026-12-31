@@ -130,7 +130,7 @@ func hide_tip() -> void:
 func hint(b:Control,d:Array) -> void:
 	if not b.is_inside_tree() or (is_instance_valid(popup) and not popup.is_ancestor_of(b)): return
 	hide_tip()
-	var rect:=b.get_global_rect()
+	var rect:Rect2=b.get_parent_control().get_global_rect() if b.has_meta("skill_hint") else b.get_global_rect()
 	var screen:=get_viewport_rect().size
 	var card:=K.panel(overlay,K.PANEL,A,12)
 	tip=card

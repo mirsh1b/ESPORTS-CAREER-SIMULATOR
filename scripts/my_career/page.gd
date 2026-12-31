@@ -1,5 +1,6 @@
 extends "res://scripts/my_career/kit.gd"
 
+const SkillTriangle=preload("res://scripts/my_career/skill_triangle.gd")
 const Trend=preload("res://scripts/my_career/trend.gd")
 const UI=preload("res://scripts/interface_ui.gd")
 const TABS:=["Обзор","Характеристики","Состояние","Карты и роли","Матчи","Другие режимы","Досье"]
@@ -61,7 +62,7 @@ func _signature() -> Dictionary:
 		R.SCRIMS:[c.get("day"),club,life.get("scrim_log",[]).size(),life.get("teams",{}).get(club,{}).get("scrims")],
 		R.AIM:[c.get("aim_hub",{}).get("played"),c.get("aim_hub",{}).get("elo")],
 		R.DM:[c.get("cybershoke",{}).get("personal",{}).get("sessions"),c.get("cybershoke",{}).get("history",[]).size()],
-		"profile":[c.get("skill"),c.get("preferred_role"),c.get("calendar",{}).get("energy"),s.get("fatigue"),s.get("form"),
+		"profile":[hash(c.get("development",{}).get("attributes",{})),c.get("skill"),c.get("preferred_role"),c.get("calendar",{}).get("energy"),s.get("fatigue"),s.get("form"),
 			s.get("confidence"),c.get("dynamic_career",{}).get("motivation"),c.get("pro_career",{}).get("balance"),c.get("player_portrait")]
 	}
 
@@ -252,12 +253,8 @@ func _overview() -> float:
 	var left:=width-2*col-40 if wide else width
 	var skills:=box(page,margin,top,left,338)
 	heading(skills,"Характеристики","aim","Все навыки",_switch.bind(1))
-	var split:=(left-96)/2
-	for i in 2:
-		var x:=29+i*(split+38)
-		var color:=A if i==0 else BLUE
-		txt(skills,"М Е Х А Н И К А" if i==0 else "Т А К Т И К А",x,76,split,24,16,color,true)
-		bars(skills,data.skills.slice(i*5,i*5+5),x,113,split,200,color)
+	var triangle:=SkillTriangle.new()
+	triangle.build(self,skills,account.get("development",{}).get("attributes",{}),data.skills)
 	var x2:=margin+left+20 if wide else margin
 	var next:=top if wide else top+358
 	_trend(box(page,x2,next,col,338))

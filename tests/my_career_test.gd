@@ -245,6 +245,8 @@ func _integration(sample_data:Dictionary) -> void:
 	assert(radar.axes.size()==10 and radar.values.size()==10)
 	var order:=[0,1,2,3,4,5,6,9,7,8]
 	for i in order.size():
+		# The same score must have the same radius in every direction.
+		assert(is_equal_approx(radar.axes[i].length(),radar.axes[0].length()))
 		var skill:Array=site.data.skills[order[i]]
 		var point:=radar.find_child("Vertex%d"%i,true,false) as Button
 		assert(point!=null and point.accessibility_name.begins_with(skill[0]+" · "+skill[1]))
@@ -353,6 +355,9 @@ func _integration(sample_data:Dictionary) -> void:
 		assert(site.find_child("ProfileHeader",true,false).size.y==250)
 		var chart:=site.find_child("SkillRadar",true,false) as Page.SkillRadar
 		for caption in chart.captions:
+			for i in chart.axes.size():
+				var vertex_button:=chart.find_child("Vertex%d"%i,true,false) as Button
+				assert(not caption.get_rect().intersects(vertex_button.get_rect()))
 			var title:=caption.get_child(1) as Label
 			assert(title.get_theme_font("font").get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,title.get_theme_font_size("font_size")).x<=title.size.x)
 		assert(chart.rows[0][4].get_global_rect().end.x+10<chart.find_child("Axis0",true,false).get_global_rect().position.x)

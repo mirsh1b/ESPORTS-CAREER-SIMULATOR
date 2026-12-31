@@ -192,7 +192,24 @@ func _warm_menu_routes() -> void:
 	while not menu_boot_complete and not menu_boot_failed and not _menu_closing:
 		await get_tree().process_frame
 	if menu_boot_complete and not transitioning and not _menu_closing:
-		_claim_scene_request()
+		if _claim_scene_request()==OK:
+			# Do not compile two overlapping GDScript graphs concurrently.
+			var status:=await _wait_for_request(get_tree(),MainScene)
+			if status==ResourceLoader.THREAD_LOAD_LOADED and _scene_requested and not _menu_closing and not transitioning:
+				_warm_apartment()
+
+const ApartmentPath:="res://apartment_preview/career_room.gd"
+var _apartment_script:Script
+var _apartment_loading:=false
+
+# The menu and fast slot entry share one request. Only resources are read
+# here. Creating nodes, choosing a home and binding the save stay on main.
+func _warm_apartment() -> void:
+	if _apartment_loading or _apartment_script!=null or OS.has_feature("web"): return
+	if ResourceLoader.load_threaded_request(ApartmentPath,"Script")!=OK: return
+	_apartment_loading=true
+	_apartment_script=await _finish_request(get_tree(),ApartmentPath) as Script
+	_apartment_loading=false
 
 var _scene_requested:=false
 
@@ -723,10 +740,7 @@ func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = fals
 	if packed == null or not packed.can_instantiate():
 		_load_failed("Не удалось загрузить сцену карьеры. " + _career_compile_diagnostic() + _recent_script_error())
 		return
-	# All careers use the apartment. Resolve it during loading so an incomplete
-	# installation cannot silently open a career without its controls.
-	var room_script := load("res://apartment_preview/career_room.gd") as Script
-	if room_script == null or not room_script.can_instantiate():
+	if not ResourceLoader.exists(ApartmentPath,"Script"):
 		_load_failed("Не удалось загрузить квартиру. Проверьте файлы игры." + _recent_script_error())
 		return
 	var node := packed.instantiate()
@@ -744,6 +758,7 @@ func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = fals
 	# A rejected candidate must not leave the menu at a different UI scale.
 	var previous_scale := get_window().content_scale_factor
 	candidate.hide()
+	candidate.set("resuming_apartment",resuming_slot)
 	candidate.set("preferences_path", preferences_path)
 	candidate.set("settings_path",settings_path)
 	_loading_phase("startup_0","Чтение и восстановление сохранения…","Декодирование данных, проверка и необходимые миграции.","Этап 1 / 11")
@@ -760,6 +775,9 @@ func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = fals
 		if bool(candidate.get("startup_finished")): break
 		var step := clampi(int(candidate.get("startup_progress")),0,10)
 		if step!=previous_step:
+			# Fast entry can beat menu warmup. Save migrations load scripts
+			# too, so overlap compilation with roster work only after restore.
+			if step>=2 and previous_step<2: _warm_apartment()
 			previous_step=step
 			_show_career_startup_phase(step)
 			deadline=Time.get_ticks_msec()+120000
@@ -782,6 +800,18 @@ func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = fals
 	# and draw. Input stays with the menu until the controls are ready.
 	var mode:=candidate.process_mode
 	candidate.process_mode=Node.PROCESS_MODE_DISABLED
+	if _apartment_loading:
+		_loading_phase("apartment","Подготовка квартиры…","Загружаем модели и материалы.")
+		while _apartment_loading:
+			await tree.process_frame
+			if _menu_closing: return
+	var room_script:=_apartment_script
+	if room_script==null: room_script=load(ApartmentPath) as Script
+	if room_script==null or not room_script.can_instantiate():
+		candidate.queue_free()
+		get_window().content_scale_factor=previous_scale
+		_load_failed("Не удалось загрузить квартиру. Проверьте файлы игры." + _recent_script_error())
+		return
 	if get_parent()==tree.root: tree.root.move_child(candidate,get_index())
 	candidate.show()
 	await tree.process_frame

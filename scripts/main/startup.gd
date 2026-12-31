@@ -83,7 +83,10 @@ func _initialize_startup() -> void:
 	var slice_start:=Time.get_ticks_usec()
 	_request_images()
 	if DisplayServer.get_name()!="headless" and State.Views.can_prefetch():
-		scene.add_child(State.Views.new(),false,Node.INTERNAL_MODE_BACK)
+		# Optional website scripts share the GDScript loader with the 3D
+		# apartment. A resumed career needs the apartment first.
+		if not scene.resuming_apartment:
+			scene.add_child(State.Views.new(),false,Node.INTERNAL_MODE_BACK)
 		scene.add_child(preload("res://scripts/career_ui/site_art_warmup.gd").new(),false,Node.INTERNAL_MODE_BACK)
 	State.Calendar.state(restored)
 	# Cheap adjacent stages share a frame on capped displays.
@@ -188,6 +191,10 @@ func _initialize_startup() -> void:
 		return
 	scene.startup_stage = "Ready"
 	scene.startup_complete = true
+	if scene.resuming_apartment and DisplayServer.get_name()!="headless" and State.Views.can_prefetch():
+		# The desktop is suspended in the apartment. Resume speculative
+		# page loads when it becomes active, leaving direct page loads intact.
+		scene.add_child(State.Views.new(),false,Node.INTERNAL_MODE_BACK)
 	scene.memory_watch=State.MemoryWatch.new()
 	scene.memory_watch.name="RuntimeMemoryWatch"
 	scene.add_child(scene.memory_watch)

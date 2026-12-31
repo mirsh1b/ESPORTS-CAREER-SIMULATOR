@@ -406,7 +406,7 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool,rise_f
 		var rules:=ApartmentSpec.get_spec(id)
 		var feet:Vector3=rules.front_approach
 		spawn.call("set_tier_spawn",feet,feet+Vector3(0.,1.40,-1.30))
-	room_view.add_child(apartment)
+	ApartmentAssembly.mount(room_view,apartment)
 	if render_budget: render_budget.apply(room_view)
 	_refresh_honors()
 	actor=apartment.get_node("Player")

@@ -42,10 +42,26 @@ var _district: Node3D
 var _sky_phase:=&""
 var _winter := preload("res://apartment_preview/streets/common/winter.gd").new()
 
+static func _scene_path(id:StringName) -> String:
+	var folder:=BASE+String(id)+"/"
+	return folder+"street.scn" if ResourceLoader.exists(folder+"street.scn","PackedScene") else folder+"street.glb"
+
+# Shell, Room and Kitchen enter the tree before Lighting. Read the selected
+# exterior during their assembly, retaining the requests until install().
+static func prepare(id:StringName) -> PackedStringArray:
+	var pending:=PackedStringArray()
+	if OS.has_feature("web") or OS.get_processor_count()<4 or OS.get_environment("FTL_STREETS_LEGACY_A_B")=="1":
+		return pending
+	var scene:=_scene_path(id)
+	if not ResourceLoader.exists(scene,"PackedScene"): return pending
+	for path:String in [scene,BASE+"common/kit.scn",BASE+"common/car.glb"]:
+		if ResourceLoader.has_cached(path) or not ResourceLoader.exists(path,"PackedScene"): continue
+		if ResourceLoader.load_threaded_request(path,"PackedScene")==OK: pending.append(path)
+	return pending
+
 static func install(lighting:Node3D,id:StringName) -> Node3D:
 	if not MOUNTS.has(id):return null
-	var folder:=BASE+String(id)+"/"
-	var path:=folder+"street.scn" if ResourceLoader.exists(folder+"street.scn","PackedScene") else folder+"street.glb"
+	var path:=_scene_path(id)
 	# the explicit compare switch is confined to this standalone candidate;
 	# the normal launcher never sets it and no user files are involved.
 	if OS.get_environment("FTL_STREETS_LEGACY_A_B") == "1":return null

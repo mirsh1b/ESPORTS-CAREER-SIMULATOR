@@ -135,6 +135,7 @@ var live_world := LiveFaceit.new()
 var live_watch := ""
 var live_filter := "ALL"
 var startup_complete := false
+var resuming_apartment := false
 var overview_complete := false
 var market_initialized := false
 var startup_stage := "Reading career save"

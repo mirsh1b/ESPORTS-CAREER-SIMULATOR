@@ -1,6 +1,7 @@
 extends RefCounted
 const Spec:=preload("res://apartment_preview/tiers/spec.gd")
 const Initial:=preload("res://apartment_preview/main.tscn")
+const Street:=preload("res://apartment_preview/streets/common/street.gd")
 const StarterDoor:=preload("res://apartment_preview/tiers/common/door.gd")
 const NativePlayer:=preload("res://apartment_preview/player/player.gd")
 const NativeWork:=preload("res://apartment_preview/shell/work.gd")
@@ -82,6 +83,12 @@ static func create(id:StringName) -> Node3D:
 	result.set_meta("tier_id",id)
 	result.set_meta("tier_spec",rules)
 	return result
+
+static func mount(parent:Node,room:Node3D) -> void:
+	var pending:=Street.prepare(room.get_meta("tier_id"))
+	parent.add_child(room)
+	# Consume every request even when a tier skips an optional street asset.
+	for path in pending: ResourceLoader.load_threaded_get(path)
 
 static func stations(n:Node3D) -> Array[Node]:
 	var matched:Array[Node]=[]

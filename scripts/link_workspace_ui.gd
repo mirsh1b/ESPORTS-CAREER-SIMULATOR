@@ -192,9 +192,9 @@ static func sent_at(absolute_minute: Variant) -> String:
 	var minute:=int(absolute_minute)
 	return "День %d  ·  %02d:%02d"%[floori(float(minute)/1440.0)+1,floori(float(posmod(minute,1440))/60.0),posmod(minute,60)]
 
-static func portrait(c: Dictionary, person: String, extent: int) -> Control:
+static func portrait(c: Dictionary, person: String, extent: int, circle: bool=false) -> Control:
 	var art=preload("res://scripts/visual_assets.gd")
-	if person!="you": return Icons.avatar(art.avatar(person),extent)
+	if person!="you": return Icons.avatar(art.avatar(person),extent,Color.TRANSPARENT,circle)
 	var style: Variant=c.get("link_channels",{}).get("profile_style",{})
 	var index:=clampi(int(style.get("avatar",-1)),-1,29) if style is Dictionary else -1
-	return Icons.avatar(art.avatar("link_player",index),extent)
+	return Icons.avatar(art.avatar("link_player",index),extent,Color.TRANSPARENT,circle)

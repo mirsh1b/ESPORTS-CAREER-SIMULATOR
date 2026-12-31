@@ -1013,14 +1013,15 @@ func _load_failed(reason: String) -> void:
 
 func _confirm(title: String, message: String, action: Callable) -> void:
 	if is_instance_valid(get_node_or_null("MenuConfirmation")): return
-	var dialog := preload("res://scripts/career_modal.gd").new()
+	var deleting := title=="DELETE CAREER?"
+	var dialog := preload("res://scripts/career_modal.gd").new() if deleting else preload("res://scripts/title_arena/quit_dialog.gd").new()
 	dialog.name="MenuConfirmation"
-	dialog.destructive=title=="DELETE CAREER?"
-	dialog.eyebrow_text="КАРЬЕРА / УДАЛЕНИЕ" if dialog.destructive else "ИГРА / ЗАВЕРШЕНИЕ СЕССИИ"
+	dialog.destructive=deleting
+	dialog.eyebrow_text="КАРЬЕРА / УДАЛЕНИЕ" if dialog.destructive else GameBrand.TITLE
 	dialog.heading_text=_t(title)
 	dialog.message_text=_t(message)
 	dialog.accept_text="Удалить карьеру" if dialog.destructive else "Выйти из игры"
-	dialog.cancel_text="Отмена"
+	dialog.cancel_text="Отмена" if deleting else "Остаться в игре"
 	dialog.confirmed.connect(func():
 		dialog.queue_free()
 		action.call())
@@ -1079,7 +1080,7 @@ func _quit_safely() -> void:
 func _quit_prompt() -> void:
 	if transitioning:
 		return
-	_confirm("ВЫЙТИ ИЗ ИГРЫ?", "Выйти из игры? Прогресс карьеры хранится на этом компьютере.", _quit_safely)
+	_confirm("Выйти из игры?", "Прогресс карьеры хранится на этом компьютере.", _quit_safely)
 
 
 func _apply_settings(autosave_minutes: int=-1) -> void:

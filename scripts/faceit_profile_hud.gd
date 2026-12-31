@@ -111,26 +111,6 @@ static func metric(ui,parent: Control,title: String,value: String,tint: Color=WH
 	number.name="ProfileHudMetricValue"
 	Finish.percent_meter(tile,percentage,tint if tint!=WHITE else CYAN)
 
-static func first_match(ui,parent: Control,_compact: bool) -> void:
-	var body:=panel(ui,parent)
-	body.name="FaceitFirstMatch"
-	shell(ui,body,Color("#54382c"),Color("#1b1b1c"),16)
-	var intro:=HFlowContainer.new()
-	intro.add_theme_constant_override("h_separation",16)
-	body.add_child(intro)
-	var copy:=VBoxContainer.new()
-	copy.custom_minimum_size.x=340
-	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	intro.add_child(copy)
-	label(ui,copy,"Первый матч FACEIT",24,WHITE,true)
-	var hint:=label(ui,copy,"После игры здесь появятся результаты, рейтинг и статистика по картам.",15,MUTED)
-	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var play: Button=ui._button("Перейти к игре  ›",Callable(ui,"_faceit_open_play"),true)
-	play.custom_minimum_size=Vector2(212,42)
-	play.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	play.disabled=ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running
-	intro.add_child(play)
-
 static func summary(ui,parent: Control,stats: Dictionary) -> void:
 	var dossier=preload("res://scripts/faceit_profile_dossier.gd")
 	var bar:=panel(ui,parent)

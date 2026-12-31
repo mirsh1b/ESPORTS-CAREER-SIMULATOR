@@ -189,7 +189,15 @@ static func _relay_header(ui,content: VBoxContainer, key: String) -> Control:
 	var summary:=LinkDesk.line(info,copy[1],16,LinkDesk.DIM)
 	summary.autowrap_mode=TextServer.AUTOWRAP_OFF
 	summary.tooltip_text=copy[1]
-	var account:=LinkDesk.h(head,11)
+	var dm:=key=="LINK_DM"
+	if dm:
+		kicker.hide()
+		summary.hide()
+		head.custom_minimum_size.y=66
+		info.alignment=BoxContainer.ALIGNMENT_CENTER
+		h1.add_theme_font_override("font",preload("res://scripts/ui_cover_panel.gd").HEADING)
+		h1.add_theme_font_size_override("font_size",36)
+	var account:=LinkDesk.h(head,17 if dm else 11)
 	account.name="LinkRelayOwnChip"
 	account.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var channel: Variant=ui.career.get("link_channels",{})
@@ -198,14 +206,19 @@ static func _relay_header(ui,content: VBoxContainer, key: String) -> Control:
 		LinkDesk.glyph(account,"LINK_PROFILE",31)
 		LinkDesk.line(account,"Гость",16,LinkDesk.DIM,false)
 	else:
-		account.add_child(LinkDesk.portrait(ui.career,"you",42))
+		account.add_child(LinkDesk.portrait(ui.career,"you",52 if dm else 42,dm))
 		var who:=LinkDesk.v(account,1)
 		who.custom_minimum_size.x=clampf(ceilf(LinkDesk.BOLD.get_string_size(str(own.name),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x)+8,85,220)
 		var nickname:=LinkDesk.line(who,own.name,17,LinkDesk.TEXT)
 		nickname.name="LinkRelayOwnName"
 		nickname.add_theme_font_override("font",LinkDesk.BOLD)
 		nickname.tooltip_text=own.name
-		LinkDesk.line(who,"В сети",14,LinkDesk.MINT)
+		if dm:
+			nickname.add_theme_font_size_override("font_size",23)
+			who.custom_minimum_size.x=clampf(ceilf(LinkDesk.BOLD.get_string_size(str(own.name),HORIZONTAL_ALIGNMENT_LEFT,-1,23).x)+4,60,220)
+			who.alignment=BoxContainer.ALIGNMENT_CENTER
+			LinkDesk.line(account,"● В сети",23,LinkDesk.MINT,false).vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		else: LinkDesk.line(who,"В сети",14,LinkDesk.MINT)
 	return account
 
 static func _fit_shell(ui,nav: Control, nav_scroll: ScrollContainer,content: VBoxContainer,
@@ -224,6 +237,10 @@ static func _fit_shell(ui,nav: Control, nav_scroll: ScrollContainer,content: VBo
 	root.custom_minimum_size.y=maxf(340.0,vp.size.y-24.0)
 	for edge in ["left","right"]: margin.add_theme_constant_override("margin_"+edge,xpad)
 	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,12 if icons else 18)
+	if ui.active_page=="SOCIAL" and ui.social_tab=="LINK_DM":
+		margin.add_theme_constant_override("margin_bottom",80)
+		if not icons:
+			for edge in ["left","right"]: margin.add_theme_constant_override("margin_"+edge,36)
 	content.set_meta("link_content_width",maxf(280.0,w-40.0-rail-2*xpad))
 	account.visible=physical>620.0
 	for child in nav.find_children("*","Control",true,false):

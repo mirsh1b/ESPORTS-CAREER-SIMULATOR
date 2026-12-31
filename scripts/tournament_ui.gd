@@ -303,14 +303,22 @@ static func open_tier(ui,tier: String) -> void:
 
 static func _summary(ui,parent: Control,s: Dictionary) -> void:
 	var c: Dictionary=ui.career
-	var box:=Desk.card(parent,Desk.BLUE,Desk.PANEL,10,true)
+	var margin:=MarginContainer.new()
+	margin.add_theme_constant_override("margin_left",32)
+	margin.add_theme_constant_override("margin_right",32)
+	margin.add_theme_constant_override("margin_bottom",46)
+	parent.add_child(margin)
+	var box:=Desk.card(margin,Desk.LINE,Desk.PANEL,7)
 	box.name="CyberTournamentSummary"
-	var summary:=Sheet.flow(box,10)
-	Sheet.cell(ui,summary,"Моя карьера",0,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,19)
-	Sheet.cell(ui,summary,UIStrings.career_status(ContractData.status(c),ui.ui_language),0,Desk.SILVER)
-	Sheet.chip(ui,summary,"Трофеи  ·  %d"%int(s["player_titles"]),Desk.GOLD)
-	Sheet.chip(ui,summary,"Личные призовые  ·  $"+Desk.Kit.grouped(int(s["player_prize"])),Desk.LIVE)
-	Sheet.cell(ui,summary,"Следующий про-кубок  ·  "+Desk.date(_next_pro_start(s,int(c["day"]))),0,Desk.BLUE,true)
+	var summary:=Sheet.flow(box,22)
+	Sheet.cell(ui,summary,"  Моя карьера",0,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,22)
+	Sheet.cell(ui,summary,UIStrings.career_status(ContractData.status(c),ui.ui_language),0,Desk.SILVER,true,HORIZONTAL_ALIGNMENT_LEFT,19)
+	Sheet.cell(ui,summary,"Трофеи  %d"%int(s["player_titles"]),0,Desk.SILVER,true,HORIZONTAL_ALIGNMENT_LEFT,19)
+	Sheet.cell(ui,summary,"Личные призовые  $"+Desk.Kit.grouped(int(s["player_prize"])),0,Desk.SILVER,true,HORIZONTAL_ALIGNMENT_LEFT,19)
+	Sheet.cell(ui,summary,"Про-кубок  "+Desk.date(_next_pro_start(s,int(c["day"]))),0,Desk.SILVER,false,HORIZONTAL_ALIGNMENT_LEFT,17)
+	var spacer:=Control.new()
+	spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	summary.add_child(spacer)
 	var day:=int(c["day"])
 	for offset in range(15):
 		var fixture:=Cups.Activity.regular_fixture(c,day+offset)
@@ -321,12 +329,13 @@ static func _summary(ui,parent: Control,s: Dictionary) -> void:
 			Sheet.cell(ui,next_match,"×",0,Desk.SILVER,true)
 			_club_link(ui,next_match,str(fixture["opponent"]),false)
 			break
-	var actions:=summary
-	var advance:=Desk.action(ui,actions,"Следующий день",Callable(ui,"_tournament_day"),Desk.BLUE,true)
-	advance.disabled=ui.match_busy or ui.activity_busy
-	Desk.action(ui,actions,"Награды",Callable(ui,"_show_page").bind("AWARDS"))
-	Desk.action(ui,actions,"Рейтинг клубов",Callable(ui,"_show_page").bind("CLUBS"))
-	Desk.action(ui,actions,"Любительская сцена",registration.bind(ui),Desk.LIVE)
+	for item in [["Следующий день",Callable(ui,"_tournament_day")],["Награды",Callable(ui,"_show_page").bind("AWARDS")],["Рейтинг клубов",Callable(ui,"_show_page").bind("CLUBS")],["Любительская сцена",registration.bind(ui)]]:
+		var link:=Desk.action(ui,summary,item[0],item[1])
+		link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+		link.add_theme_font_override("font",Desk.Kit.REG)
+		link.add_theme_font_size_override("font_size",22)
+		link.add_theme_color_override("font_color",Desk.Kit.SKY)
+		if item[0]=="Следующий день": link.disabled=ui.match_busy or ui.activity_busy
 
 static func clubs(ui) -> void:
 	Hub.build(ui)

@@ -116,7 +116,7 @@ func _surface() -> VBoxContainer:
 	var stage := PanelContainer.new()
 	stage.add_theme_stylebox_override("panel",Kit.skin(BG))
 	add_child(stage)
-	return _v(_m(stage,18,6),9)
+	return _v(_m(stage,32 if variant==1 else 18,6),9)
 
 func _render() -> void:
 	for n in get_children():
@@ -533,25 +533,115 @@ func _open_series(e: Dictionary, m: Dictionary, focus: String) -> void:
 func _bracket_home() -> void:
 	_event_strip(body)
 	var e:=_event(current_id)
-	var panel:=_block(body,SURFACE,EDGE,22,15,12)
-	var summary:=Sheet.flow(panel,12)
-	_icon(summary,A.mark(e.name),35)
-	_lbl(summary,str(e.name),24,INK,true)
-	_tier_pill(summary,e)
-	_lbl(summary,A.span(e),17,SECOND)
-	_status(summary,e.state)
-	_lbl(summary,money(e)+(" / чел." if e.tier=="AM" else ""),19,GOLD,true)
-	var schedule:=_btn(summary,"Расписание",_set_page.bind(1),"BracketSchedule",false,BLUE,46,17)
-	A.decorate(schedule,"cal")
+	var panel:=_v(_m(body,14,7),20)
+	var overview:=event_banner(panel,e,132)
+	var summary:=split(overview,960,16)
+	var text:=_v(summary,3)
+	_wide(text)
+	_lbl(text,(str(F.TIER_INFO[e.tier][0])+"    ·    "+event_dates(e)).to_upper(),19,SKY,true)
+	var heading:=_para(text,str(e.name),46,INK)
+	heading.add_theme_font_override("font",BOLD)
+	heading.mouse_filter=Control.MOUSE_FILTER_PASS
+	heading.tooltip_text=str(e.edition)+" · "+money(e)+" · "+str(F.STATUS[e.state][0])
+	var actions:=Sheet.flow(summary,16)
+	actions.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	actions.alignment=FlowContainer.ALIGNMENT_END
+	_btn(actions,"Расписание",_set_page.bind(1),"BracketSchedule",false,BLUE,61,22)
 	if e.origin=="archive" or (e.origin=="active" and e.tier!="AM"):
-		_btn(summary,"Итоги",_set_page.bind(2),"BracketResults",false,GOLD,46,17)
+		primary(_btn(actions,"Итоги",_set_page.bind(2),"BracketResults",true,GOLD,61,22))
 	if e.tier=="AM" and e.origin=="preview":
-		_btn(summary,"Участие в турнире",route.bind("registration",e,{},""),"BracketRegistration",false,MINT,44,17)
+		primary(_btn(actions,"Участие в турнире",route.bind("registration",e,{},""),"BracketRegistration",true,BLUE,61,22))
 	var final:=_filtered_stage(e,"Финал")
+	if e.tier=="AM" and e.series.size()==3 and not final.is_empty():
+		_mix_rounds(panel,e,final.front())
+		return
 	if not final.is_empty():
-		var jump:=_btn(summary,"К финалу  →",_open_series.bind(e,final[0],"BracketFinal"),"BracketFinal",true,BLUE,46,17)
-		primary(jump)
+		primary(_btn(actions,"К финалу  →",_open_series.bind(e,final[0],"BracketFinal"),"BracketFinal",true,BLUE,61,22))
 	_bracket(panel,e)
+
+func _mix_title(m: Dictionary) -> String:
+	return "Финал" if m.stage=="Финал" else "Полуфинал %02d"%(int(m.index)+1)
+
+func _mix_tile(parent: Control,m: Dictionary) -> Button:
+	var id:=str(m.id)
+	var is_final:bool=m.stage=="Финал"
+	var tip:="%s · %s — %s · %s · %s · %s  %s"%[_mix_title(m),_team_label(m.a),_team_label(m.b),m.format,F.STATUS[m.status][0],m.date,m.time]
+	var border:=SKY if id==current_match else (Color("#ae9054") if is_final else Color("#354c69"))
+	var tile:=Kit.btn(parent,tip,0,0,0,0,_select_match.bind(id),SURFACE,border,9)
+	tile.name=("Game_"+id).validate_node_name()
+	tile.custom_minimum_size.y=200
+	var margin:=_m(tile,25,11)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box:=_v(margin,12)
+	box.alignment=BoxContainer.ALIGNMENT_CENTER
+	var top:=_h(box,8)
+	_wide(_lbl(top,_mix_title(m).to_upper()+"    /    "+str(m.format),26,GOLD if is_final else SKY,true,true))
+	_lbl(top,event_date(int(m.day))+"    "+str(m.time),19,MUTED).vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	_line(box)
+	for key in ["a","b"]:
+		var points:=F.points(m,key)
+		var other:=F.points(m,"b" if key=="a" else "a")
+		var won:bool=points=="В" or (m.status=="done" and points.is_valid_int() and other.is_valid_int() and int(points)>int(other))
+		var row:=_h(box,15)
+		var marker:=_panel(row,Color("#21334a"),Kit.CLEAR,8)
+		marker.custom_minimum_size=Vector2(37,37)
+		var team:=_team_label(m[key])
+		var initial:=team.left(2).to_upper()
+		if str(m[key]).is_empty():
+			initial="?"
+			team="Победитель полуфинала %d"%(1 if key=="a" else 2) if is_final and m.status=="next" else "Участник уточняется"
+		var badge:=_lbl(marker,initial,17,SKY,true)
+		badge.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		var title:=_lbl(row,team,26,MINT if won else INK,won,true)
+		title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		_wide(title)
+		_lbl(row,points,26,MINT if won else MUTED,true).vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	pass_clicks(margin)
+	return tile
+
+func _mix_rounds(parent: Control,e: Dictionary,final_game: Dictionary) -> void:
+	var layout:=split(parent,1640,80)
+	var rounds:=CompactLanes.new()
+	rounds.name="TournamentRounds"
+	rounds.column_gap=156.0
+	rounds.row_gap=18.0
+	rounds.max_column=900.0
+	rounds.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	_wide(rounds,2.45)
+	layout.add_child(rounds)
+	for stage in ["Полуфинал","Финал"]:
+		var spacer:=Control.new()
+		parent.add_child(spacer)
+		var lane:=rounds.stage(spacer)
+		for m in _filtered_stage(e,stage):
+			var feeds: Array=[str(e.id)+"-open-0",str(e.id)+"-open-1"] if stage=="Финал" else []
+			rounds.game(lane,_mix_tile(parent,m),str(m.id),feeds)
+	var m:=_match(e)
+	var detail:=_block(layout,SURFACE,EDGE,29,30,21)
+	detail.name="BracketDetail"
+	var shell:=detail.get_parent().get_parent() as PanelContainer
+	_wide(shell)
+	shell.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	_lbl(detail,"ВЫБРАННЫЙ МАТЧ",19,SKY,true)
+	_lbl(detail,_mix_title(m),34,INK,true)
+	var stamp:=Sheet.flow(detail,27)
+	_lbl(stamp,event_date(int(m.day)),56,INK,true)
+	_lbl(stamp,str(m.time),56,SKY,true)
+	if m.status=="next":
+		var format:="Одна карта." if m.format=="BO1" else "Серия до двух побед." if m.format=="BO3" else str(m.format)+"."
+		_para(detail,format+" Счёт появится после начала серии.",22,MUTED)
+	else:
+		_para(detail,str(F.STATUS[m.status][0])+"  ·  "+str(m.format)+"  ·  "+F.score(m),22,SECOND)
+		if not str(m.get("note","")).is_empty():
+			_para(detail,str(m.note),19,GOLD if m.status=="technical" else SECOND).name="OpenCupNote"
+		if m.stage=="Финал" and not str(e.champion).is_empty():
+			_para(detail,"Победитель  ·  "+_team_label(e.champion),21,GOLD)
+		_series_maps(detail,e,m)
+	_line(detail)
+	var actions:=Sheet.flow(detail,14)
+	_btn(actions,"Отчёт серии" if m.status=="done" else "К матчам этапа",_open_series.bind(e,m,"StudioSeries"),"StudioSeries",false,BLUE,61,22)
+	primary(_btn(actions,"К финалу  →",_open_series.bind(e,final_game,"BracketFinal"),"BracketFinal",true,BLUE,61,22))
 
 func _tiers() -> void:
 	var current:=_event(current_id)
@@ -750,6 +840,9 @@ func _selected_series(p: Control,e: Dictionary,m: Dictionary) -> void:
 	var maps:=_v(row,6)
 	_wide(maps)
 	maps.alignment=BoxContainer.ALIGNMENT_CENTER
+	_series_maps(maps,e,m)
+
+func _series_maps(maps: Control,e: Dictionary,m: Dictionary) -> void:
 	if m.status=="technical" and not str(m.get("note","")).is_empty():
 		_para(maps,"Матч не состоялся.",17,MUTED)
 	elif m.maps.is_empty():

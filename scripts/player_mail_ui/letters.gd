@@ -116,14 +116,124 @@ static func _reader_nav(ui,bar: Control,messages: Array,selected: Dictionary,com
 		UISizes.set_button_hint(link,note,link.tooltip_text)
 	return adjacent
 
+const Cover = preload("res://scripts/ui_cover_panel.gd")
+const READER_BG := Color("#131f30")
+const READER_EDGE := Color("#293a50")
+
+static func _calendar_date(day: int,year: bool=false) -> String:
+	var d:=Dates.date(day)
+	var months:=["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
+	return "%d %s"%[d.day,months[int(d.month)-1]]+(" "+str(d.year) if year else "")
+
+static func _reader_list(ui,parent: Control,m: Dictionary,adjacent: Array,width: float) -> void:
+	var panel:=_panel(parent,paint(READER_BG,16,29,29,READER_EDGE))
+	panel.custom_minimum_size.x=clampf(width*0.23,320,478)
+	var list:=_column(panel,37)
+	var head:=_row(list)
+	var folder: String="Архив" if m.get("archived",false) else "Входящие"
+	var title:=_fit(_text(head,folder,26,INK,true))
+	title.add_theme_font_override("font",Cover.HEADING)
+	_text(head,_calendar_date(int(m.day)).to_upper(),18,BRICK,true)
+	_rule(list)
+	var items: Array=[{"letter":m}]
+	for other in adjacent:
+		if other.prev: items.push_front(other)
+		else: items.append(other)
+	for entry in items:
+		var message: Dictionary=entry.letter
+		var selected: bool=message.id==m.id
+		var skin:=paint(Color("#1d3451") if selected else RAISED,5,23,22)
+		skin.border_width_left=4 if selected else 0
+		skin.border_color=BRICK
+		var slot:=_panel(list,skin)
+		var words:=_column(slot,16)
+		var line:=_row(words)
+		_fit(_text(line,sender(ui,message),18,sender_tint(message),true))
+		var stamp:=int(message.get("minute",-1))
+		_text(line,Cal.clock_text(stamp) if message.day==m.day and stamp>=0 else Cal.date_text(int(message.day)),18,MUTED)
+		var heading:=_text(words,subject(ui,message),26,INK,true,true)
+		heading.add_theme_font_override("font",Cover.HEADING)
+		heading.max_lines_visible=3
+		heading.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		if not selected:
+			var note:="%s · %s\n%s"%[sender(ui,message),Folders._received(message),subject(ui,message)]
+			var nav:=_hit_area(slot,"MailAdjacent_"+str(message.id),_step.bind(ui,int(message.id),int(entry.index)),note,Folders._busy(ui),6)
+			UISizes.set_button_hint(nav,ui._t("Finish the current activity first."),note)
+
+static func _news_view(ui,detail: VBoxContainer,m: Dictionary,size: Vector2,adjacent: Array) -> void:
+	var compact:=size.x<1400
+	var body:=_row(detail,26)
+	if size.x>=1170: _reader_list(ui,body,m,adjacent,size.x)
+	var panel:=_panel(body,paint(READER_BG,16,1,1,READER_EDGE))
+	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var paper:=_column(panel,0)
+	var banner:=_panel(paper,paint(Color.TRANSPARENT))
+	banner.custom_minimum_size.y=200 if compact else 284
+	var inset:=Cover.mount(banner,load("res://assets/ui/title_arena/stage.png"),Color("#101f31"),24 if compact else 53,24)
+	var hero:=_column(inset,20)
+	hero.alignment=BoxContainer.ALIGNMENT_CENTER
+	var category:=Folders.category_name(letter_category(m))
+	_text(hero,"КАРЬЕРНАЯ ПОЧТА    /    "+category.to_upper(),18,MINT,true,true)
+	var topic:=subject(ui,m)
+	if m.subject=="WELCOME_MAIL" and not compact: topic=topic.replace(" в карьерную","\nв карьерную")
+	var title:=_text(hero,topic,35 if compact else 56,INK,true,true)
+	title.name="MailSubject"
+	title.add_theme_font_override("font",Cover.HEADING)
+	title.add_theme_constant_override("line_spacing",-14)
+	var inner:=_panel(paper,paint(Color.TRANSPARENT,0,24 if compact else 53,30 if compact else 42))
+	var content:=_column(inner,26)
+	var header:=_box(content,size.x>=850,17)
+	if sender(ui,m)=="ESPORTS CAREER SIMULATOR":
+		_image(header,preload("res://assets/brand/ftl-icon.svg"),63)
+	else: _sender_face(ui,header,m,63,sender_tint(m))
+	var names:=_column(header,4)
+	_text(names,sender(ui,m),25,INK,true,true)
+	_text(names,"Кому    "+str(ui.career.get("player_name","Игрок")),19,MUTED,false,true)
+	var minute:=int(m.get("read_minute",-1))
+	var stamp:="Получено    "+Folders._received(m)
+	if minute>=0: stamp="Прочитано    %s, %s"%[_calendar_date(1+floori(float(minute)/1440),true),Cal.clock_text(minute%1440)]
+	var read_stamp:=_text(header,stamp,19,MUTED,false,compact)
+	if compact: read_stamp.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	read_stamp.tooltip_text="Получено    "+Folders._received(m)
+	read_stamp.mouse_filter=Control.MOUSE_FILTER_PASS
+	_rule(content)
+	var copy:=Folders._body(ui,m)
+	if m.subject=="WELCOME_MAIL" and not compact: copy=copy.replace(". Проверяй",".\nПроверяй")
+	var text:=_text(content,copy if not copy.is_empty() else "Письмо без текста.",22 if compact else 30,Color("#e3eaf7"),false,true)
+	text.add_theme_constant_override("line_spacing",10)
+	var pad:=paint(Color.TRANSPARENT)
+	pad.content_margin_top=35
+	var footer:=_panel(content,pad)
+	var actions:=HFlowContainer.new()
+	actions.add_theme_constant_override("h_separation",17)
+	actions.add_theme_constant_override("v_separation",10)
+	footer.add_child(actions)
+	_actions(ui,actions,m,{})
+	for b in actions.get_children():
+		if not b is Button: continue
+		b.custom_minimum_size=Vector2(134,61)
+		b.add_theme_font_override("font",BOLD)
+		b.add_theme_font_size_override("font_size",24)
+		b.icon=null
+		if b.name=="MailEvent":
+			b.text+="    →"
+			b.custom_minimum_size.x=270
+		else: b.add_theme_color_override("font_color",INK)
+
 static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjacent: Array) -> void:
 	var scroll:=_scroll(box,"MailReaderScroll")
 	_remember_scroll(ui,scroll)
-	var frame:=_panel(scroll,paint(Color.TRANSPARENT,0,maxi(0,roundi((size.x-1620.0)*0.5)),0))
+	# Keep time-sensitive decisions and reports in the dedicated action layout.
+	var news: bool=m.get("kind")=="INFO" and int(m.get("expires",0))<=1 and m.subject not in ["AIM_MONTHLY_RESULT","DM_MONTHLY_RESULT","EXPIRY_REMINDER"]
+	var max_width:=1844.0 if news else 1620.0
+	var frame:=_panel(scroll,paint(Color.TRANSPARENT,0,maxi(0,roundi((size.x-max_width)*0.5)+(5 if news else 0)),48 if news else 0))
 	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	frame.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
 	var detail:=_column(frame,18)
 	detail.name="MailDetail"
+	if news:
+		_news_view(ui,detail,m,size,adjacent)
+		return
 	var columns:=size.x>=1010
 	var body:=_box(detail,columns,14)
 	var category:=letter_category(m)
@@ -165,17 +275,9 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 		Folders._aim_mail_card(ui,letter,monthly,width,tint)
 	else:
 		var content:=Folders._body(ui,m)
-		if str(m.subject)=="WELCOME_MAIL" and size.x>1200:
-			var welcome:=_row(letter)
-			var intro:=_text(welcome,content,19,INK,false,true)
-			intro.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			var art:=Art.new()
-			art.custom_minimum_size=Vector2(250,156)
-			welcome.add_child(art)
-		else:
-			var text:=_text(letter,content if not content.is_empty() else "Письмо без текста.",18,INK,false,true)
-			text.add_theme_constant_override("line_spacing",8)
-			if str(m.subject)=="AIM_MONTHLY_RESULT": text.name = "MailAimMonthlyLegacyText"
+		var text:=_text(letter,content if not content.is_empty() else "Письмо без текста.",18,INK,false,true)
+		text.add_theme_constant_override("line_spacing",8)
+		if str(m.subject)=="AIM_MONTHLY_RESULT": text.name = "MailAimMonthlyLegacyText"
 	var review: Dictionary={}
 	if kind=="MIX" and not active.is_empty():
 		review=_mix_review(ui,active)

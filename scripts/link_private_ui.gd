@@ -92,24 +92,67 @@ static func _contact_status(ui, s: Dictionary, id: String, status: String, unrea
 	var tone:=Desk.ACCENT if unread>0 else (Desk.MINT if _online(status) else MUTED)
 	return [caption,tone]
 
+const SURFACE := Color("#161e2c")
+const LIGHT := Color("#b2c2d9")
+const HEADING = preload("res://scripts/ui_cover_panel.gd").HEADING
+
+static func _contact_row(parent: Control,avatar: Texture2D,nickname: String,preview: String,stamp: String,unread: int,selected: bool) -> Button:
+	var button:=Button.new()
+	button.custom_minimum_size.y=109
+	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	Visuals.contact_style(button,selected)
+	button.add_theme_stylebox_override("normal",Desk.box(Color("#322b4b") if selected else Color.TRANSPARENT,Color.TRANSPARENT,0,0,12))
+	parent.add_child(button)
+	var margin:=MarginContainer.new()
+	margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	button.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for edge in ["left","right"]: margin.add_theme_constant_override("margin_"+edge,13)
+	var row:=Desk.h(margin,17)
+	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	row.add_child(Visuals.avatar(avatar,64,Color.TRANSPARENT,true))
+	var words:=Desk.v(row,8)
+	words.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	words.alignment=BoxContainer.ALIGNMENT_CENTER
+	var nick:=Desk.line(words,nickname,23,INK)
+	nick.name="ContactNickname"
+	nick.add_theme_font_override("font",Desk.BOLD)
+	Desk.line(words,preview,19,LIGHT).name="ContactPreview"
+	var details:=Desk.v(row,5)
+	details.size_flags_horizontal=Control.SIZE_SHRINK_END
+	details.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	details.alignment=BoxContainer.ALIGNMENT_CENTER
+	Desk.line(details,stamp,19,LIGHT,false)
+	var counter:=Desk.line(details,str(unread),18,PURPLE,false)
+	counter.name="ContactStatus"
+	counter.visible=unread>0
+	counter.add_theme_font_override("font",Desk.BOLD)
+	counter.add_theme_stylebox_override("normal",Desk.box(Color("#b4a1f226"),Color.TRANSPARENT,12,6,9))
+	counter.size_flags_horizontal=Control.SIZE_SHRINK_END
+	return button
+
 static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
-	var sidebar:=Desk.card(workspace,1.0,Desk.SURFACE,12)
-	sidebar.add_theme_constant_override("separation",8)
-	var heading:=Desk.h(sidebar)
-	Desk.line(heading,"Диалоги",17,Desk.TEXT).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var total:=Desk.line(heading,"",14,Desk.DIM,false)
+	var sidebar:=Desk.card(workspace,1.0,SURFACE,22)
+	sidebar.add_theme_constant_override("separation",19)
+	var total:=ui.page_container.find_child("LinkRelayPageTitle",true,false) as Label
 	var tools:=Desk.h(sidebar,6)
 	var query:=str(ui.get_meta("link_dm_query",""))
 	var search:=Desk.search(tools,"LinkPrivateSearch","Найти игрока")
 	search.text=query
 	search.max_length=32
+	search.custom_minimum_size.y=59
+	search.add_theme_font_size_override("font_size",20)
+	search.add_theme_font_override("font",Desk.BOLD)
+	search.add_theme_stylebox_override("normal",Desk.box(Color("#1d2534"),Desk.LINE,16,10,9))
 	var submit:=func(value: String):
 		ui.set_meta("link_dm_query",value.strip_edges())
 		ui.set_meta("link_dm_filter","All")
 		_refresh.call_deferred(ui)
 	search.text_submitted.connect(submit)
 	var lookup:=_button(ui,tools,"",func(): submit.call(search.text))
-	Desk.action(lookup,false,"LFG",34)
+	Desk.action(lookup,false,"LFG",52)
+	lookup.custom_minimum_size.y=59
 	lookup.name="LinkPrivateFind"
 	lookup.size_flags_horizontal=Control.SIZE_SHRINK_END
 	lookup.tooltip_text="Искать во всей сети LINK  ·  Enter"
@@ -127,6 +170,9 @@ static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
 		var thread: Array=s["dm_threads"].get(raw,[]) if s["dm_threads"].get(raw) is Array else []
 		latest[raw]=int(thread[0].get("serial",0)) if not thread.is_empty() and thread[0] is Dictionary and thread[0].get("id")==raw else 0
 	ids.sort_custom(func(a,b): return latest[a]>latest[b] if latest[a]!=latest[b] else str(a)<str(b))
+	if ids.has(ui.link_dm_peer):
+		ids.erase(ui.link_dm_peer)
+		ids.push_front(ui.link_dm_peer)
 	var scroll:=ScrollContainer.new()
 	scroll.name="LinkPrivateContacts"
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -153,15 +199,8 @@ static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
 		if id==ui.link_dm_peer: last_preview=preview
 		var draft:=str(ui.get_meta("link_dm_drafts",{}).get(id,"")).strip_edges()
 		if not restricted and not draft.is_empty(): preview="Черновик: "+draft
-		var contact:=Visuals.contact_card(stack,Art.avatar(id),str(a["name"]),preview,detail[0],detail[1],id==ui.link_dm_peer,true)
-		contact.add_theme_stylebox_override("normal",Desk.box(Color("#2b2541") if id==ui.link_dm_peer else Color.TRANSPARENT,Desk.ACCENT if id==ui.link_dm_peer else Color.TRANSPARENT,0,0,8))
-		contact.custom_minimum_size.y=62
-		var text_box:=contact.find_child("ContactNickname",true,false) as Label
-		text_box.add_theme_font_size_override("font_size",15)
-		var blurb:=contact.find_child("ContactPreview",true,false) as Label
-		blurb.add_theme_font_size_override("font_size",13)
-		var status_label:=contact.find_child("ContactStatus",true,false) as Label
-		status_label.add_theme_font_size_override("font_size",12)
+		var stamp:="" if restricted or thread.is_empty() or not thread[0] is Dictionary or thread[0].get("id")!=id else Private.time_of(thread[0].get("minute"))
+		var contact:=_contact_row(stack,Art.avatar(id),str(a["name"]),preview,stamp,0 if restricted else Inbox.Dialogue.unread(s,id),id==ui.link_dm_peer)
 		contact.name="LinkPrivateContact_"+id
 		contact.tooltip_text=str(a["name"])+"  ·  "+str(detail[0])
 		contact.pressed.connect(_select.bind(ui,id))
@@ -185,7 +224,7 @@ static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
 				"Online": visible=visible and bool(item["online"])
 			item["control"].visible=visible
 			if visible: count+=1
-		total.text=str(count)
+		total.text="Сообщения     "+str(count)
 		total.tooltip_text="Показано диалогов: "+str(count)
 		hint.visible=count==0
 		if not needle.is_empty():
@@ -199,7 +238,7 @@ static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
 	tabs.add_theme_constant_override("h_separation",5)
 	tabs.add_theme_constant_override("v_separation",3)
 	sidebar.add_child(tabs)
-	sidebar.move_child(tabs,2)
+	sidebar.move_child(tabs,1)
 	var group:=ButtonGroup.new()
 	for choice in [["All","Все"],["Saved","Контакты"],["Unread","Новые"],["Online","В сети"]]:
 		var filter_key:=str(choice[0])
@@ -209,10 +248,11 @@ static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
 		tab.toggle_mode=true
 		tab.button_group=group
 		tab.button_pressed=filter_key==scope
-		tab.custom_minimum_size.y=30
-		tab.add_theme_font_size_override("font_size",14)
-		tab.add_theme_stylebox_override("normal",Desk.box(Desk.SURFACE,Desk.LINE,7,3,7))
-		var active:=Desk.box(Desk.PICK,Desk.ACCENT,7,3,7)
+		tab.custom_minimum_size.y=38
+		tab.add_theme_font_size_override("font_size",18)
+		tab.add_theme_stylebox_override("normal",Desk.box(Color.TRANSPARENT,Color.TRANSPARENT,6,4,8))
+		var active:=Desk.box(Color("#2a2d47"),Color.TRANSPARENT,6,4,8)
+		tab.add_theme_color_override("font_pressed_color",PURPLE)
 		tab.add_theme_stylebox_override("pressed",active)
 		tab.add_theme_stylebox_override("hover_pressed",active)
 		tab.pressed.connect(func():
@@ -319,7 +359,7 @@ static func build(ui,parent: Control) -> void:
 	workspace.name="LinkPrivateWorkspace"
 	var sidebar:=_contacts(ui,workspace,s)
 	var contact_details: Dictionary=sidebar["details"]
-	var chat:=Desk.card(workspace,1.0,Desk.SURFACE,14)
+	var chat:=Desk.card(workspace,1.0,SURFACE,29)
 	var id: String=ui.link_dm_peer
 	var peer:=Inbox.author(ui.career,id,true)
 	if peer.is_empty():
@@ -330,76 +370,103 @@ static func build(ui,parent: Control) -> void:
 		empty_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		return
 	chat.name="LinkPrivateDialogue"
-	chat.add_theme_constant_override("separation",10)
+	chat.add_theme_constant_override("separation",17)
 	var muted: bool=id in s["muted"]
 	var blocked: bool=id in s["blocked"]
 	var restricted:=muted or blocked
 	var status: String="" if restricted else Inbox.presence(ui.career,id)
 	var status_color: Color=Desk.MINT if _online(status) else Desk.DIM
-	var title:=Desk.h(chat,13)
-	title.add_child(Visuals.avatar(Art.avatar(id),40,status_color))
-	var info:=Desk.v(title,2)
-	var nick:=Desk.line(info,str(peer["name"]),20,Desk.TEXT)
-	nick.add_theme_font_override("font",Sections.heading_font(nick.get_theme_default_font()))
+	var title:=Desk.h(chat,18)
+	title.add_child(Visuals.avatar(Art.avatar(id),75,Color.TRANSPARENT,true))
+	var info:=Desk.v(title,5)
+	info.alignment=BoxContainer.ALIGNMENT_CENTER
+	var nick:=Desk.line(info,str(peer["name"]),27,INK)
+	nick.add_theme_font_override("font",HEADING)
 	nick.tooltip_text=nick.text
 	var scout:=Inbox.ScoutStaff.person(id)
 	var status_text:=("Заблокирован" if blocked else "Без звука") if restricted else str(ui._t(status))
+	status_text=status_text.left(1).to_upper()+status_text.substr(1).to_lower()
 	if not restricted and not scout.is_empty(): status_text+="  ·  "+str(scout["club"])+"  ·  "+str(scout["job"])
-	var subtitle:=Desk.line(info,status_text,15,status_color)
+	var subtitle:=Desk.line(info,status_text,19,status_color if _online(status) else LIGHT)
 	subtitle.name="LinkPrivatePresence"
 	var profile:=_button(ui,title,"Профиль" if scout.is_empty() else "О скауте",_profile.bind(ui,id))
-	Desk.action(profile,false,"LINK_PROFILE")
+	Desk.action(profile,false,"",182)
+	profile.text+="    ↗"
+	profile.custom_minimum_size.y=61
+	profile.add_theme_font_override("font",Desk.BOLD)
+	profile.add_theme_font_size_override("font_size",21)
 	profile.name="LinkPrivateProfile"
 	profile.size_flags_horizontal=Control.SIZE_SHRINK_END
 	profile.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	profile.disabled=profile.disabled or _busy(ui) or (not scout.is_empty() and Connections._link_restricted(ui.career,"you",id))
-	var aside:=Desk.card(workspace,1.0,Desk.SURFACE,14)
+	var aside:=Desk.card(workspace,1.0,SURFACE,28)
 	var pane:=ScrollContainer.new()
 	pane.name="LinkPrivateDetailScroll"
 	pane.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	pane.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	pane.custom_minimum_size.y=72
 	aside.add_child(pane)
-	var contact_target:=Desk.v(pane,10)
-	Desk.line(contact_target,"О собеседнике",17,Desk.TEXT)
-	contact_target.add_child(Visuals.avatar(Art.avatar(id),60,status_color))
-	var aside_name:=Desk.line(contact_target,str(peer["name"]),19,Desk.TEXT)
+	pane.follow_focus=true
+	var contact_target:=Desk.v(pane,16)
+	contact_target.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var portrait:=Visuals.avatar(Art.avatar(id),142,Color.TRANSPARENT,true)
+	portrait.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	contact_target.add_child(portrait)
+	var aside_name:=Desk.line(contact_target,str(peer["name"]),35,INK)
+	aside_name.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	aside_name.add_theme_font_override("font",HEADING)
 	aside_name.tooltip_text=aside_name.text
-	var info_text:=Desk.line(contact_target,"Профиль LINK",14,Desk.DIM)
+	var info_text:=Desk.line(contact_target,"Профиль LINK   ·   "+status_text,19,LIGHT)
+	info_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	info_text.tooltip_text=info_text.text
+	info_text.clip_text=false
+	info_text.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	info_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var summary:=Desk.v(contact_target,5)
+	Sections.divider(summary)
 	summary.name="LinkPrivateContactHistory"
 	summary.visible=not restricted
-	var connection:=Desk.line(summary,"",16,Desk.MINT)
+	var connection:=Desk.line(summary,"",19,Desk.MINT)
+	connection.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	connection.clip_text=false
+	connection.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	var counts:=Desk.v(summary,4)
-	var sent:=Desk.line(counts,"",15,Desk.TEXT)
-	var received:=Desk.line(counts,"",15,Desk.TEXT)
+	var sent:=Desk.line(counts,"",18,LIGHT)
+	var received:=Desk.line(counts,"",18,LIGHT)
 	counts.tooltip_text="Только подтверждённые прочтения в сохранённой переписке."
 	var last_read_label:=Desk.line(summary,"",14,Desk.DIM)
 	var read_summary:=Desk.line(summary,"",15,Desk.ACCENT)
 	var remembered: Variant=Inbox.DisclosureMemory.history(ui.career,"you",id) if not restricted else []
 	if not remembered.is_empty():
 		Sections.chip(summary,"ЛИЧНЫЕ РАСКРЫТИЯ: %d"%remembered.size(),PURPLE)
-	Sections.divider(summary)
-	Desk.line(contact_target,"КОНТАКТ",14,Desk.DIM)
+
 	var tools:=Desk.v(contact_target,7)
 	var saved: bool=id in s["contacts"]
 	var contact:=_button(ui,tools,"Убрать из контактов" if saved else "В контакты",func():
 		if not _busy(ui) and Inbox.set_contact(ui.career,id,not saved): _save.call_deferred(ui),saved)
-	Desk.action(contact,not saved,"BOOKMARK")
-	contact.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	Desk.action(contact,not saved)
+	if not saved: contact.text="＋  В контакты"
+	contact.custom_minimum_size.y=61
+	contact.add_theme_font_size_override("font_size",21)
+	contact.add_theme_font_override("font",Desk.BOLD)
+	var restrictions:=Desk.v(contact_target,10)
+	restrictions.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	restrictions.alignment=BoxContainer.ALIGNMENT_END
 	contact.clip_text=true
 	contact.disabled=contact.disabled or _busy(ui) or (not saved and (blocked or Inbox.author(ui.career,id).is_empty()))
 	for key in ["muted","blocked"]:
 		var enabled: bool=id in s[key]
 		var caption:="Включить звук" if enabled else "Без звука"
 		if key=="blocked": caption="Разблокировать" if enabled else "Заблокировать"
-		var restriction:=_button(ui,tools,caption,func():
+		var restriction:=_button(ui,restrictions,caption,func():
 			if not _busy(ui) and Inbox.restrict(ui.career,id,key,not enabled): _save.call_deferred(ui),false,MUTED)
 		restriction.name="LinkPrivateToggle"+key.capitalize()
 		restriction.disabled=restriction.disabled or _busy(ui)
-		Desk.action(restriction,false,"FILTERS" if key=="blocked" else "MESSAGES")
-		restriction.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		Desk.action(restriction,false,"",0,key=="blocked")
+		restriction.custom_minimum_size.y=44 if key=="blocked" else 61
+		restriction.add_theme_font_size_override("font_size",20)
+		if key=="blocked": restriction.add_theme_color_override("font_color",Color("#ffaca8"))
+		else: restriction.add_theme_font_override("font",Desk.BOLD)
 		restriction.clip_text=true
 		restriction.tooltip_text="Без звука личный обмен сообщениями приостанавливается." if key=="muted" else caption
 	if not restricted and scout.is_empty():
@@ -439,8 +506,9 @@ static func build(ui,parent: Control) -> void:
 		var contact_label: Label=contact_details.get(id)
 		if is_instance_valid(contact_label):
 			var detail:=_contact_status(ui,s,id,status,unread)
-			contact_label.text=detail[0]
-			contact_label.add_theme_color_override("font_color",detail[1])
+			contact_label.text=str(unread)
+			contact_label.visible=unread>0 and not restricted
+			contact_label.find_parent("LinkPrivateContact_*").tooltip_text=str(peer.name)+"  ·  "+str(detail[0])
 		if str(ui.get_meta("link_dm_filter","All"))=="Unread": sidebar["update"].call()
 	update_count.call()
 	var active:=func() -> bool:
@@ -494,14 +562,20 @@ static func build(ui,parent: Control) -> void:
 		Desk.action(topics,false,"MESSAGES")
 		topics.disabled=not eligible
 	elif not restricted:
-		Sections.divider(contact_target)
 		var request:=_button(ui,contact_target,"Попросить профиль FACEIT",func():
 			if guard.call() and Inbox.can_message(ui.career,id): Private.draft(input,"Скинь свой фейсит"))
-		Desk.action(request,false,"FACEIT")
+		Desk.action(request,false)
+		request.add_theme_font_override("font",Desk.BOLD)
+		request.custom_minimum_size.y=61
 		request.name="LinkPrivateRequestFaceit"
 		request.tooltip_text="Вставить просьбу в поле ввода. Адресат сам решает, давать ли доступ."
 		request.disabled=not eligible
-		request.add_theme_font_size_override("font_size",15)
-		request.clip_text=true
-		Sections.label(contact_target,"Вставить просьбу в черновик. Отправка вручную.",14,Desk.DIM)
+		request.add_theme_font_size_override("font_size",19)
+		request.clip_text=false
+		request.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		request.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		var hint:=Sections.label(contact_target,"Запрос попадёт в черновик",18,LIGHT)
+		hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		Private.highlights(ui,contact_target,chat,s,id,true)
+	contact_target.move_child(summary,-1)
+	contact_target.move_child(restrictions,-1)

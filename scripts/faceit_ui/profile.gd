@@ -7,6 +7,7 @@ const ModerationModule = preload("res://scripts/faceit_ui/moderation.gd")
 const Rivals = preload("res://scripts/faceit_ui/rivals.gd")
 const RolesModule = preload("res://scripts/faceit_ui/roles.gd")
 
+const FirstProfile = preload("res://scripts/faceit_ui/first_profile.gd")
 const Dossier=preload("res://scripts/faceit_profile_dossier.gd")
 
 static func profile(ui) -> void:
@@ -45,11 +46,6 @@ static func profile(ui) -> void:
 		ui.set_meta("ProfileFACEITView",3 if ui.room_open else (5 if id!="you" else 4))
 	# The passport is shared by every permitted route. The pages themselves
 	# still own data access and keep their original interaction/focus paths.
-	var dossier:=Dossier.mount(ui,p)
-	var work: VBoxContainer=dossier.work
-	var rail: VBoxContainer=dossier.rail
-	var heading: Label=dossier.title
-	heading.text=Dossier.title_for(str(ui.profile_tab)) if ui.profile_tab!="FACEIT" else "Обзор результатов"
 	var recent := World.stats(p)
 	# Reuse this render's account views, not a persistent/cross-career cache.
 	var show_compare: bool = ui.faceit_workspace and str(ui.profile_tab)=="FACEIT" and not p.has("retired_day")
@@ -61,94 +57,107 @@ static func profile(ui) -> void:
 	var development := Attributes.ensure(p)
 	var unified_faceit: bool = ui.faceit_workspace and str(ui.profile_tab)=="FACEIT"
 	var compact_history: bool = id!="you" and not bool(p.get("is_alias",false)) and (ui.profile_tab=="CAREER" or (p.has("retired_day") and ui.profile_tab!="SOCIAL" and not unified_faceit))
-	if ui.faceit_workspace:
-		var club_tag := ProfileLayout.club_tag(ui.career,p) if person_visible else ""
-		Portal.profile_banner(ui,p,rank,club_tag,ProfileLayout.club_name(club_tag) if not club_tag.is_empty() else "",verification,rail)
-
-	else:
-		if Accounts.signed_in(ui.career):
-			var controls: Container = HBoxContainer.new() if ui.page_scroll.size.x>=820.0 else HFlowContainer.new()
-			controls.add_theme_constant_override("separation",8)
-			ui.page_container.add_child(controls)
-			if id == "you":
-				var avatar_button: Button = ui._button("СМЕНИТЬ АВАТАР",Callable(ui,"_set_faceit_tab").bind("AVATARS"),false)
-				avatar_button.disabled = ui.match_busy or ui.activity_busy or ui.room_open
-				RuntimeUI.fit_flow_button(avatar_button)
-				controls.add_child(avatar_button)
-			else:
-				Friendships.friendship_controls(ui,controls,id)
-				if controls is HBoxContainer:
-					for child in controls.get_children():
-						if child is Label: child.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var medical := Injuries.describe(p,int(ui.career.get("day",1)),ui.ui_language=="ru")
-	if person_visible and not medical.is_empty():
-		var injury_label: Label = ui._label(medical,14,RED,true)
-		injury_label.name = "ProfileInjuryStatus"
-		injury_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		rail.add_child(injury_label)
-	var compact_row := HFlowContainer.new()
-	compact_row.name = "ChronicleSocialHeader" if compact_history else "ProfileSocialHeader"
-	compact_row.add_theme_constant_override("h_separation",8)
-	compact_row.add_theme_constant_override("v_separation",4)
-	var social_slot := ui.page_container.find_child("ProfileHudSocialSlot",true,false) as Control if ui.faceit_workspace else null
-	if social_slot!=null: social_slot.add_child(compact_row)
-	else: ui.page_container.add_child(compact_row)
-	var social_header: Control = compact_row
-	if id!="you":
-		var status := Rules.public_presence(ui.career,id,Rules.presence(ui.career,id,ui.party_ids))
-		social_header.add_child(ui._label(presence_text(ui,id,status),13,presence_color(status),true))
-		ProfileLiveMatch.add_button(ui,social_header,id)
-		if Accounts.signed_in(ui.career):
-			var message_button: Button = ui._button("НАПИСАТЬ",Callable(ui,"_open_social_contact").bind(id),true)
-			message_button.name = "ProfileMessage"
-			message_button.disabled = ui.match_busy or ui.activity_busy or not Rules.can_message(ui.career,id)
-			social_header.add_child(message_button)
+	var first: bool=unified_faceit and id=="you" and p.get("history",[]).is_empty()
+	var dossier: Dictionary={}
+	var work: VBoxContainer
+	var heading: Label
 	var follower_id := Rules.Followers.key(ui.career,id)
-	var follower_row: Control = social_header
-	var follower_label: Button = ui._button("Подписчики · %d ›"%Rules.Followers.count(ui.career,follower_id),Connections._open_connections.bind(ui,id,"FOLLOWERS"),false)
-	follower_label.name = "ProfileFollowers"
-	follower_row.add_child(follower_label)
-	var friend_list: Button=ui._button("Друзья · %d ›"%Connections._profile_friend_ids(ui,id).size(),Connections._open_connections.bind(ui,id,"FRIENDS"),false)
-	friend_list.name="ProfileFriends"
-	follower_row.add_child(friend_list)
-	if id!="you" and Accounts.signed_in(ui.career):
-		var following := Rules.Followers.follows(ui.career,follower_id,Rules.Followers.key(ui.career,"you"))
-		var follow: Button = ui._button("ОТПИСАТЬСЯ" if following else "ПОДПИСАТЬСЯ",Callable(ui,"_set_follow").bind(id,not following),not following)
-		follow.name = "ProfileFollowButton"
-		follow.disabled = ui.match_busy or ui.activity_busy
-		follower_row.add_child(follow)
-	ProfileLayout.tab_bar(ui,verification)
-	var inventory_button: Button = ui._button("Инвентарь",func(): SkinUI.open_profile(ui,p),false)
-	inventory_button.name = "ProfileInventory"
-	inventory_button.disabled = ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running
-	var primary_actions:=rail.find_child("ProfileHudPrimaryActions",true,false) as Control
-	if primary_actions!=null:
-		primary_actions.add_child(inventory_button)
-		ProfileHUD.button(ui,inventory_button)
-	else: follower_row.add_child(inventory_button)
-	for control in social_header.get_children():
-		control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		if control is Button:
-			control.custom_minimum_size.y = 30
-			if control.name=="ProfileWatchLive":
-				ProfileHUD.button(ui,control,true)
-				ProfileLiveMatch.fit_caption(control)
-			elif social_slot!=null: ProfileHUD.button(ui,control)
-	if person_visible:
-		var role_key:=str(ui.career.get("preferred_role","")) if id=="you" else str(p.get("preferred_role",""))
-		if not role_key.is_empty():
-			var role_panel:=Dossier.v(rail,5)
-			Dossier.line(role_panel,"ИГРОВАЯ РОЛЬ",12,Dossier.MUTED,true)
-			Dossier.line(role_panel,Roles.Choice.title(role_key,true)+"  ·  "+role_key,16,Dossier.TEXT,true)
-			if id=="you":
-				var role_change: Button=ui._button("Сменить роль",Callable(ui,"_open_role_choice").bind(false),false)
-				role_change.name="CharacterChangeRole"
-				role_change.disabled=ui.match_busy or ui.activity_busy or ui.planner_running
-				role_change.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-				ProfileHUD.button(ui,role_change)
-				Dossier.action_width(role_change,148)
-				role_panel.add_child(role_change)
-	Dossier.safety(ui,rail,id)
+	if first:
+		work=FirstProfile.mount(ui,p,rank)
+		ProfileLayout.tab_bar(ui,verification)
+	else:
+		dossier=Dossier.mount(ui,p)
+		work=dossier.work
+		var rail: VBoxContainer=dossier.rail
+		heading=dossier.title
+		heading.text=Dossier.title_for(str(ui.profile_tab)) if ui.profile_tab!="FACEIT" else "Обзор результатов"
+		if ui.faceit_workspace:
+			var club_tag := ProfileLayout.club_tag(ui.career,p) if person_visible else ""
+			Portal.profile_banner(ui,p,rank,club_tag,ProfileLayout.club_name(club_tag) if not club_tag.is_empty() else "",verification,rail)
+
+		else:
+			if Accounts.signed_in(ui.career):
+				var controls: Container = HBoxContainer.new() if ui.page_scroll.size.x>=820.0 else HFlowContainer.new()
+				controls.add_theme_constant_override("separation",8)
+				ui.page_container.add_child(controls)
+				if id == "you":
+					var avatar_button: Button = ui._button("СМЕНИТЬ АВАТАР",Callable(ui,"_set_faceit_tab").bind("AVATARS"),false)
+					avatar_button.disabled = ui.match_busy or ui.activity_busy or ui.room_open
+					RuntimeUI.fit_flow_button(avatar_button)
+					controls.add_child(avatar_button)
+				else:
+					Friendships.friendship_controls(ui,controls,id)
+					if controls is HBoxContainer:
+						for child in controls.get_children():
+							if child is Label: child.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var medical := Injuries.describe(p,int(ui.career.get("day",1)),ui.ui_language=="ru")
+		if person_visible and not medical.is_empty():
+			var injury_label: Label = ui._label(medical,14,RED,true)
+			injury_label.name = "ProfileInjuryStatus"
+			injury_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			rail.add_child(injury_label)
+		var compact_row := HFlowContainer.new()
+		compact_row.name = "ChronicleSocialHeader" if compact_history else "ProfileSocialHeader"
+		compact_row.add_theme_constant_override("h_separation",8)
+		compact_row.add_theme_constant_override("v_separation",4)
+		var social_slot := ui.page_container.find_child("ProfileHudSocialSlot",true,false) as Control if ui.faceit_workspace else null
+		if social_slot!=null: social_slot.add_child(compact_row)
+		else: ui.page_container.add_child(compact_row)
+		var social_header: Control = compact_row
+		if id!="you":
+			var status := Rules.public_presence(ui.career,id,Rules.presence(ui.career,id,ui.party_ids))
+			social_header.add_child(ui._label(presence_text(ui,id,status),13,presence_color(status),true))
+			ProfileLiveMatch.add_button(ui,social_header,id)
+			if Accounts.signed_in(ui.career):
+				var message_button: Button = ui._button("НАПИСАТЬ",Callable(ui,"_open_social_contact").bind(id),true)
+				message_button.name = "ProfileMessage"
+				message_button.disabled = ui.match_busy or ui.activity_busy or not Rules.can_message(ui.career,id)
+				social_header.add_child(message_button)
+		var follower_row: Control = social_header
+		var follower_label: Button = ui._button("Подписчики · %d ›"%Rules.Followers.count(ui.career,follower_id),Connections._open_connections.bind(ui,id,"FOLLOWERS"),false)
+		follower_label.name = "ProfileFollowers"
+		follower_row.add_child(follower_label)
+		var friend_list: Button=ui._button("Друзья · %d ›"%Connections._profile_friend_ids(ui,id).size(),Connections._open_connections.bind(ui,id,"FRIENDS"),false)
+		friend_list.name="ProfileFriends"
+		follower_row.add_child(friend_list)
+		if id!="you" and Accounts.signed_in(ui.career):
+			var following := Rules.Followers.follows(ui.career,follower_id,Rules.Followers.key(ui.career,"you"))
+			var follow: Button = ui._button("ОТПИСАТЬСЯ" if following else "ПОДПИСАТЬСЯ",Callable(ui,"_set_follow").bind(id,not following),not following)
+			follow.name = "ProfileFollowButton"
+			follow.disabled = ui.match_busy or ui.activity_busy
+			follower_row.add_child(follow)
+		ProfileLayout.tab_bar(ui,verification)
+		var inventory_button: Button = ui._button("Инвентарь",func(): SkinUI.open_profile(ui,p),false)
+		inventory_button.name = "ProfileInventory"
+		inventory_button.disabled = ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running
+		var primary_actions:=rail.find_child("ProfileHudPrimaryActions",true,false) as Control
+		if primary_actions!=null:
+			primary_actions.add_child(inventory_button)
+			ProfileHUD.button(ui,inventory_button)
+		else: follower_row.add_child(inventory_button)
+		for control in social_header.get_children():
+			control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			if control is Button:
+				control.custom_minimum_size.y = 30
+				if control.name=="ProfileWatchLive":
+					ProfileHUD.button(ui,control,true)
+					ProfileLiveMatch.fit_caption(control)
+				elif social_slot!=null: ProfileHUD.button(ui,control)
+		if person_visible:
+			var role_key:=str(ui.career.get("preferred_role","")) if id=="you" else str(p.get("preferred_role",""))
+			if not role_key.is_empty():
+				var role_panel:=Dossier.v(rail,5)
+				Dossier.line(role_panel,"ИГРОВАЯ РОЛЬ",12,Dossier.MUTED,true)
+				Dossier.line(role_panel,Roles.Choice.title(role_key,true)+"  ·  "+role_key,16,Dossier.TEXT,true)
+				if id=="you":
+					var role_change: Button=ui._button("Сменить роль",Callable(ui,"_open_role_choice").bind(false),false)
+					role_change.name="CharacterChangeRole"
+					role_change.disabled=ui.match_busy or ui.activity_busy or ui.planner_running
+					role_change.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+					ProfileHUD.button(ui,role_change)
+					Dossier.action_width(role_change,148)
+					role_panel.add_child(role_change)
+		Dossier.safety(ui,rail,id)
 	ui.top_title.text = ProfileLayout.localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") + " · " + str(p["name"])
 	if ui.profile_tab=="CHEMISTRY":
 		ChemistryUI.build(ui,work,p)
@@ -246,7 +255,8 @@ static func profile(ui) -> void:
 		if not ui.faceit_workspace: ProfileLayout.style_subtabs(views[0].get_parent() as TabContainer)
 		if ui.faceit_workspace:
 			ProfileHUD.tabs(ui,views[0].get_parent() as TabContainer)
-			Dossier.bind_tabs(views[0].get_parent() as TabContainer,heading)
+			if first: FirstProfile.tabs(views[0].get_parent() as TabContainer)
+			else: Dossier.bind_tabs(views[0].get_parent() as TabContainer,heading)
 		if scout_index>=0: _scouted_attributes(ui,views[scout_index],p,development,id,verification,person_visible)
 		overview=views[0]
 		about=views[1]
@@ -292,9 +302,10 @@ static func profile(ui) -> void:
 	# Flow layout responds to the actual page width (not the whole window).
 	# Two columns on desktop, stacked when the sidebar or UI scaling leaves less space.
 	var hud_overview: bool=ui.faceit_workspace and str(ui.profile_tab)=="FACEIT" and not compact_history
-	if hud_overview:
+	if first:
+		FirstProfile.overview(ui,overview,p,verification)
+	elif hud_overview:
 		ProfileHUD.summary(ui,overview,recent)
-		if id=="you" and p.get("history",[]).is_empty(): ProfileHUD.first_match(ui,overview,true)
 	var columns := HFlowContainer.new()
 	columns.name = "ProfileColumns"
 	columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -324,7 +335,9 @@ static func profile(ui) -> void:
 	# A chart point, the five-match preview and the archive refer to the same
 	# exact history index. Resolve each linked card and party once per render.
 	var recorded_entries: Dictionary={}
-	if hud_overview:
+	if first:
+		ProfileHUD.account_status(ui,extra,p)
+	elif hud_overview:
 		var trend_chart:=ProfileHUD.performance(ui,left,p,recorded_entries,overview,dossier.form)
 		Portal._history_list(ui,right,p,true,trend_chart,recorded_entries)
 		ProfileHUD.account_status(ui,extra,p)

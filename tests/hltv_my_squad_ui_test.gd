@@ -208,6 +208,14 @@ func _run()->void:
 		if not check(room().members[3].stats.count==3 and room().members[4].stats.count==0 and not room().members[4].stats.has("rating"),"Пропущенные праки"):return
 		if not check_layout():return
 		await snap("practice-%d"%size_px.x)
+		if room().band>0:
+			if not check(room().cards,"Карточки стартовой пятёрки не открылись"):return
+			if not await pointer("SquadTable"):return
+			if not check(not room().cards and check_layout() and room().scrims and room().members[0].stats==practice,"Смена вида сбросила выбор праков"):return
+			if not check(game.find_child("HLTVRosterProfile_2",true,false)!=null,"Нет профиля в таблице состава"):return
+			await snap("squad-table-%d"%size_px.x)
+			if not await pointer("SquadCards"):return
+			if not check(room().cards and check_layout() and room().scrims and room().members[0].stats==practice,"Возврат к карточкам изменил статистику"):return
 		if not await pointer("SquadHLTV"):return
 		if not check(not room().scrims and room().members[0].stats.rating==1.25,"Возврат к официальной статистике"):return
 		print("SQUAD_SIZE ",size_px," band=",room().band," workspace=",room().size)

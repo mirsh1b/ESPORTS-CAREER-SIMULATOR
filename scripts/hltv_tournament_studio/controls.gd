@@ -77,6 +77,37 @@ func primary(b: Button) -> void:
 		b.add_theme_color_override(state,BG)
 	b.add_theme_stylebox_override("focus",Kit.skin(Kit.CLEAR,Kit.WHITE,7,2))
 
+const MONTH_NAMES := ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
+
+func event_date(day: int) -> String:
+	if day <= 0: return "—"
+	var parts := A.Dates.date(day)
+	return "%d %s" % [parts.day, MONTH_NAMES[parts.month-1]]
+
+func event_dates(e: Dictionary) -> String:
+	if e.start <= 0: return "Даты уточняются"
+	if e.end <= e.start: return event_date(e.start)
+	var start := event_date(e.start)
+	var finish := event_date(e.end)
+	if start.get_slice(" ",1) == finish.get_slice(" ",1): start=start.get_slice(" ",0)
+	return start+"–"+finish
+
+func event_banner(p: Control,e: Dictionary,height: int) -> VBoxContainer:
+	var frame:=_panel(p,SURFACE,EDGE,13)
+	frame.custom_minimum_size.y=height
+	frame.clip_children=CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var image:=_icon(frame,A.photo(e),0)
+	image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var shade:=GradientTexture2D.new()
+	shade.gradient=Gradient.new()
+	shade.gradient.colors=PackedColorArray([Color("#101e30fa"),Color("#111d2fcb"),Color("#16203538")])
+	shade.gradient.offsets=PackedFloat32Array([0.0,0.42,1.0])
+	shade.fill_to=Vector2.RIGHT
+	_icon(frame,shade,0).stretch_mode=TextureRect.STRETCH_SCALE
+	var body_copy:=_v(_m(frame,35,18),17)
+	body_copy.alignment=BoxContainer.ALIGNMENT_CENTER
+	return body_copy
+
 func poster(p: Control,e: Dictionary) -> VBoxContainer:
 	var frame:=_panel(p,SURFACE,EDGE,10)
 	frame.clip_contents=true

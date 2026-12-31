@@ -101,7 +101,7 @@ static func _aim_mail_card(ui,parent: Control,terms: Dictionary,width: float,tin
 static func _body(ui,selected: Dictionary) -> String:
 	var content := ""
 	match str(selected["subject"]):
-		"WELCOME_MAIL": content="Сюда будут приходить реальные приглашения на просмотр и контракты клубов. Проверяй почту после перемотки времени."
+		"WELCOME_MAIL": content="Сюда будут приходить приглашения на просмотр и контракты клубов. Проверяй почту после перемотки времени."
 		"TRIAL_REPORT": return str(selected.get("detail",""))
 		"TRIAL_INVITE":
 			content="Приглашаем тебя на просмотр из трёх карт. По результатам решим, предложить ли контракт."

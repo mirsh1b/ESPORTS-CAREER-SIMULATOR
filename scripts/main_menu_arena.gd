@@ -800,21 +800,25 @@ func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = fals
 	# and draw. Input stays with the menu until the controls are ready.
 	var mode:=candidate.process_mode
 	candidate.process_mode=Node.PROCESS_MODE_DISABLED
+	# Stage the overview behind the menu while the apartment request finishes.
+	# Both the room script and the complete first paint gate the handover.
+	if get_parent()==tree.root: tree.root.move_child(candidate,get_index())
+	candidate.show()
 	if _apartment_loading:
 		_loading_phase("apartment","Подготовка квартиры…","Загружаем модели и материалы.")
-		while _apartment_loading:
-			await tree.process_frame
-			if _menu_closing: return
+	await tree.process_frame
+	while _apartment_loading:
+		if _menu_closing: return
+		await tree.process_frame
+	if _menu_closing or not is_instance_valid(candidate): return
 	var room_script:=_apartment_script
 	if room_script==null: room_script=load(ApartmentPath) as Script
 	if room_script==null or not room_script.can_instantiate():
+		candidate.hide()
 		candidate.queue_free()
 		get_window().content_scale_factor=previous_scale
 		_load_failed("Не удалось загрузить квартиру. Проверьте файлы игры." + _recent_script_error())
 		return
-	if get_parent()==tree.root: tree.root.move_child(candidate,get_index())
-	candidate.show()
-	await tree.process_frame
 	while is_instance_valid(candidate) and candidate.call("startup_layout_pending"):
 		if _menu_closing: return
 		await tree.process_frame

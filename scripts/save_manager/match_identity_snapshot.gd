@@ -7,6 +7,35 @@ const FIELD:="identity_by_match"
 const FIELDS:=["account_uid","operator_id","owner_id","slot","nick"]
 const MAX_PLAYERS:=4096
 
+# Only retain the already decoded and verified NRZ3 blocks for a directory
+# made entirely of sealed ten-player boards. The live directory stays mutable.
+class PackedBoards:
+	const MAX_BOARDS:=65536
+	const MAX_CHARS:=4*1024*1024
+	var _boards: Dictionary={}
+	var _blocks: Array=[]
+
+	func remember(matches: Dictionary,wire: Array) -> void:
+		if matches.is_empty() or matches.size()>MAX_BOARDS: return
+		var size:=0
+		var blocks: Array=[wire[0]]
+		for i in range(1,wire.size()):
+			# Block.decode already checked the size, base64 and decompression.
+			size+=wire[i][1].length()
+			if size>MAX_CHARS: return
+			blocks.append([int(wire[i][0]),wire[i][1]])
+		_boards=matches.duplicate()
+		_blocks=blocks
+
+	func accepts_count(matches: Variant) -> bool:
+		return not _blocks.is_empty() and matches is Dictionary and matches.size()==_boards.size()
+
+	func unchanged(matches: Dictionary) -> Array:
+		if not accepts_count(matches): return []
+		for id in matches:
+			if not id is String or not _boards.has(id) or not is_same(matches[id],_boards[id]): return []
+		return _blocks
+
 # The pool lives only for one private restore, generation or periodic snapshot.
 # A changed owner, spelling or field order starts a new immutable row.
 static func _ordinary(board: Dictionary) -> bool:
@@ -38,7 +67,7 @@ static func _share(board: Dictionary,pool: Dictionary,owned: bool) -> Dictionary
 
 # Called on a detached decode or completed generation. Keep the directory writable for
 # new matches and pruning. Leave unknown or partial records untouched.
-static func compact_owned(career: Dictionary) -> void:
+static func compact_owned(career: Dictionary,cache: PackedBoards=null,wire: Variant=null) -> void:
 	var archive: Variant=career.get(ARCHIVE)
 	if not archive is Dictionary: return
 	var matches: Variant=archive.get(FIELD)
@@ -48,6 +77,9 @@ static func compact_owned(career: Dictionary) -> void:
 		var board: Variant=matches[id]
 		if board is Dictionary and not board.is_read_only() and _ordinary(board):
 			_share(board,pool,true)
+		else:
+			cache=null
+	if cache!=null and wire is Array: cache.remember(matches,wire)
 
 # Recheck only new or replaced boards. A cache entry certifies both the
 # directory of ten rows and every scalar leaf in it. Drop pruned boards.

@@ -110,6 +110,24 @@ static var FaceitSeasonUI: Variant:
 static var CareerSettings: Variant:
 	get: return _view(SETTINGS)
 
+static var GraniPage: Variant:
+	get: return _view("res://scripts/grani/page.gd")
+
+static var DeliveryPage: Variant:
+	get: return _view("res://scripts/delivery/page.gd")
+
+static var PersonalNews: Variant:
+	get: return _view("res://scripts/personal_news.gd")
+
+static var MailUI: Variant:
+	get: return _view("res://scripts/player_mail_ui.gd")
+
+static var CyberCareer: Variant:
+	get: return _view("res://scripts/cyber_career_ui.gd")
+
+static var ScrimLive: Variant:
+	get: return _view("res://scripts/scrim_live.gd")
+
 static var HLTVRanking: Variant:
 	get: return _view(RANKING)
 

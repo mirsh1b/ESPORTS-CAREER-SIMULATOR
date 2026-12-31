@@ -112,10 +112,6 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 		var actual := Codec.file_digest(str(selected.get("path","")))
 		if expected.length()==64 and expected==actual:
 			source_digest=actual
-			# The worker validated the exact primary and the handover checked
-			# its physical digest again. Do not parse it again on first save.
-			if str(selected.get("path",""))==path:
-				_verified_primary_digests[ProjectSettings.globalize_path(path)]=actual
 		else:
 			selected.clear()
 	else:
@@ -123,6 +119,11 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	if selected.is_empty():
 		selected=_prepare_primary_load(path,true,true) if disk_only else _recovery_source(path)
 		if disk_only: source_digest=str(selected.get("digest",""))
+	# Both a menu handover and a direct worker restore recheck the full
+	# physical digest. Never lend a recovery candidate's proof to the primary.
+	if source_digest.length()==64 and selected.get("path")==path:
+		_verified_primary_digests[ProjectSettings.globalize_path(path)]=source_digest
+		_identity_blocks=selected.get("identity_blocks")
 	# Migrate only the selected career below; unrelated slots stay untouched.
 	var phase_started := _load_timing("checkpoint handover" if not source_digest.is_empty() else "read / decompress / JSON",load_started)
 	var parsed: Dictionary=selected.get("data",{})
@@ -751,9 +752,9 @@ func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=f
 			histories.finish({})
 			_report_load("low_memory")
 			return {}
-		if compact_history: MatchIdentities.compact_owned(opened.get("data",{}))
+		if compact_history and histories.identity_blocks==null: MatchIdentities.compact_owned(opened.get("data",{}))
 		histories.finish(opened.get("data",{}))
-		if live:
+		if live and histories.identity_blocks==null:
 			for mode in StreamCheckpoint.DailyPages.MODES:
 				StreamCheckpoint.DailyPages.compact_mode(opened.get("data",{}).get(mode))
 		var digest: String=opened.get("digest","")
@@ -762,6 +763,10 @@ func _prepare_primary_load(path: String,compact_history: bool=false,live: bool=f
 		_report_load("verify")
 		if signature!=_slot_signature(path): return {}
 		var receipt:={"slot_path":path,"path":candidate,"signature":signature,"digest":digest,"data":parsed,"knowledge_linked":true,"chemistry":histories.chemistry}
+		var archive: Variant=parsed.get(MatchIdentities.ARCHIVE)
+		if candidate==path and histories.identity_blocks!=null and archive is Dictionary and archive.has(ColdArchive.FIELD):
+			if histories.identity_blocks.accepts_count(archive.get(MatchIdentities.FIELD)):
+				receipt["identity_blocks"]=histories.identity_blocks
 		_load_timing("worker read / decompress / JSON",started)
 		# Only a detached, current primary can overlap normalization with
 		# the independent physical recheck. Never publish before the join.

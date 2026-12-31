@@ -492,10 +492,12 @@ static func _copy_daily_book(book: Dictionary) -> Dictionary:
 # transactional snapshots must remain independently writable.
 var _periodic_roster:=HistorySnapshot.Roster.new()
 var _match_identities:=MatchIdentities.new()
+var _identity_blocks: MatchIdentities.PackedBoards
 var _roster_path:=""
 
 func _clear_periodic_cache() -> void:
 	_sealed_days={}
+	_identity_blocks=null
 	_match_identities.verified.clear()
 	_periodic_roster.clear()
 	_roster_path=""
@@ -590,6 +592,7 @@ func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) 
 		if career.get(key) is Dictionary: source[key]={}
 	var archive: Variant=career.get(MatchIdentities.ARCHIVE)
 	var matches: Variant=archive.get(MatchIdentities.FIELD) if archive is Dictionary else null
+	if _identity_blocks!=null and not _identity_blocks.accepts_count(matches): _identity_blocks=null
 	if matches is Dictionary and not matches.is_empty():
 		source[MatchIdentities.ARCHIVE]=archive.duplicate()
 		source[MatchIdentities.ARCHIVE][MatchIdentities.FIELD]={}
@@ -779,20 +782,10 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 		var length:=local[-1].length()
 		probe=length>=512 and length<=StreamCheckpoint.FRAME_CHARS*4
 		width=6 if length<=16384 else (2 if length<=256*1024 else 1)
-		# Short cards cost less than dispatching a pool job. Append a run
-		# with one buffer update, preserving the sorted IDs and precision.
-		# Stop at a large card so the next run can use the parallel path.
+		# Amortize pool dispatch and frame appends across short cards.
+		# One small batch per lane, then probe again for detailed boards.
 		if archive_maps and length<512 and cursor<count and Time.get_ticks_usec()<int(guard["deadline"]):
-			var parts:=PackedStringArray()
-			for index in range(cursor,mini(cursor+24,count)):
-				var card:=JSON.stringify(_exit_row(rows,keys,index,false,false),"",true,true)
-				parts.append(","+JSON.stringify(keys[index])+":"+card)
-				cursor+=1
-				if card.length()>=512:
-					probe=card.length()<=StreamCheckpoint.FRAME_CHARS*4
-					width=1
-					break
-			out.append("".join(parts))
+			cursor=_capture_exit_batch(out,rows,keys,cursor,helpers,16,true)
 		if Time.get_ticks_usec()>=int(guard["deadline"]):
 			# Only the byte compressor can cross a frame. Its input is
 			# detached, and every borrowed row has already been joined.
@@ -840,7 +833,21 @@ class ExitSlice:
 				parts.append(prefix+JSON.stringify(values[i],"",true,true))
 		text=",".join(parts)
 
-func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int=24,daily_prefix: String="",adjacency: bool=false,daily_index: Dictionary={}) -> int:
+# A short row can be followed by a full scoreboard. Only batch flat cards
+# with bounded strings and a two-number score. Keep the rest on the row path.
+static func _short_card(card: Dictionary) -> bool:
+	if card.size()>12 or card.has(Rows.Encounters.BRANCH): return false
+	for field in card:
+		if not field is String or field.length()>64: return false
+		var value: Variant=card[field]
+		if value is String:
+			if value.length()>128: return false
+		elif value is Array:
+			if field!="score" or value.size()!=2 or not (value[0] is int or value[0] is float) or not (value[1] is int or value[1] is float): return false
+		elif typeof(value)>TYPE_FLOAT: return false
+	return true
+
+func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int,cards: bool,daily_prefix: String="",adjacency: bool=false,daily_index: Dictionary={}) -> int:
 	var slices: Array[ExitSlice]=[]
 	var cursor:=first
 	for lane in range(helpers+1):
@@ -854,12 +861,16 @@ func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			if keys.is_empty():
 				job.values.append(rows[i])
 			else:
+				var value: Variant=rows[keys[i]]
+				if cards and (not value is Dictionary or not _short_card(value)):
+					local=true
+					break
 				job.names.append(keys[i])
 				# Symmetric edges share a read-only Array after restore.
 				# Godot's read-only indexer uses a scratch Variant. Give each
 				# worker private edges. Only the owner reads the originals.
-				var value: Variant=rows[keys[i]]
 				job.values.append(value.duplicate(true) if adjacency and not local else value)
+		if job.values.is_empty(): break
 		cursor+=job.values.size()
 		slices.append(job)
 		if local:
@@ -908,7 +919,7 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 	var i:=0
 	while i<count:
 		if helpers>0:
-			i=_capture_exit_batch(out,rows,keys,i,helpers,1 if wide else (2 if adjacency else 12),daily_prefix,adjacency,daily_index)
+			i=_capture_exit_batch(out,rows,keys,i,helpers,1 if wide else (2 if adjacency else 12),false,daily_prefix,adjacency,daily_index)
 		else:
 			if i>0: out.append(",")
 			if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")
@@ -991,6 +1002,14 @@ func _capture_remaining_fields(career: Dictionary,snapshot: Dictionary,guard: Di
 				if not ordinary_keys or child==ColdArchive.FIELD:
 					archive[child]=part.duplicate(true)
 					continue
+				# The NRZ3 writer can emit the original, self-contained blocks
+				# only if every sealed board is still present under its own ID.
+				if child==MatchIdentities.FIELD and part is Dictionary and guard.get("compact",false) and _identity_blocks!=null:
+					var wire:=_identity_blocks.unchanged(part)
+					if not wire.is_empty():
+						archive[child]=wire
+						continue
+					_identity_blocks=null
 				# Only ordinary hot cards previously stringified as whole rows.
 				# Keep legacy/unusual shapes on the sliced writer below. Nested
 				# blocks are re-framed, so don't precompress them a second time.

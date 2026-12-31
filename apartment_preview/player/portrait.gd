@@ -96,7 +96,7 @@ func accessories(seated:bool, phase:String, progress:float) -> void:
 	var worn := head.global_transform
 	var facing := Basis(Vector3.UP,PI*.5)
 	if hanger:
-		rest = desk_frame*Transform3D(facing*1.17,Vector3(.836,.918,.505))
+		rest = desk_frame*preload("res://apartment_preview/room/headset_mount.gd").hanging_pose()
 	else:
 		rest = desk_frame*Transform3D(facing*Basis(Vector3.RIGHT,-PI*.5)*1.17,Vector3(.595,.803,.537))
 	var lift := smoothstep(.225,.43,t)

@@ -250,10 +250,6 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular=.36
 			n="case_powder_detail"
 			m.normal_scale=.11
-		"starter_phone":
-			# Satin screen protector softens the reflection from the monitor.
-			m.roughness=.43
-			m.metallic_specular=.13
 		"starter_lacquer":
 			m.roughness=.365
 			m.metallic_specular=.37

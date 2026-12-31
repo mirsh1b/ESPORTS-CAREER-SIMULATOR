@@ -9,13 +9,15 @@ const BLACK:=Color("171820")
 const RUBBER:=Color("282831")
 const STEEL:=Color("a7a9b0")
 const RED:=Color("b51320")
-const BASE:=Vector3(.428,.755,.665)
 const CORD:=Vector3(.401,.756,.072)
 
 # Strokes in the local tangent plane. The fabric shows through the open
 # counters and between letters, even when viewed up close.
 const STITCHES:={
-	"D":[[0,0,6,0,8,2,8,6,6,8,0,8,0,0]],
+	"I":[[1,0,7,0],[4,0,4,8],[1,8,7,8]],
+	"N":[[0,8,0,0,8,8,8,0]],
+	"B":[[0,0,6,0,8,1,8,3,6,4,0,4,6,4,8,5,8,7,6,8,0,8,0,0]],
+	"O":[[2,0,6,0,8,2,8,6,6,8,2,8,0,6,0,2,2,0]],
 	"X":[[0,0,8,8],[0,8,8,0]],
 	"R":[[0,8,0,0,7,0,8,1,8,3,7,4,0,4],[4,4,8,8]],
 	"A":[[0,8,4,0,8,8],[2,5,6,5]],
@@ -67,7 +69,7 @@ static func _shade_top(d,x:float,z:float) -> float:
 	return minf(.75,occlusion)
 
 static func top(d,p:Vector3,width:float) -> void:
-	d.box(p,Vector3(width,.038,.695),"starter_maple",Color("eac39b"),.005)
+	d.box(p,Vector3(width,.038,.695),"starter_maple",Color("af875c"),.005)
 	# Edge-glued strips. Grain is continuous along each stave and the side
 	# bevel catches a separate highlight from the window.
 	for j in 10:
@@ -75,7 +77,7 @@ static func top(d,p:Vector3,width:float) -> void:
 		for i in 3:
 			var length:=width*.5-.005-x if i==2 else .38+.135*((i+2*j)%3)
 			var hue:=float((j*7+i*3)%11)/10.
-			var tint:=Color("f9d8b7").lerp(Color("efc398"),hue)
+			var tint:=Color("d4b28e").lerp(Color("c09b75"),hue)
 			var pts:=PackedVector3Array()
 			var colors:=PackedColorArray()
 			var rows:=ceili(length/.022)
@@ -93,30 +95,55 @@ static func top(d,p:Vector3,width:float) -> void:
 		var tint:=Color("e9be8e").darkened(.026*((j*7)%4))
 		for s:float in [-1.,1.]:
 			d.panel(Vector3(s*(width*.5+.0001),.736,.03925+j*.0685),-Z*s*.0685,-Y*.028,"starter_maple",tint,Rect2(j*.12,.02,.28,.14))
-	d.panel(Vector3(0,.736,.6951),Y*.028,X*(width-.01),"starter_maple",Color("e5bc9b"),Rect2(0,0,.1,3.8))
+	d.panel(Vector3(0,.736,.6951),Y*.028,X*(width-.01),"starter_maple",Color("a87e59"),Rect2(0,0,.1,3.8))
 	d.box(Vector3(0,.714,.348),Vector3(width-.055,.007,.639),"starter_maple",Color("c89b73"),.003)
 	d.shade(Vector3(0,.0013,.345),width+.21,.91,.34)
 	if d.top_case:d.shade(Vector3(.594,.75564,.49),.324,.537,.57)
 
+	_wear(d)
+
+static func _wear(d) -> void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=739
+	var grain:=Color("966a46")
+	var core:=Color("dfbd8d")
+	# A broken coffee ring, with a second imprint where the mug slid.
+	for offset:float in [0.,.004]:
+		var center:=Vector3(-.606+offset,.75537+offset*.02,.512+offset*.4)
+		for j in 64:
+			var a:=TAU*j/64.
+			if sin(a*3.1+offset*540.)<-.66 or rng.randf()<.12:continue
+			var axis:=X*cos(a)+Z*sin(a)
+			var tint:=grain.lerp(Color("b6956d"),rng.randf()*.62+offset*70.)
+			d.panel(center+axis*.041,axis*rng.randf_range(.0011,.0031),Y.cross(-axis)*.0042,"starter_satin",tint)
+	for i in 23:
+		var side:float=-1. if i%3 else 1.
+		var p:=Vector3(rng.randf_range(.49,.738)*side,.75543,rng.randf_range(.369,.655))
+		var along:=Basis(Y,rng.randf_range(-.55,.55))*X
+		var cut:=along*rng.randf_range(.013,.109)
+		d.panel(p,cut,along.cross(Y)*.00085,"starter_satin",grain)
+		d.panel(p+Z*.001,cut*.83,along.cross(Y)*.00065,"starter_satin",core)
+	# Chips follow the front bevel and break through the edge band.
+	for x:float in [-.79,-.755,-.602,-.382,-.329,-.101,.246,.481,.711,.781]:
+		var span:=rng.randf_range(.014,.061)
+		for i in 12:
+			var strength:=sin((i+.5)*PI/12.)
+			var dx:=x+span*((i+.5)/12.-.5)
+			var depth:=strength*rng.randf_range(.003,.012)
+			var edge:=Vector3(dx,.7498,.69531)
+			d.panel(edge-Y*depth*.5,X*span*.085,-Y*depth,"starter_satin",Color("694630"))
+			d.panel(edge-Y*depth*.32+Z*.00019,X*span*.085,-Y*depth*.64,"starter_satin",core.darkened(.13*rng.randf()))
+			d.panel(Vector3(dx,.75539,.69-depth*.31),X*span*.085,Z*depth*.62,"starter_satin",grain)
+			d.panel(Vector3(dx,.75258,.69254),X*span*.085,(Z-Y)*.0051,"starter_satin",core)
+
 static func foot(d,x:float) -> void:
-	var steel:=Color("454853")
-	var shell:=Color("333742")
-	d.shade(Vector3(x,.0016,.351),.161,.776,.53)
-	d.box(Vector3(x,.03,.353),Vector3(.071,.037,.618),"starter_satin",shell,.012)
-	for z in [.086,.619]:
-		var pin:=Vector3(x,.002,z)
-		d.cylinder(pin,pin+Y*.012,.029,"rubber",BLACK,24,.024)
-		d.ring(pin+Y*.012,Y,.023,.0012,"metal",steel,24,7)
-		d.cylinder(pin+Y*.046,pin+Y*.048,.006,"metal",steel,8)
-		d.cylinder(pin+Y*.048,pin+Y*.0485,.003,"rubber",BLACK,6)
-	d.box(Vector3(x,.51,.31),Vector3(.064,.392,.087),"starter_satin",steel,.008)
-	d.box(Vector3(x,.223,.31),Vector3(.076,.385,.099),"starter_satin",shell,.01)
-	for h in [.055,.407]:
-		d.box(Vector3(x,h,.31),Vector3(.081,.015,.103),"rubber",BLACK,.006)
-	d.box(Vector3(x,.697,.338),Vector3(.073,.036,.568),"starter_satin",shell,.006)
-	for z in [.116,.557]:
-		d.cylinder(Vector3(x,.675,z),Vector3(x,.68,z),.008,"metal",STEEL,8)
-	d.collider("GamingLeg",Vector3(x,.37,.31),Vector3(.077,.70,.103))
+	for z:float in [.083,.601]:
+		var leg:=Vector3(x,.36,z)
+		d.shade(Vector3(x,.0015,z),.122,.118,.59)
+		d.box(leg,Vector3(.045,.706,.045),"starter_satin",Color("534f49"),.002)
+		d.box(Vector3(x,.009,z),Vector3(.048,.018,.048),"rubber",BLACK,.003)
+		d.collider("GamingLeg",leg,Vector3(.045,.72,.045))
+	d.box(Vector3(x,.69,.342),Vector3(.044,.04,.52),"starter_satin",Color("534f49"),.002)
 
 static func wall(d,gear:Dictionary) -> void:
 	var tint:=Color("e6e3db")
@@ -138,29 +165,22 @@ static func wall(d,gear:Dictionary) -> void:
 			colors.append(tint.darkened(minf(.64,dark)))
 	d.drape(pts,49,"starter_plaster",tint,Rect2(0,0,3.8,4.4),false,colors)
 
-static func mount(d,p:Vector3) -> void:
-	var base:=Vector3(-.161,.755,.044)
-	var a:=base+Y*.23
-	var b:=Vector3(-.312,.971,.133)
-	var c:=p-Z*.092
-	d.box(base+Y*.007,Vector3(.107,.014,.088),"metal",BLACK,.004)
-	d.cylinder(base,base+Y*.274,.017,"metal",STEEL,28)
-	d.shade(base+Y*.00056,.18,.13,.69)
-	for h in [.024,.185,.266]:
-		d.ring(base+Y*h,Y,.018,.0025,"starter_satin",BLACK,28,8)
-	for joint:Vector3 in [a,b,c]:
-		d.ring(joint-Y*.025,Y,.027,.0012,"metal",STEEL,28,6)
-		d.ring(joint+Y*.019,Y,.027,.001,"starter_satin",Color("494d57"),28,6)
-		d.cylinder(joint-Y*.033,joint+Y*.033,.027,"plastic",BLACK,24)
-		d.cylinder(joint+Y*.033,joint+Y*.035,.014,"metal",STEEL,24)
-	for link in [[a,b],[b,c]]:
-		var axis:Vector3=link[0].direction_to(link[1])
-		d.cylinder(link[0],link[1],.021,"metal",STEEL,32)
-		for f in [.19,.81]:
-			d.ring(link[0].lerp(link[1],f),axis,.021,.0021,"starter_satin",RUBBER,28,6)
-		d.cylinder(link[0]-Y*.017,link[1]-Y*.017,.009,"plastic",BLACK,12)
-	d.cylinder(c,p-Z*.05,.022,"metal",BLACK,20)
-	d.tube([c-Y*.02,b-Y*.025,a-Y*.03,base+Y*.018,CORD],.003,"rubber",BLACK,8,4)
+static func mount(d,p:Vector3,turn:=Basis.IDENTITY,secondary:=false) -> void:
+	var depth:=.101 if secondary else .081
+	var foot:=Vector3(p.x,.755,p.z)-turn.z*depth
+	d.marker("StarterSideStand" if secondary else "StarterMonitorStand",foot)
+	d.push(foot,turn)
+	d.shade(Y*.00054,.245,.144,.62)
+	d.box(Y*.005,Vector3(.197,.010,.115),"rubber",BLACK,.004)
+	d.box(Y*.011,Vector3(.191,.008,.109),"starter_satin",RUBBER,.004)
+	var rise:=p.y-foot.y
+	d.box(Y*rise*.5,Vector3(.047,rise,.031),"starter_satin",RUBBER,.004)
+	d.box(Y*.021,Vector3(.059,.021,.042),"rubber",BLACK,.003)
+	d.cylinder(Y*rise-Z*.011,Y*rise+Z*(depth-.05),.021,"plastic",BLACK,20)
+	d.pop()
+	d.tube([p-turn.z*.037+turn.x*.067,foot+Y*.114-Z*.023,foot+Y*.012-Z*.048,
+			Vector3(foot.x,.758,foot.z-.063),Vector3(foot.x+.017,.758,.098),
+			Vector3(foot.x+.086,.758,.073),CORD],.0024,"rubber",BLACK,8,4)
 
 static func accessories(d) -> void:
 	_mat(d)
@@ -169,10 +189,7 @@ static func accessories(d) -> void:
 	if not crowded:
 		Audio.speaker(d,Vector3(-.704,.755,.229),.32,CORD)
 		Audio.speaker(d,Vector3(.369,.755,.198),-.23,CORD)
-		_phone(d,Vector3(-.34,.755,.271))
-	else:
-		_phone(d,Vector3(-.483,.755,.505))
-	_boom(d)
+	_microphone(d,crowded)
 
 # Tapered cross sections around the switch. The moving WASD keys use
 # exactly the same origin and travel as the plain desk.
@@ -268,23 +285,6 @@ static func _mat(d) -> void:
 	_stroke(d,cross_mark,X,Z,[-17,-11,-7,-7,0,-1,6,6,9,13],Color("dde4ef"),.0012,2.1)
 	_stroke(d,cross_mark,X,Z,[-20,12,-7,5,0,0,6,-6,9,-12],Color("e9eef4"),.0012,2.6)
 
-static func _phone(d,p:Vector3) -> void:
-	d.push(p,Basis(Y,.18))
-	d.shade(Y*.00065,.113,.103,.58)
-	d.box(Y*.006,Vector3(.084,.012,.067),"metal",STEEL,.005)
-	d.box(Y*.014+Z*.023,Vector3(.074,.01,.012),"rubber",RUBBER,.004)
-	d.box(Vector3(0,.042,-.017),Vector3(.05,.074,.009),"starter_satin",RUBBER,.004)
-	d.tube([Vector3(0,.008,-.027),Vector3(-.003,.003,-.06),Vector3(-.064,.003,-.113),Vector3(-.074,.003,-.19)],.00155,"rubber",BLACK,8,4)
-	d.push(Y*.079,Basis(X,-.27))
-	d.box(Vector3.ZERO,Vector3(.071,.145,.01),"metal",RUBBER,.004)
-	d.box(Z*.005,Vector3(.068,.142,.002),"starter_phone",Color("10111b"),.001)
-	d.box(Y*.066+Z*.006,Vector3(.015,.002,.001),"metal",RUBBER)
-	d.ring(Vector3(-.014,.066,.0061),Z,.0016,.00044,"metal",STEEL,16,5)
-	d.box(Vector3(0,-.066,.0061),Vector3(.018,.001,.0002),"metal",STEEL)
-	d.box(Vector3(-.0356,.031,0),Vector3(.0014,.022,.003),"metal",STEEL,.0006)
-	d.pop()
-	d.pop()
-
 # Keep the real switch by the back-left corner, independent of PC power.
 static func _lamp(d) -> void:
 	var p:=Vector3(-.609,.755,.214)
@@ -328,60 +328,21 @@ static func _lamp(d) -> void:
 	bounce.light_color=Color("ffdaaf")
 	bounce.light_energy=.43
 
-static func _boom(d) -> void:
-	var pivot:=BASE+Y*.041
-	d.cylinder(BASE,pivot,.031,"metal",BLACK,32,.012)
-	d.ring(BASE+Y*.004,Y,.028,.0016,"metal",STEEL,28,6)
-	d._moving_begin("MicArm")
-	var elbow:=pivot+Vector3(.006,.397,-.067)
-	var tip:=pivot+Vector3(-.102,.22,-.221)
-	var path:=[pivot,elbow,tip]
-	for j in 2:
-		var a:Vector3=path[j]
-		var b:Vector3=path[j+1]
-		var side:=a.direction_to(b).cross(X).normalized()
-		for s:float in [-1.,1.]:
-			var offset:=side*.011*s
-			d.cylinder(a+offset,b+offset,.006,"metal",BLACK,8)
-		var spring:=a.lerp(b,.25)
-		d.cylinder(a,spring,.002,"metal",STEEL,8)
-		d.cylinder(spring,a.lerp(b,.75),.004,"metal",RUBBER,10)
-		for i in 23:
-			d.ring(spring.lerp(a.lerp(b,.75),i/23.),a.direction_to(b),.004,.00065,"metal",Color("55555f"),8,4)
-	for joint:Vector3 in path:
-		d.cylinder(joint-X*.014,joint+X*.014,.021,"plastic",BLACK,24)
-		d.cylinder(joint-X*.016,joint+X*.016,.007,"metal",STEEL,16)
-		d.cylinder(joint-X*.018,joint-X*.016,.004,"metal",RUBBER,6)
-		d.ring(joint-X*.0145,X,.011,.0009,"metal",Color("666872"),24,5)
-	d.tube([pivot,elbow,tip,tip-Y*.061,tip-X*.024-Y*.076],.002,"rubber",BLACK,8,2)
-	d.push(tip-X*.035,Basis(Z,-.25))
-	d.lathe(Vector3.ZERO,[Vector2(.014,-.076),Vector2(.02,-.074),Vector2(.022,-.067),
-		Vector2(.022,.014),Vector2(.024,.018),Vector2(.024,.022)],"starter_satin",Color("31323b"),40)
-	for h in [-.069,-.064,.013,.018]:
-		d.ring(Y*h,Y,.022,.0009,"metal",Color("61636d"),32,6)
-	d.cylinder(Z*.021-Y*.012,Z*.026-Y*.012,.006,"rubber",RUBBER,20)
-	d.ring(Z*.026-Y*.012,Z,.0057,.00055,"metal",STEEL,20,6)
-	d.box(Z*.0263-Y*.009,Vector3(.0007,.003,.0004),"metal",STEEL)
-	d.cylinder(Y*.022,Y*.071,.025,"speaker_cone",RUBBER,32)
-	d.ellipsoid(Y*.071,Vector3(.025,.013,.025),"speaker_cone",RUBBER,24,12)
-	for i in 16:d.ring(Y*(.024+i*.003),Y,.025,.00054,"starter_satin",Color("656873"),28,5)
-	for i in 16:
-		var rail:=Basis(Y,TAU*i/16.)*X*.025
-		d.cylinder(rail+Y*.023,rail+Y*.072,.00058,"metal",BLACK,5)
-	d.ring(Y*.021,Y,.024,.0014,"metal",STEEL,28,6)
-	d.cylinder(-Y*.081,-Y*.074,.012,"metal",RUBBER,16)
-	d.cylinder(-Y*.096,-Y*.081,.007,"rubber",BLACK,16)
-	d.tube([-Y*.096,-Y*.117,Vector3(.041,-.10,.002),Vector3(.04,-.016,0)],.002,"rubber",BLACK,8,7)
-	for h in [-.028,.002]:
-		d.ring(Y*h,Y,.042,.002,"metal",BLACK,36,6)
-	for i in 8:
-		var a:=Basis(Y,TAU*i/8.)*X
-		d.cylinder(a*.042-Y*.028,a*.022+Y*.004,.001,"rubber",RUBBER,6)
-	d.pop()
-	d._moving_end()
-
-static func swing(d,opening:float) -> void:
-	# Batches already include DESK_POSE. Rotate around the clamp in that frame.
-	var pivot:Vector3=d.DESK_POSE+Basis(Y,PI*.5)*BASE
-	var turn:=Basis(Y,1.45*smoothstep(0.,.39,opening))
-	d.moving_parts.MicArm.transform=Transform3D(turn,pivot-turn*pivot)
+static func _microphone(d,crowded:bool) -> void:
+	var foot:=Vector3(-.49,.7552,.536) if crowded else Vector3(-.342,.759,.401)
+	d.moving_parts.DeskMicrophone=d.marker("DeskMicrophone",foot)
+	d.shade(foot+Y*.00028,.094,.093,.65,true)
+	d.cylinder(foot,foot+Y*.006,.039,"rubber",BLACK,32)
+	d.cylinder(foot+Y*.006,foot+Y*.016,.039,"starter_satin",RUBBER,32,.029)
+	d.box(foot+Vector3(0,.017,.021),Vector3(.015,.004,.009),"rubber",BLACK,.001)
+	d.box(foot+Vector3(0,.019,.022),Vector3(.008,.0006,.002),"starter_satin",RED)
+	d.cylinder(foot+Y*.014,foot+Y*.039,.011,"rubber",BLACK,16,.007)
+	var head:=foot+Vector3(.025,.176,.027)
+	var axis:=Vector3(.55,.38,.72).normalized()
+	d.tube([foot+Y*.035,foot+Y*.113,head-axis*.024,head],.005,"starter_satin",RUBBER,12,6)
+	d.cylinder(head-axis*.026,head,.009,"plastic",BLACK,18,.013)
+	d.ring(head-axis*.015,axis,.011,.001,"metal",STEEL,18,6)
+	d.ellipsoid(head,Vector3(.018,.021,.019),"rubber",Color("303037"),20,14)
+	d.tube([foot+Y*.007-Z*.028,foot-Z*.061+Y*.002,foot-Z*.087-X*.014+Y*.001,
+			Vector3(foot.x-.047,.757,.223),Vector3(foot.x-.038,.757,.143),
+			Vector3(-.343,.757,.085),Vector3(-.175,.757,.071),CORD],.0017,"rubber",BLACK,7,6)

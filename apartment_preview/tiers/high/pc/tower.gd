@@ -32,9 +32,7 @@ var panel_collider:AnimatableBody3D
 func populate() -> void:
 	equipment=Gear.read(root)
 	_chassis()
-	# The tower occupies the usual landing spot beside the mouse.
-	box(Vector3(.803,1.043,.505),Vector3(.092,.012,.034),RUBBER,BLACK,.004)
-	box(Vector3(.854,1.050,.505),Vector3(.012,.026,.034),EDGE,RAIL,.004)
+	_headset_hook()
 	if equipment.get("case")==4:_volt_front()
 	elif equipment.get("case")==3:_tournament_front()
 	elif equipment.get("case")==2:_mono_front()
@@ -45,6 +43,19 @@ func populate() -> void:
 	_moving_panel()
 	marker("TowerCentre",CENTRE)
 	marker("PowerContact",BUTTON)
+
+func _headset_hook() -> void:
+	var seat:=preload("res://apartment_preview/room/headset_mount.gd").SADDLE
+	var trim:=Gear.Volt.PEARL if equipment.get("case")==4 else Color("878b91")
+	# Clamp to the fixed front rail, clear of the glass hinge and power switch.
+	box(Vector3(.757,1.032,.595),Vector3(.022,.061,.018),EDGE,trim,.004)
+	for y in [1.01,1.054]:_screw(Vector3(.768,y,.595),RIGHT,.003)
+	box(Vector3(.766,1.033,.55),Vector3(.012,.024,.094),EDGE,trim,.003)
+	box(seat+Vector3(-.018,-.015,0),Vector3(.094,.018,.052),EDGE,trim,.004)
+	box(seat-UP*.004,Vector3(.053,.008,.056),RUBBER,BLACK,.003)
+	box(seat+Vector3(.029,-.002,0),Vector3(.011,.044,.052),EDGE,trim,.004)
+	box(seat+Vector3(.035,-.002,0),Vector3(.002,.017,.031),RUBBER,BLACK,.001)
+	marker("HeadbandContact",seat)
 
 func _chassis() -> void:
 	# Rolled channels and actual interior gaps. Never simulate depth with
@@ -222,7 +233,7 @@ func _skin_band(center:Vector3,height:float,half:float,top:Color,bottom:Color) -
 
 func _starter_front() -> void:
 	# Two folded shells leave the physical switch, latch and glass rail clear.
-	var white:=Color("c1c8cc")
+	var white:=Color("b8ad95")
 	var fascia:=Vector3(.74,1.017,.479)
 	box(fascia,Vector3(.025,.456,.249),FRAMES,BLACK,.005)
 	# Rolled return between the top cover and the hinged glass.
@@ -231,8 +242,8 @@ func _starter_front() -> void:
 	for i in 12:
 		box(Vector3(.352+.009*i,1.226,.606),Vector3(.006,.007,.002),RUBBER,Color("101214"),.00065)
 	# Return folds around a recessed intake, separate top drive bay and I/O rail.
-	_skin_band(Vector3(.754,.957,.479),.281,.104,white,Color("858f98"))
-	_skin_band(Vector3(.754,1.19,.479),.088,.106,Color("d4d7da"),white)
+	_skin_band(Vector3(.754,.957,.479),.281,.104,white,Color("807866"))
+	_skin_band(Vector3(.754,1.19,.479),.088,.106,Color("c6bea4"),white)
 	box(Vector3(.754,1.121,.478),Vector3(.005,.039,.218),FRAMES,BLACK,.002)
 	for side:float in [-1.,1.]:
 		var z:=.479+side*.116
@@ -252,14 +263,23 @@ func _starter_front() -> void:
 		for i in 26:
 			box(Vector3(.732,.831+i*.014,z),Vector3(.012,.006,.007),RUBBER,BLACK)
 	_switch()
-	box(Vector3(.7586,.853,.476),Vector3(.002,.003,.038),"case_led",WHITE_INK)
-	var glow:=Color("680611")
+	# Yellowed ABS, recessed louvers and a crooked inventory sticker.
+	for i in 8:
+		box(Vector3(.758,.843+.007*i,.479),Vector3(.0014,.0035,.147),RUBBER,COAL,.0006)
+	push(Vector3(.75848,.947,.541),Basis(RIGHT,-.083))
+	box(Vector3.ZERO,Vector3(.001,.036,.047),FRAMES,Color("ded2ac"),.00045)
+	for i in 13:
+		box(Vector3(.0006,-.004,.016-i*.0026),Vector3(.0003,.012,.0006+.0004*(i%3)),RUBBER,COAL)
+	box(Vector3(.0006,.009,0),Vector3(.0003,.004,.033),EDGE,RAIL)
+	pop()
+	mats.get_surface("case_led").emission=Color("df2920")
+	cylinder(Vector3(.757,.919,.418),Vector3(.76,.919,.418),.003,"case_led",Color("cb2921"),12)
 	panel(Vector3(.526,.859,.6093),RIGHT*.34,-UP*.058,"starter_vent")
 	for y in [.827,.891]:
 		box(Vector3(.525,y,.61),Vector3(.349,.004,.003),EDGE,BLACK,.001)
 	for x in [.345,.706]:
 		_screw(Vector3(x,.859,.61),FRONT,.0034)
-	ring(Vector3(.356,1.145,.454),RIGHT,.053,.003,"tournament_light",glow,48,7)
+	ring(Vector3(.356,1.145,.454),RIGHT,.053,.003,EDGE,COAL,48,7)
 	# Dark cable combs under the card and a return flange around the intake.
 	for j in 3:
 		var cable:=PackedVector3Array()
@@ -285,7 +305,7 @@ func _starter_front() -> void:
 			box(Vector3(x-.024+j*.009,1.019,.48),Vector3(.003,.001,.04),EDGE,RAIL)
 	# Visible CPU fan guard and the braided power harness behind the glass.
 	ring(Vector3(.464,1.109,.523),FRONT,.049,.0015,EDGE,STEEL,48,6)
-	ring(Vector3(.464,1.109,.524),FRONT,.046,.0011,"tournament_light",glow,48,6)
+	ring(Vector3(.464,1.109,.524),FRONT,.046,.0011,EDGE,STEEL,48,6)
 	for i in 6:
 		var x:=.598+i*.005
 		tube([Vector3(x,1.022,.514),Vector3(x,1.035,.535),Vector3(x+.012,1.028,.556),
@@ -305,28 +325,6 @@ func _starter_front() -> void:
 	for side:float in [-1.,1.]:
 		var x:=.533+side*.181
 		for h in [.806,1.227]:_screw(Vector3(x,h,.617),FRONT,.0045)
-	# Webcam and mini tripod on the rear, outside the ventilation slots.
-	var foot:=Vector3(.361,1.251,.486)
-	var neck:=foot+UP*.084
-	for i in 3:
-		var end:=foot+Basis(UP,TAU*i/3.)*RIGHT*.034
-		cylinder(end,neck,.003,EDGE,BLACK,10)
-		cylinder(end,end+UP*.007,.004,RUBBER,BLACK,8)
-	cylinder(neck-UP*.012,neck+UP*.016,.007,EDGE,STEEL,16)
-	push(neck+UP*.025,Basis(UP,-.68))
-	box(Vector3.ZERO,Vector3(.026,.031,.087),"starter_satin",BLACK,.012)
-	box(RIGHT*.011,Vector3(.004,.025,.079),RUBBER,Color("13161a"),.0018)
-	for s:float in [-1.,1.]:
-		for i in 5:
-			box(Vector3(.0132,0,s*(.021+i*.004)),Vector3(.0006,.013,.0014),EDGE,RAIL)
-	ring(RIGHT*.016,RIGHT,.013,.0014,RUBBER,COAL,28,6)
-	cylinder(RIGHT*.012,RIGHT*.019,.012,EDGE,RAIL,24)
-	cylinder(RIGHT*.019,RIGHT*.02,.009,"starter_phone",Color("252636"),24)
-	ring(RIGHT*.02,RIGHT,.008,.00075,EDGE,STEEL,24,6)
-	ellipsoid(RIGHT*.02,Vector3(.003,.006,.006),"starter_phone",Color("263456"),18,8)
-	cylinder(Vector3(.013,0,.026),Vector3(.014,0,.026),.0014,"case_led",WHITE_INK,10)
-	pop()
-	tube([neck,foot+UP*.015,foot-RIGHT*.053,Vector3(.304,.807,.473)],.0018,RUBBER,BLACK,7,5)
 
 func _front() -> void:
 	var main := Vector3(.740,1.022,.480)
@@ -565,7 +563,7 @@ func _upgrades() -> void:
 					fill.name="CaseGlow"
 					fill.position=Vector3(.414,1.087,.552)
 					fill.light_color=Color("ff1610")
-					fill.light_energy=.27
+					fill.light_energy=.065
 					fill.omni_range=.246
 					fill.light_specular=.04
 					fill.light_size=.04

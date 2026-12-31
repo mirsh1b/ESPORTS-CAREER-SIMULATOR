@@ -212,18 +212,21 @@ static func _speaker(d,x:float,turn:float) -> void:
 
 static func accessories(d) -> void:
 	_panels(d)
-	if d.gear.has("secondary") or d.gear.get("monitor")==3:
+	if d.gear.has("secondary") or d.gear.get("monitor") in [3,4]:
 		# Keep the portrait arm and the wider T3 bezel clear.
-		for x:float in [-.345,.282]:
-			d.box(Vector3(x,.79,.217),Vector3(.18,.059,.071),"rubber",BLACK,.008)
+		var side_stand:bool=d.gear.get("secondary")==1
+		for x:float in [-.193 if side_stand else -.345,.282]:
+			var z:=.341 if x<0. and side_stand else .217
+			var y:=.788 if z>.3 else .7845
+			d.box(Vector3(x,y,z),Vector3(.18,.059,.071),"rubber",BLACK,.008)
 			for s:float in [-1.,1.]:
-				var c:=Vector3(x+.053*s,.79,.253)
+				var c:=Vector3(x+.053*s,y,z+.035)
 				d.cylinder(c,c+F*.004,.023,"speaker_cone",EDGE,24)
 				d.ring(c+F*.004,F,.021,.002,"rubber",DARK,24,6)
 		return
 	_speaker(d,-.715,.10)
 	_speaker(d,.362 if d.gear.get("monitor")==2 else .411,-.16)
-	var dock:=Vector3(.193,.766,.209)
+	var dock:=Vector3(.217,.7655,.197)
 	d.box(dock,Vector3(.101,.021,.082),"rubber",BLACK,.004)
 	d.shade(dock-U*.0104,.15,.13,.43)
 	for s:float in [-1.,1.]:

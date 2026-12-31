@@ -67,9 +67,14 @@ func screen(d) -> void:
 			d.push((hub+end)*.5,Basis.looking_at(rail,U))
 			d.box(Vector3.ZERO,Vector3(.018,.009,rail.length()),"metal",DARK,.003)
 			d.pop()
+			d.cylinder(end-U*.005,end,.009,"rubber",DARK,12)
 			d.shade(end-U*.0043,.049,.043,.6,true)
 		d.tube([hub,hub+Vector3(0,-.026,-.074)],.008,"metal",DARK,10)
 	else:
+		# The wide base bridges the cable channel and the front mat.
+		for x:float in [-.069,.061]:
+			for z:float in [.068,.139]:
+				d.cylinder(Vector3(x,.755,z),Vector3(x,.765,z),.009,"rubber",DARK,14)
 		d.box(Vector3(-.004,.771,.101),Vector3(.172,.017,.106),"metal",Color("383444"),.007)
 		d.cylinder(Vector3(0,.777,.094),Vector3(0,1.108,.094),.015,"metal",BLACK,26)
 	d.box(center-F*.050,Vector3(.18,.115,.063),"plastic",BLACK,.010)

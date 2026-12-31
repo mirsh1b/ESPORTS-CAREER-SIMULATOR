@@ -282,14 +282,16 @@ func _ask(id:String,t:int,quote:int) -> void:
 		return
 	pending={"id":id,"tier":t,"price":quote,"day":c.day}
 	if Store.PACKAGES.get(t)==id:
-		var furniture:String=["","Светлый стол, чёрно-красное кресло","Белый стол с ковриком IO XL, чёрно-белое кресло","Стол с панелями, кресло с высокой спинкой","Именной стол с пультом RGB, кресло с 4D-подлокотниками"][t]
+		var furniture:String=["","Стол б/у с микрофоном, кресло XINBAO","Белый стол с ковриком IO XL, чёрно-белое кресло","Стол с панелями, кресло с высокой спинкой","Именной стол с пультом RGB, кресло с 4D-подлокотниками"][t]
 		var screens:="два монитора" if t==4 else "монитор"
 		confirmation.dialog_text="Собрать «%s» за %s? Останется %s.\n%s, ПК, %s, клавиатура и мышь.\nБолее мощные устройства останутся на месте."%[Store.TIERS[t],_money(quote),_money(Housing.balance(c)-quote),furniture,screens]
 		if t!=4:confirmation.dialog_text+=" Второй экран покупается отдельно."
 		elif c.get("secondary_stored",false):confirmation.dialog_text+=" Второй экран останется убранным."
 	else:
 		confirmation.dialog_text="%s · %s · %s\nКупить за %s? Останется %s."%[Store.PRODUCTS[id][0],Store.TIERS[t],Store.PRODUCTS[id][2][t-1],_money(quote),_money(Housing.balance(c)-quote)]
-	if id=="secondary":confirmation.dialog_text+="\nУстановим слева на кронштейне. На экране будут обзор карьеры и игровое время."
+	if id=="secondary":
+		var mount:="подставке" if t==1 else "кронштейне"
+		confirmation.dialog_text+="\nУстановим слева на %s. На экране будут обзор карьеры и игровое время."%mount
 	if id=="pc":confirmation.dialog_text+="\nУлучшим все восемь компонентов до выбранного уровня.\nБолее мощные детали останутся на месте."
 	confirmation.popup_centered()
 

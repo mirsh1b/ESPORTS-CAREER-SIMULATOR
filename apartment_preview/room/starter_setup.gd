@@ -168,15 +168,26 @@ static func wall(d,gear:Dictionary) -> void:
 static func mount(d,p:Vector3,turn:=Basis.IDENTITY,secondary:=false) -> void:
 	var depth:=.101 if secondary else .081
 	var foot:=Vector3(p.x,.755,p.z)-turn.z*depth
+	# A compact, straight foot leaves the switch to its left accessible.
+	# Only the neck and VESA joint follow the angled portrait panel.
+	if secondary:
+		var rail:bool=d.gear.get("desk")==3
+		foot=Vector3(clampf(foot.x,-.482,-.398),.758 if rail else .755,.193 if rail else .147)
 	d.marker("StarterSideStand" if secondary else "StarterMonitorStand",foot)
-	d.push(foot,turn)
-	d.shade(Y*.00054,.245,.144,.62)
-	d.box(Y*.005,Vector3(.197,.010,.115),"rubber",BLACK,.004)
-	d.box(Y*.011,Vector3(.191,.008,.109),"starter_satin",RUBBER,.004)
+	d.push(foot,Basis.IDENTITY if secondary else turn)
+	var width:=.126 if secondary else .197
+	var length:=.094 if secondary else .115
+	d.shade(Y*.00054,width+.048,length+.029,.62)
+	d.box(Y*.005,Vector3(width,.010,length),"rubber",BLACK,.004)
+	d.box(Y*.011,Vector3(width-.006,.008,length-.006),"starter_satin",RUBBER,.004)
 	var rise:=p.y-foot.y
 	d.box(Y*rise*.5,Vector3(.047,rise,.031),"starter_satin",RUBBER,.004)
 	d.box(Y*.021,Vector3(.059,.021,.042),"rubber",BLACK,.003)
-	d.cylinder(Y*rise-Z*.011,Y*rise+Z*(depth-.05),.021,"plastic",BLACK,20)
+	if secondary:
+		var joint:=p-foot-turn.z*.075
+		d.cylinder(Y*rise,joint,.016,"metal",BLACK,18)
+		d.cylinder(joint,p-foot-turn.z*.05,.021,"plastic",BLACK,20)
+	else:d.cylinder(Y*rise-Z*.011,Y*rise+Z*(depth-.05),.021,"plastic",BLACK,20)
 	d.pop()
 	d.tube([p-turn.z*.037+turn.x*.067,foot+Y*.114-Z*.023,foot+Y*.012-Z*.048,
 			Vector3(foot.x,.758,foot.z-.063),Vector3(foot.x+.017,.758,.098),

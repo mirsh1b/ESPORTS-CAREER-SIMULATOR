@@ -27,11 +27,12 @@ static func _pad(u:float,a:float,head:bool) -> Vector3:
 	var flank:=exp(-pow((t-.77)*5.,2.))
 	var h:=(.045+.018*flank if head else .071-.009*t*t)-.003*join
 	var depth:=.042+.007*flank-.0035*join
-	var bow:=(.021 if head else -.027)*u*u
+	# Wrap the same seam around the shoulders of both compact headrests.
+	var bow:=-.048*t*t-.023*smoothstep(.43,.75,t) if head else -.054*t*t
 	return Vector3(u*(.132 if head else .161),h*roll*_round(sin(a)),bow-depth*roll*_round(cos(a)))
 
 static func _pillow(d,head:bool) -> void:
-	var center:=Vector3(0,1.108,.211) if head else Vector3(0,.586,.133)
+	var center:=Vector3(0,1.108,.207) if head else Vector3(0,.586,.116)
 	d.push(center,Basis(X,.10 if head else -.075))
 	var pts:=PackedVector3Array()
 	var colors:=PackedColorArray()

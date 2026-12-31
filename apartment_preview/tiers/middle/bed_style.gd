@@ -38,16 +38,17 @@ func _frame() -> void:
 	box(Vector3(0,.279,4.321),Vector3(1.156,.064,1.956),"middle_wood",BASE,.006)
 	box(Vector3(0,.273,3.319),Vector3(1.209,.181,.045),"middle_wood",ASH,.0076)
 	box(Vector3(0,.275,5.291),Vector3(1.209,.169,.054),"middle_wood",ASH,.0076)
-	box(Vector3(0,.684,5.229),Vector3(1.238,.805,.059),"middle_wood",ASH,.014)
-	box(Vector3(0,.715,5.187),Vector3(1.194,.671,.114),"middle_cloth",LINEN_EDGE,.032)
+	# Place the upholstered face just behind the mattress, inside the wall.
+	box(Vector3(0,.684,5.357),Vector3(1.238,.805,.059),"middle_wood",ASH,.014)
+	box(Vector3(0,.715,5.304),Vector3(1.194,.671,.066),"middle_cloth",LINEN_EDGE,.026)
 	# Straight channels in upholstery rather than the old carved slats.
 	for i in 4:
 		var x:=-.358+.238*float(i)
-		tube([Vector3(x,.400,5.126),Vector3(x,.586,5.128),Vector3(x,.812,5.128),
-			Vector3(x,.994,5.138)],.00134,"middle_cloth",Color("889c95"),6,4)
+		tube([Vector3(x,.405,5.270),Vector3(x,.715,5.270),Vector3(x,1.022,5.270)],
+			.00134,"middle_cloth",Color("889c95"),6)
 	shade(Vector3(0,.00134,4.309),1.476,2.276,.407)
 	collider("Bed",Vector3(0,.246,4.321),Vector3(1.209,.492,2.083))
-	collider("Headboard",Vector3(0,.650,5.229),Vector3(1.21,.434,.062))
+	collider("Headboard",Vector3(0,.684,5.329),Vector3(1.21,.805,.116))
 	marker("Pillow",Vector3(0,.61,4.99))
 
 func _nightstand() -> void:

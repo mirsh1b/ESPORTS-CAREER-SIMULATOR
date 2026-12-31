@@ -328,6 +328,13 @@ func _back(d) -> void:
 			d.drape(shell,loop.size(),"rubber",CRIMSON,Rect2(0,0,1,.25),true,tint)
 		elif level==2:Mono.port(d,tunnel,loop.size())
 		else:d.drape(tunnel,loop.size(),fabric,piping,Rect2(0,0,1,.25),true)
+	# Attach each pad to the centre panel between the harness slots. The
+	# backing remains against the shell when the T4 inserts compress.
+	var neck_row:float=[0.,48.,63.,63.,50.][level]
+	for row:float in [neck_row,16.]:
+		if row==16. and level==3:continue
+		var anchor:=_skin(32,row,false)
+		d.box(anchor-REAR*.008,Vector3(.065,.033,.024),"rubber",TRIM,.005)
 	if level==1:_racing_pads(d)
 	if level==2:Mono.pads(d,self)
 	if level==4:
@@ -354,7 +361,7 @@ func _back(d) -> void:
 
 # The two end panels and their binding share the curved neck-roll profile.
 func _track_pad(d) -> void:
-	d.push(Vector3(0,.427+height*.878,.207),Basis(SIDE,.12))
+	d.push(Vector3(0,.427+height*.878,.200),Basis(SIDE,.12))
 	var pad:=PackedVector3Array()
 	var colors:=PackedColorArray()
 	for j in 33:
@@ -362,7 +369,7 @@ func _track_pad(d) -> void:
 		for i in 49:
 			var u:=(i-24.)/24.
 			var p:=Mono._pad(u,a,true)
-			pad.append(p*Vector3(1.09,1.13,1.13))
+			pad.append(p*Vector3(.98,1.13,1.13))
 			var tint:=Color("444051")
 			if absf(u)>.76:tint=TRACK if u<0. else INDIGO
 			colors.append(tint.darkened(.2*absf(sin(a))+.25*pow(u,8.)))
@@ -382,7 +389,7 @@ func _track_pad(d) -> void:
 			var v:=(j-3.)/3.
 			for dx:float in [-.025,.025]:
 				var p:=Mono._pad(i*.094+dx-v*.033,v*.117,true)
-				crest.append(p*Vector3(1.09,1.13,1.13)-REAR*.0015)
+				crest.append(p*Vector3(.98,1.13,1.13)-REAR*.0015)
 		d.drape(crest,2,"starter_thread",PEARL)
 	d.pop()
 	for row in [14,21,28,35,42]:
@@ -469,7 +476,8 @@ static func _pillow(u:float,a:float,head:bool) -> Vector3:
 	var join:=exp(-pow((t-.747)*20.,2.))
 	var cap:=sqrt(maxf(.00001,1.-pow(t,8.)))
 	var v:=Mono._round(sin(a))
-	var curve:=.030*t*t if head else -.035*t*t
+	# Both lobes turn forward around the bolsters and raised shoulder rims.
+	var curve:=-.025*t*t-.009*smoothstep(.35,.68,t) if head else -.057*t*t
 	var tension:=sin(9.*a+4.*u+.63*sin(a*5.))*.003*exp(-pow((t-.69)*7.,2.))
 	var h:=(.045+.038*t*t if head else .078-.008*t*t)-.003*join
 	var depth:=.042+.009*t*t-.006*join+tension
@@ -479,8 +487,8 @@ static func _pillow(u:float,a:float,head:bool) -> Vector3:
 
 func _racing_pads(d) -> void:
 	for head:bool in [true,false]:
-		var center:=Vector3(.005,.948,.186) if head else Vector3(0,.583,.119)
-		d.push(center,Basis(SIDE,.12 if head else -.08)*Basis(REAR,-.073 if head else 0.))
+		var center:=Vector3(0,.948,.179) if head else Vector3(0,.583,.118)
+		d.push(center,Basis(SIDE,.12 if head else -.08))
 		var fabric_points:=PackedVector3Array()
 		var tints:=PackedColorArray()
 		for j in 33:

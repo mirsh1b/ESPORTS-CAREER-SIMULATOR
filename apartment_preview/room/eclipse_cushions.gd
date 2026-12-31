@@ -16,7 +16,7 @@ static func build(d,head:bool) -> Node3D:
 	var frame:Node3D=d.root
 	var pad:=Node3D.new()
 	pad.name="NeckPillow" if head else "LumbarPillow"
-	pad.position=Vector3(0,1.006,.243) if head else Vector3(0,.622,.155)
+	pad.position=Vector3(0,1.006,.205) if head else Vector3(0,.622,.121)
 	pad.rotation.x=.11 if head else .058
 	frame.add_child(pad)
 	d.root=pad
@@ -93,7 +93,7 @@ static func _point(u:float,angle:float,head:bool) -> Vector3:
 	var height:=.097-.016*t*t
 	var depth:=.049-.021*t*t
 	var width:=.169-.009*vertical*end
-	var arc:=-.049*pow(t,2.)
+	var arc:=-.049*t*t-.012*smoothstep(.72,.875,t)
 	var y:=vertical*end*(height-.004*join+.0016*pull)-.014*t*t
 	var z:=arc-.025-front*end*(depth-.0045*join+.0014*pull)
 	z+=.006*exp(-pow((t-.3125)*21.,2.))*maxf(front,0.)

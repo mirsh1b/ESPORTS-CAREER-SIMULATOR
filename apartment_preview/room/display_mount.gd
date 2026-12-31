@@ -96,16 +96,26 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	var gap:=bezel(1)+bezel(lv)*turn.x.x+.006 if starter else .018
 	var y:=maxf(1.104,.857+h*.5+bezel(lv)) if starter else 1.104
 	var center:=Vector3(-half_width-gap,y,STARTER_DEPTH if starter else .255)-turn.x*w*.5
-	if d.gear.get("monitor")==2:
+	if d.gear.get("monitor") in [2,3]:
 		var curve:=preload("res://apartment_preview/room/curved_display.gd")
-		center.x+=curve.MONO_P.x
-		center.z+=curve.MONO_P.z+.023-.255
+		var mono:bool=d.gear.monitor==2
+		var pivot:=curve.MONO_P if mono else curve.WIDE_P
+		center.x+=pivot.x
+		center.z=pivot.z+(.023 if mono else .047)+turn.x.z*(-w*.5)
 		center.y=maxf(center.y,.858+h*.5+bezel(lv))
+	if d.gear.get("desk")==2:
+		center.y=maxf(center.y,.824+h*.5+bezel(lv))
 	if lv==1:
 		preload("res://apartment_preview/room/starter_setup.gd").mount(d,center,turn,true)
 	else:
 		var mount:=center-turn.z*.077
 		var base:=Vector3(center.x,.768,.094) if lv==4 else Vector3(-.368,.768,.049)
+		# Keep the entire 97 mm clamp clear of the relief and cable rail.
+		match d.gear.get("desk"):
+			2,4:base.z=maxf(base.z,.086)
+			3:
+				base.z=.183
+				if base.x>-.535:base.y+=.003
 		var elbow:=Vector3(-.539,1.043,.125)
 		var coat:=Color("eaeef9") if lv==4 else FRAME
 		if lv==4:
@@ -159,8 +169,9 @@ static func accessories(d) -> void:
 		d.box(Vector3(0,1.295,.265),Vector3(.059,.009,.007),"rubber",RUBBER,.001)
 		d.box(emitter,Vector3(.052,.024,.037),"metal",ALLOY,.004)
 	else:
-		d.tube([base,Vector3(-.634,.786,.035),Vector3(-.634,1.352,.035),
-			Vector3(0,1.352,.035),emitter],.007,"metal",FRAME,12)
+		var rail:=.084 if d.gear.get("desk") in [3,4] else .035
+		d.tube([base,Vector3(-.634,.786,rail),Vector3(-.634,1.352,rail),
+			Vector3(0,1.352,rail),emitter],.007,"metal",FRAME,12)
 	d.box(emitter,Vector3(.419,.018,.033),"metal",FRAME,.008)
 	d.panel(emitter-U*.0091,R*.39,-F*.016,"bulb",Color("dcf0ff"))
 	d.desk_light=SpotLight3D.new()

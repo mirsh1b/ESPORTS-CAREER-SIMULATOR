@@ -231,7 +231,7 @@ static func accessories(d) -> void:
 		return
 	_speaker(d,-.715,.10)
 	_succulent(d)
-	_speaker(d,.362 if d.gear.get("monitor")==2 else .411,-.16)
+	_speaker(d,.362,-.16)
 	var dock:=Vector3(.217,.7655,.197)
 	d.box(dock,Vector3(.101,.021,.082),"rubber",BLACK,.004)
 	d.shade(dock-U*.0104,.15,.13,.43)

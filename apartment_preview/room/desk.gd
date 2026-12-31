@@ -135,6 +135,7 @@ func _fit_accessories() -> void:
 		return
 	if gear.has("secondary") or gear.get("monitor",0)>=2:
 		Upgrades.Mount.accessories(self)
+		if tournament or gear.get("secondary")==1:return
 	else:
 		_speakers()
 		_lamp()

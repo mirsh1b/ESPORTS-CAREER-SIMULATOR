@@ -5,6 +5,11 @@ const Store:=preload("res://scripts/pc_store.gd")
 const Station:=preload("res://apartment_preview/tiers/high/pc/station.gd")
 const Player:=preload("res://apartment_preview/player/player.gd")
 
+# Let the dummy mixer finish the switch click before its player leaves the tree.
+func _finish_click(player:Player) -> void:
+	for voice:AudioStreamPlayer3D in player._foley._voices:
+		while voice.playing:await process_frame
+
 func _initialize() -> void:
 	call_deferred("_check")
 
@@ -50,6 +55,7 @@ func _check() -> void:
 	assert(parts.EdgeLights.visible and parts.CaseLight.visible)
 	Assembly.restore(host,saved)
 	assert(not parts.EdgeLights.visible)
+	await _finish_click(seated)
 	seated.free()
 	print("PASS: seated R, independent lamp, displays, reboot and snapshot")
 	var standing:=Player.new()
@@ -69,6 +75,7 @@ func _check() -> void:
 	assert(not parts.ShelfLight.visible and parts.EdgeLights.visible)
 	assert(standing.perform("rgb_desk"))
 	assert(not parts.EdgeLights.visible and not station.is_desk_lamp_on())
+	await _finish_click(standing)
 	host.free()
 	print("PASS: standing E, matching aim point, lamp independent from RGB")
 	quit()

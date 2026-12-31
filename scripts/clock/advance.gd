@@ -1,5 +1,7 @@
 extends Node
 
+signal live_match_started
+
 const PartySessions = preload("res://scripts/party_sessions.gd")
 const CaptainLFG = preload("res://scripts/faceit_party_recruitment.gd")
 const SharedQueue = preload("res://scripts/shared_faceit_queue.gd")
@@ -242,17 +244,22 @@ func advance_live_segment(start: int, minutes: int, excluded: Array, tree: Scene
 		ui.planner_profile["live_us"] = int(ui.planner_profile.get("live_us",0))+Time.get_ticks_usec()-started
 
 func _mix_prompt(info: Dictionary,warning: bool,reason: String) -> bool:
-	return await preload("res://scripts/mix_match_prompt.gd").ask(ui,info,warning,reason)
+	var joined:=await preload("res://scripts/mix_match_prompt.gd").ask(ui,info,warning,reason)
+	if joined and not warning and reason.is_empty() and not info.get("cup",false):
+		live_match_started.emit()
+	return joined
 
 func _cover_prompt(offer: Dictionary) -> String:
 	return await preload("res://scripts/mix_match_prompt.gd").choose(ui,offer,ui.career)
 
 func _cup_live(session: Dictionary) -> void:
+	live_match_started.emit()
 	await load("res://scripts/scrim_prompt.gd").broadcast_session(ui,session)
 
 func _scrim_prompt(stage: String,slot: Dictionary,why: String,action) -> bool:
 	var popup=load("res://scripts/scrim_prompt.gd")
 	if stage=="LIVE":
+		live_match_started.emit()
 		ui._leave_party_for_activity()
 		await popup.broadcast(ui,action)
 		return true

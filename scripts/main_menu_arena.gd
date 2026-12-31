@@ -836,7 +836,7 @@ func _finish_enter_game(prepared: PackedScene = null, resuming_slot: bool = fals
 	tree.current_scene = candidate
 	var layer := CanvasLayer.new()
 	layer.name="ApartmentLayer"
-	layer.layer=120
+	layer.layer=preload("res://scripts/career_modal.gd").MODAL_LAYER-1
 	layer.process_mode=Node.PROCESS_MODE_PAUSABLE
 	candidate.add_child(layer)
 	var room: Control = room_script.new()

@@ -358,8 +358,32 @@ func _unhandled_input(event:InputEvent) -> void:
 
 ## The walk to the chair ended at the clear approach point. Return control
 ## there while the career hides the room, without a second camera sequence.
-func leave_career_desk() -> void:
-	if mode!="desk":return
+func leave_career_desk(move_to_desk:=false) -> void:
+	if move_to_desk:
+		# A calendar match may interrupt a walk, a reach or a furniture
+		# animation. Restore the same standing pose as a normal desk exit.
+		if _station.get("id")=="bed" and (mode=="bed" or phase in ["lie","stand"]):
+			_bedding(1.,true)
+		if _station.get("id")=="fridge" and delivery:
+			delivery.finish_transfer()
+			delivery.kitchen._abort()
+		_carry_active=false
+		_unpack_on_open=false
+		_gesture=null
+		_actor.reach_action=null
+		_actor.lamp_clock=0.
+		_lamp_entry.clear()
+		_resume_after_lamp=false
+		_after_withdraw=""
+		_request=""
+		_seat_key=-1
+		_button_time=-1.
+		_set_working(false)
+		_station=station("desk")
+		global_position=_station.approach
+		_station._owner.set_pc_power(true)
+		_station._owner.advance_pc(3.)
+	elif mode!="desk":return
 	_release_devices()
 	_reset_motion()
 	_chair(0.)

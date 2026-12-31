@@ -35,7 +35,8 @@ var prior_mode:int
 var _room_clock:=false
 var _computer_speed:=1.0
 var _last_stamp:=-1
-var _prompt:Window
+const CareerModal = preload("res://scripts/career_modal.gd")
+var _prompts:Array[Node]=[]
 var clock:Label
 const Role = preload("res://scripts/role_choice.gd")
 
@@ -45,6 +46,8 @@ func _ready() -> void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	prior_mode=game.process_mode
 	game.child_entered_tree.connect(_watch_prompt)
+	if game.get("clock_advance"):
+		game.clock_advance.live_match_started.connect(_enter_live_match)
 	set_process(true)
 	clock=Label.new()
 	clock.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -137,6 +140,7 @@ func _start_room_clock() -> void:
 	game.clock_speed=1.0
 	game.clock_accumulator=0.
 	game.clock_running=true
+	game.clock_idle.apartment_clock=true
 	game.clock_idle.process_mode=Node.PROCESS_MODE_PAUSABLE
 	_room_clock=true
 
@@ -144,27 +148,55 @@ func _stop_room_clock() -> void:
 	if not _room_clock: return
 	_room_clock=false
 	await game.clock_idle.await_idle_clock_boundary()
-	if not is_inside_tree(): return
+	if not is_inside_tree() or state=="computer": return
+	_restore_computer_clock()
+
+func _restore_computer_clock() -> void:
+	game.clock_idle.apartment_clock=false
 	game.clock_idle.process_mode=Node.PROCESS_MODE_INHERIT
 	game.clock_speed=_computer_speed
 	game._pause_clock(false)
 
+func _enter_live_match() -> void:
+	if state not in ["room","leaving","tier_wait","fall"]: return
+	# The calendar is awaiting this very match. Waiting for the idle
+	# boundary here would deadlock the check-in and the broadcast.
+	_room_clock=false
+	_restore_computer_clock()
+	if state=="tier_wait": actor.set_physics_process(_select_physics)
+	_show_career(true)
+
 # Interactive calendar events can arrive even with the PC turned off.
 func _watch_prompt(node:Node) -> void:
-	if not node is Window or not node.exclusive or state not in ["room","leaving","tier_wait","fall"]: return
-	node.process_mode=Node.PROCESS_MODE_PAUSABLE
+	if state not in ["room","leaving","tier_wait","fall"]: return
+	if node is Window and node.exclusive:
+		node.process_mode=Node.PROCESS_MODE_PAUSABLE
+	elif not node is CareerModal: return
 	node.visibility_changed.connect(_prompt_visibility.bind(node))
+	node.tree_exiting.connect(_release_prompt.bind(node))
 
-func _prompt_visibility(window:Window) -> void:
-	if window.visible:
-		_prompt=window
-		_actor_input_owned(false)
-		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
-	elif window==_prompt:
-		_prompt=null
-		if state=="room":
-			_actor_input_owned(true)
-			room_panel.grab_focus()
+func _prompt_visibility(dialog:Node) -> void:
+	if not dialog.visible:
+		_release_prompt(dialog)
+		return
+	if dialog in _prompts or state not in ["room","leaving","tier_wait","fall"]: return
+	_prompts.append(dialog)
+	_actor_input_owned(false)
+	room_view.process_mode=Node.PROCESS_MODE_DISABLED
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
+func _release_prompt(dialog:Node) -> void:
+	if dialog not in _prompts: return
+	_prompts.erase(dialog)
+	if not _prompts.is_empty(): return
+	room_view.process_mode=Node.PROCESS_MODE_INHERIT
+	# A successful check-in switches to the desktop in the same frame.
+	_resume_room_input.call_deferred()
+
+func _resume_room_input() -> void:
+	if state=="room" and _prompts.is_empty() and is_inside_tree():
+		_actor_input_owned(true)
+		room_panel.grab_focus()
 
 func _room_stamp() -> int:
 	if _room_clock:
@@ -176,7 +208,7 @@ func _sync_time() -> void:
 	var stamp:=_room_stamp()
 	_last_stamp=stamp
 	var minute:=posmod(stamp,1440)
-	clock.text="День %d   ·   %02d:%02d%s     |     F6  За компьютер     ·     E  Действие     ·     WASD / стрелки  ·  Идти" % [stamp/1440+1,minute/60,minute%60,"  ×1" if _room_clock else ""]
+	clock.text="День %d   ·   %02d:%02d%s     |     F6  За компьютер     ·     E  Действие     ·     WASD / стрелки  ·  Идти" % [stamp/1440+1,minute/60,minute%60,"  ×0,2" if _room_clock else ""]
 	if installed.has("secondary"):
 		var side_clock:=apartment.find_child("SideClock",true,false) as Label3D
 		if side_clock:side_clock.text="%02d:%02d"%[minute/60,minute%60]
@@ -190,7 +222,7 @@ func _sync_time() -> void:
 	if street:street.call("set_clock_minute",minute)
 
 func _open_computer() -> void:
-	if state!="room" or actor.get("mode")=="busy" or is_instance_valid(_prompt):return
+	if state!="room" or actor.get("mode")=="busy" or not _prompts.is_empty():return
 	if actor.get("mode")=="fridge" or courier.carrying():
 		actor.call("notice","Сначала распакуй пакет и закрой холодильник")
 		return
@@ -201,15 +233,15 @@ func _open_computer() -> void:
 	state="leaving"
 	_actor_input_owned(false)
 	await _stop_room_clock()
-	if is_inside_tree(): _show_career()
+	if is_inside_tree() and state=="leaving": _show_career()
 
-func _show_career() -> void:
+func _show_career(move_to_desk:=false) -> void:
 	state="computer"
 	_actor_input_owned(false)
 	clock.hide()
 	room_panel.hide()
 	room_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
-	actor.call("leave_career_desk")
+	actor.call("leave_career_desk",move_to_desk)
 	work.call("suspend_for_career")
 	game.process_mode=prior_mode
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -260,7 +292,7 @@ func _blackout() -> void:
 	state="fall"
 	_actor_input_owned(false)
 	await _stop_room_clock()
-	if not is_inside_tree(): return
+	if not is_inside_tree() or state!="fall": return
 	clock.hide()
 	courier.panel.hide()
 	var player=actor
@@ -327,7 +359,7 @@ func _sleep() -> void:
 	state="leaving"
 	_actor_input_owned(false)
 	await _stop_room_clock()
-	if not is_inside_tree():return
+	if not is_inside_tree() or state!="leaving":return
 	_show_career()
 	state="sleep"
 	back.hide()
@@ -337,7 +369,7 @@ func _sleep() -> void:
 	back.show()
 
 func _input(event:InputEvent) -> void:
-	if is_instance_valid(_prompt) or not event is InputEventKey or not event.pressed or event.echo:return
+	if not _prompts.is_empty() or not event is InputEventKey or not event.pressed or event.echo:return
 	if event.keycode==KEY_F6 or event.physical_keycode==KEY_F6:
 		get_viewport().set_input_as_handled()
 		if state=="computer":_return_to_room()
@@ -442,14 +474,14 @@ func _tier_selector_requested(request_actor:CharacterBody3D) -> void:
 	_show_tiers.call_deferred(request_actor.get_instance_id())
 
 func _show_tiers(actor_id:int) -> void:
-	if state!="room" or not is_instance_valid(actor) or actor.get_instance_id()!=actor_id:return
+	if state!="room" or not _prompts.is_empty() or not is_instance_valid(actor) or actor.get_instance_id()!=actor_id:return
 	if actor.get("mode")!="walk" or work.get("phase")!="room":return
 	_select_physics=actor.is_physics_processing()
 	_actor_input_owned(false)
 	actor.set_physics_process(false)
 	state="tier_wait"
 	await _stop_room_clock()
-	if not is_inside_tree(): return
+	if not is_inside_tree() or state!="tier_wait": return
 	tier_sheet.open_here(current_tier,game.career)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	_mark("tier_choose")

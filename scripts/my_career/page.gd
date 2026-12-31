@@ -1,6 +1,6 @@
 extends "res://scripts/my_career/kit.gd"
 
-const SkillTriangle=preload("res://scripts/my_career/skill_triangle.gd")
+const SkillRadar=preload("res://scripts/my_career/skill_radar.gd")
 const HLTV=preload("res://scripts/hltv_teams/kit.gd")
 const Trend=preload("res://scripts/my_career/trend.gd")
 const UI=preload("res://scripts/interface_ui.gd")
@@ -258,8 +258,8 @@ func _overview() -> float:
 	var left:=width-2*col-40 if wide else width
 	var skills:=box(page,margin,top,left,338)
 	heading(skills,"Характеристики","aim","Все навыки",_switch.bind(1))
-	var triangle:=SkillTriangle.new()
-	triangle.build(self,skills,account.get("development",{}).get("attributes",{}),data.skills)
+	var radar:=SkillRadar.new()
+	radar.build(self,skills,account.get("development",{}).get("attributes",{}),data.skills)
 	var x2:=margin+left+20 if wide else margin
 	var next:=top if wide else top+358
 	_trend(box(page,x2,next,col,338))

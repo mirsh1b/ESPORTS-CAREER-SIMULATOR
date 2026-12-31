@@ -112,11 +112,11 @@ func _run() -> void:
 	var copy:Dictionary=c.duplicate(true)
 	_progression(c)
 	var attrs:Dictionary=c.development.attributes.duplicate()
-	var scores:=Page.SkillTriangle.averages(attrs)
+	var scores:=Page.SkillRadar.averages(attrs)
 	assert(is_equal_approx(scores[0],88.2) and is_equal_approx(scores[1],242.0/3.0) and scores[2]==70.5)
 	attrs.erase("aim")
-	assert(Page.SkillTriangle.averages(attrs)==[null,scores[1],scores[2]])
-	assert(Page.SkillTriangle.averages({})==[null,null,null])
+	assert(Page.SkillRadar.averages(attrs)==[null,scores[1],scores[2]])
+	assert(Page.SkillRadar.averages({})==[null,null,null])
 	_practice(c)
 	var face:=R.ranked(c)
 	var pro:=R.official(c)
@@ -239,26 +239,43 @@ func _integration(sample_data:Dictionary) -> void:
 	assert(site.tab==1 and site.focus_items["Уровень про-игры"].has_focus())
 	site._switch(0)
 	await _settle()
-	var triangle:=site.find_child("SkillTriangle",true,false) as Page.SkillTriangle
-	assert(triangle!=null and triangle.rows[0].size()==5 and triangle.rows[1].size()==3 and triangle.rows[2].size()==2)
+	var radar:=site.find_child("SkillRadar",true,false) as Page.SkillRadar
+	assert(radar!=null and radar.rows[0].size()==5 and radar.rows[1].size()==3 and radar.rows[2].size()==2)
 	for skill in site.data.skills: assert(site.focus_items.has(skill[0]))
-	var vertex:=triangle.find_child("Vertex2",true,false) as Button
+	assert(radar.axes.size()==10 and radar.values.size()==10)
+	var order:=[0,1,2,3,4,5,6,9,7,8]
+	for i in order.size():
+		var skill:Array=site.data.skills[order[i]]
+		var point:=radar.find_child("Vertex%d"%i,true,false) as Button
+		assert(point!=null and point.accessibility_name.begins_with(skill[0]+" · "+skill[1]))
+		var center:=Vector2(radar.size.x/2,radar.CENTER_Y)
+		var ratio:=float(skill[1])/100.0
+		assert(is_equal_approx(radar.values[i],ratio))
+		# K.place rounds hit areas to whole logical pixels.
+		assert(point.get_rect().get_center()==(center+radar.axes[i]*ratio).round())
+		point.mouse_entered.emit()
+		assert(radar.active_skill==i and radar.skill_rows[i].modulate.a==1.0)
+		assert(site.tip.get_child(0).text==skill[0])
+		point.mouse_exited.emit()
+		assert(radar.active_skill==-1)
+	var vertex:=radar.find_child("Vertex8",true,false) as Button
 	vertex.mouse_entered.emit()
-	assert(triangle.highlighted==2 and is_instance_valid(site.tip))
-	assert(site.tip.get_global_rect().end.y<=triangle.get_global_rect().position.y)
-	await _capture("triangle_tip")
+	assert(radar.highlighted==2 and is_instance_valid(site.tip))
+	assert(site.tip.get_global_rect().end.y<=radar.get_global_rect().position.y)
+	await _capture("radar_tip")
 	vertex.pressed.emit()
 	vertex.mouse_exited.emit()
-	assert(triangle.pinned==2 and triangle.highlighted==2)
+	assert(radar.pinned==2 and radar.highlighted==2)
 	await _capture("skills_pinned")
-	triangle.find_child("Axis2",true,false).pressed.emit()
-	assert(triangle.pinned==-1 and triangle.highlighted==-1)
-	triangle.find_child("Axis0",true,false).grab_focus()
+	radar.find_child("Axis2",true,false).pressed.emit()
+	assert(radar.pinned==-1 and radar.highlighted==-1)
+	radar.find_child("Axis0",true,false).grab_focus()
 	await _settle()
-	assert(triangle.highlighted==0 and site.tip.get_child(-1).get_visible_line_count()==site.tip.get_child(-1).get_line_count())
-	triangle.find_child("Axis0",true,false).release_focus()
-	assert(triangle.highlighted==-1)
+	assert(radar.highlighted==0 and site.tip.get_child(-1).get_visible_line_count()==site.tip.get_child(-1).get_line_count())
+	radar.find_child("Axis0",true,false).release_focus()
+	assert(radar.highlighted==-1)
 	site.focus_items["Контроль спрея"].mouse_entered.emit()
+	assert(radar.active_skill==2)
 	await _capture("tip")
 	assert(site.tip.size.y>110)
 	assert(site.tip.get_child(-1).get_visible_line_count()==site.tip.get_child(-1).get_line_count())
@@ -334,7 +351,7 @@ func _integration(sample_data:Dictionary) -> void:
 		assert(site.page.size.x<=game.page_scroll.size.x+1)
 		assert(site.page.size.y<=game.page_scroll.size.y+1)
 		assert(site.find_child("ProfileHeader",true,false).size.y==250)
-		var chart:=site.find_child("SkillTriangle",true,false) as Page.SkillTriangle
+		var chart:=site.find_child("SkillRadar",true,false) as Page.SkillRadar
 		for caption in chart.captions:
 			var title:=caption.get_child(1) as Label
 			assert(title.get_theme_font("font").get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,title.get_theme_font_size("font_size")).x<=title.size.x)

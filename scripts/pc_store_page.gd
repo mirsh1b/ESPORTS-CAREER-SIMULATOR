@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const Store=preload("res://scripts/pc_store.gd")
 const Kit=preload("res://scripts/career_home_kit.gd")
 const Housing=preload("res://scripts/housing.gd")
@@ -293,7 +295,7 @@ func _ask(id:String,t:int,quote:int) -> void:
 		var mount:="подставке" if t==1 else "кронштейне"
 		confirmation.dialog_text+="\nУстановим слева на %s. На экране будут обзор карьеры и игровое время."%mount
 	if id=="pc":confirmation.dialog_text+="\nУлучшим все восемь компонентов до выбранного уровня.\nБолее мощные детали останутся на месте."
-	confirmation.popup_centered()
+	DecisionUI.ask(confirmation,"PC STORE",DecisionUI.VIOLET,"Купить",562)
 
 func _confirm() -> void:
 	if pending.is_empty() or not is_inside_tree() or game.active_page!="PC_STORE":return

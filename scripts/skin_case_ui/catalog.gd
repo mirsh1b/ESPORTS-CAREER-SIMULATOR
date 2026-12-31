@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 # The reel is only a cosmetic presentation of a saved result. No second draw.
 const Cases = preload("res://scripts/skin_cases.gd")
 const Market = preload("res://scripts/skin_market.gd")
@@ -192,7 +194,7 @@ func _inspect_item(id: String) -> void:
 		item_body.add_child(_label("Кейс: %s · Шанс за одно открытие: %.4f%%"%[Cases.LABELS[index],Cases.item_probability(index,id)*100.0],15,Color(Cases.COLORS[index])))
 		var opening_price := Cases.price(host.career.get("skin_market",{}),index)
 		item_body.add_child(_label("Цена кейса: %s. Выпадение не гарантировано."%page_ui._cash(opening_price),14,MUTED))
-	item_dialog.popup_centered()
+	DecisionUI.form(item_dialog,item_body,"CASE RUSH",DecisionUI.GOLD)
 
 func _build_catalog() -> void:
 	catalog_panel=PanelContainer.new()

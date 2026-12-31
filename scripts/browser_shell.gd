@@ -1,5 +1,7 @@
 extends "res://scripts/browser_shell/routes.gd"
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 func tr_ui(ru: String, _en: String) -> String:
 	return ru
 
@@ -245,7 +247,7 @@ func _open_practice() -> void:
 	message.canceled.connect(message.queue_free)
 	message.confirmed.connect(message.queue_free)
 	add_child(message)
-	message.popup_centered()
+	DecisionUI.ask(message,"КАРЬЕРА",DecisionUI.MINT,"Закрыть",504)
 
 func _tool(glyph: String, tip: String, action: Callable) -> Button:
 	var button := _button("",tip,action)
@@ -376,7 +378,7 @@ func _show_tab_manager() -> void:
 		_manager.visibility_changed.connect(_manager_visibility_changed)
 		add_child(_manager)
 		var scroll := ScrollContainer.new()
-		scroll.custom_minimum_size = Vector2(780,400)
+		scroll.custom_minimum_size = Vector2(780,170)
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		_manager.add_child(scroll)
 		_manager_rows = VBoxContainer.new()
@@ -387,7 +389,8 @@ func _show_tab_manager() -> void:
 		_manager_rows.add_child(_manager_help)
 	if _manager.theme != theme: _manager.theme = theme
 	_refresh_manager()
-	_manager.popup_centered_clamped(Vector2i(1040,680))
+	DecisionUI.action(_manager.get_ok_button(),DecisionUI.MINT,true)
+	_manager.popup_centered_clamped(Vector2i(980,clampi(190+_manager_rows.get_child_count()*54,306,712)))
 
 func _refresh_manager() -> void:
 	if not is_instance_valid(_manager_rows): return
@@ -403,6 +406,11 @@ func _refresh_manager() -> void:
 			child.queue_free()
 	_manager_help.text = "Закреплено %d/%d · ↑ ↓ — порядок · ширину меняй счётчиком или перетаскиванием края вкладки" % [state["pinned"].size(),MAX_PINNED_TABS]
 	var order: Array = state["order"].filter(func(id): return id!="home")
+	_manager_help.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER if order.is_empty() else HORIZONTAL_ALIGNMENT_LEFT
+	_manager_help.size_flags_vertical=Control.SIZE_EXPAND_FILL if order.is_empty() else Control.SIZE_FILL
+	_manager_help.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	if order.is_empty():
+		_manager_help.text="Открыта только стартовая страница.\nДобавь сайт через «+ Сайты», чтобы закрепить вкладку или изменить её ширину."
 	var visible := visible_sites()
 	for i in range(order.size()):
 		var id := str(order[i])

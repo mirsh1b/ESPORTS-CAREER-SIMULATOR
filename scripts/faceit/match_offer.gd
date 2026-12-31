@@ -40,7 +40,7 @@ static func _offer_divider(parent: Control) -> void:
 	parent.add_child(line)
 
 static func _offer_action(button: Button,primary: bool) -> void:
-	var fill := Color("#ff5500") if primary else Color("#171311")
+	var fill := Color("#ff762f") if primary else Color("#171311")
 	var edge := Color("#ff803d") if primary else Color("#67432f")
 	for state in ["normal","hover","pressed","disabled","focus","hover_pressed"]:
 		var style := _offer_skin(fill,edge,10,5)
@@ -56,32 +56,37 @@ static func _offer_action(button: Button,primary: bool) -> void:
 			style.border_color=Color("#ffd0b3")
 			style.set_border_width_all(2)
 		button.add_theme_stylebox_override(state,style)
-	button.add_theme_font_size_override("font_size",15)
-	button.add_theme_color_override("font_color",Color.WHITE if primary else Color("#e7c9b8"))
+	button.add_theme_font_size_override("font_size",17)
+	button.add_theme_color_override("font_color",Color("#14110e") if primary else Color("#e7c9b8"))
 	button.add_theme_color_override("font_hover_color",Color.WHITE)
 	button.add_theme_color_override("font_pressed_color",Color.WHITE)
-	button.add_theme_color_override("font_focus_color",Color.WHITE)
-	button.custom_minimum_size.y=46
+	button.add_theme_color_override("font_focus_color",Color("#14110e") if primary else Color.WHITE)
+	button.custom_minimum_size.y=50
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 
 func build(dialog: ConfirmationDialog, viewport: Vector2, width: int, title: String, make_label: Callable, pending_lobby: Dictionary, selected_map: String) -> void:
 	_make_label = make_label
 	dialog.name="FaceitMatchOffer"
+	dialog.set_meta(&"decision_surface",true)
+	dialog.transparent_bg=true
 	var short_screen := viewport.y<760.0
 	dialog.borderless=true
 	dialog.unresizable=true
 	dialog.title=title
 	var local_theme := FaceitPortal.platform_theme().duplicate() as Theme
-	var shell := _offer_skin(Color("#111113"),Color("#e35b20"),12,8)
+	var shell := _offer_skin(Color("#111113"),Color("#e35b20"),18,12)
 	shell.border_width_top=3
 	local_theme.set_stylebox("panel","AcceptDialog",shell)
 	local_theme.set_stylebox("panel","ConfirmationDialog",shell)
+	local_theme.set_constant("buttons_min_height","AcceptDialog",50)
+	local_theme.set_constant("buttons_min_width","AcceptDialog",220 if width>530 else 126)
+	local_theme.set_constant("buttons_separation","AcceptDialog",13)
 	dialog.theme=local_theme
-	dialog.ok_button_text="ГОЛОСОВАТЬ И ПРИНЯТЬ"
-	dialog.cancel_button_text="ОТКЛОНИТЬ"
+	dialog.ok_button_text="Голосовать и принять"
+	dialog.cancel_button_text="Отклонить"
 	frame = PanelContainer.new()
 	frame.name="FaceitMatchOfferBody"
-	frame.custom_minimum_size.x=maxi(300,width-26)
+	frame.custom_minimum_size.x=maxi(300,width-38)
 	var body_style := _offer_skin(Color("#111113"),Color("#111113"),10,0)
 	body_style.set_border_width_all(0)
 	frame.add_theme_stylebox_override("panel",body_style)
@@ -122,8 +127,8 @@ func build(dialog: ConfirmationDialog, viewport: Vector2, width: int, title: Str
 	intro.add_child(headline)
 	intro.add_child(_label("5V5  ·  "+MatchFormat.label(),14,MUTED,true))
 	var timer_card := PanelContainer.new()
-	timer_card.custom_minimum_size=Vector2(100 if width>=660 else 72,78)
-	var timer_skin := _offer_skin(Color("#21150f"),Color("#a94a22"),7,5)
+	timer_card.custom_minimum_size=Vector2(122 if width>=660 else 80,84)
+	var timer_skin := _offer_skin(Color("#21150f"),Color("#a94a22"),10,10)
 	timer_skin.border_width_left=3
 	timer_card.add_theme_stylebox_override("panel",timer_skin)
 	hero.add_child(timer_card)
@@ -147,7 +152,11 @@ func build(dialog: ConfirmationDialog, viewport: Vector2, width: int, title: Str
 	timer_bar.add_theme_stylebox_override("background",_offer_skin(Color("#2a211d"),Color("#2a211d"),0,3))
 	timer_bar.add_theme_stylebox_override("fill",_offer_skin(Color("#ff5500"),Color("#ff5500"),0,3))
 	layout.add_child(timer_bar)
-	layout.add_child(_label("Выбери карту, затем прими матч.",14,MUTED,false))
+	# The generic label factory enables wrapping for longer captions.
+	# Set the real line width before the first popup minimum-size pass.
+	var instruction := _label("Выбери карту и подтверди участие.",16,MUTED,false)
+	instruction.size.x=maxi(260,width-58)
+	layout.add_child(instruction)
 
 	if pending_lobby.has("queue_accepted"):
 		var accepted := clampi(int(pending_lobby["queue_accepted"]),0,10)
@@ -229,4 +238,5 @@ static func present(dialog: ConfirmationDialog,width: int) -> void:
 	await tree.process_frame
 	await tree.process_frame
 	if not is_instance_valid(dialog) or not dialog.visible: return
+	dialog.size=Vector2i(width,1)
 	dialog.move_to_center()

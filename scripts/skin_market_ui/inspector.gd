@@ -1,5 +1,7 @@
 extends RefCounted
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const State = preload("res://scripts/skin_market_ui/state.gd")
 
 var scene: State
@@ -244,9 +246,9 @@ func _confirm(id: String) -> void:
 	scene.pending_mode=scene.market_view
 	scene.pending_amount=State.Market.price(scene.ui.career,id) if scene.pending_mode=="market" else State.Market.sell_price(id,scene.ui.career)
 	var row := State.Market.item(id)
-	var caption := "Купить %s за %s?" if scene.market_view=="market" else "Продать %s за %s? Комиссия 5%% учтена."
+	var caption := "Купить %s за %s?" if scene.market_view=="market" else "Продать %s за %s?\nКомиссия 5%% учтена."
 	scene.confirm.dialog_text=caption%[row["name"],scene._cash(scene.pending_amount)]
-	scene.confirm.popup_centered()
+	DecisionUI.ask(scene.confirm,"SKIN MARKET",DecisionUI.LIME,"Купить" if scene.market_view=="market" else "Продать")
 
 func _trade() -> void:
 	if not scene.pending_peer.is_empty():

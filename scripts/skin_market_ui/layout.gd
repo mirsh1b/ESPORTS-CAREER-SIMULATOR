@@ -407,6 +407,7 @@ func setup(host: Control,p: Dictionary,in_browser: bool = false) -> void:
 	scene.listing_price.custom_minimum_size.x=290
 	listing_box.add_child(scene.listing_price)
 	scene.listing_demand=scene._label("",12,State.ACCENT)
+	scene.listing_demand.custom_minimum_size.y=48
 	scene.listing_demand.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	listing_box.add_child(scene.listing_demand)
 	scene.listing_price.value_changed.connect(func(_value: float): scene._update_listing_demand())

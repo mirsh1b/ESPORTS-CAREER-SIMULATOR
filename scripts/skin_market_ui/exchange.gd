@@ -1,5 +1,7 @@
 extends RefCounted
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const State = preload("res://scripts/skin_market_ui/state.gd")
 
 var scene: State
@@ -223,7 +225,7 @@ func _confirm_peer(data: Dictionary,text: String) -> void:
 	scene.pending=""
 	scene.pending_peer=data
 	scene.confirm.dialog_text=text
-	scene.confirm.popup_centered()
+	DecisionUI.ask(scene.confirm,"SKIN MARKET   /   ОБМЕН",DecisionUI.LIME,"Подтвердить",504)
 
 func _settle_peer() -> void:
 	if not _peer_allowed():

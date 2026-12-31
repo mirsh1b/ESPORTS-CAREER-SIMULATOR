@@ -1,5 +1,6 @@
 extends "res://scripts/skin_case_ui/catalog.gd"
 
+
 var standalone := false
 var shelf: RefCounted
 
@@ -399,8 +400,8 @@ func _confirm(count: int = 1) -> void:
 	confirmed_index=choice
 	confirmed_count=count
 	confirmed_price=Cases.price(host.career.get("skin_market",{}),choice)*count
-	confirmation.dialog_text="Открыть %d × %s за %s игровых денег? Результаты случайные."%[count,Cases.LABELS[choice],page_ui._cash(confirmed_price)]
-	confirmation.popup_centered()
+	confirmation.dialog_text="Открыть %d × %s за %s игровых денег?\nРезультаты случайные."%[count,Cases.LABELS[choice],page_ui._cash(confirmed_price)]
+	DecisionUI.ask(confirmation,"CASE RUSH",DecisionUI.GOLD,"Открыть",504)
 
 func _cancel_confirmation() -> void:
 	confirmed_index=-1

@@ -1,5 +1,6 @@
 extends Node
 
+const Decisions = preload("res://scripts/decision_ui.gd")
 const Desk=preload("res://scripts/contracts_desk/visual.gd")
 const K=preload("res://scripts/contracts_kit.gd")
 
@@ -177,28 +178,41 @@ func _open_role_choice(required: bool = false) -> void:
 	dialog.unresizable = true
 	dialog.visible = false
 	scene.add_child(dialog)
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["top","bottom","left","right"]:
-		margin.add_theme_constant_override("margin_"+side,20)
-	dialog.add_child(margin)
+	dialog.borderless=true
+	dialog.transparent_bg=true
+	dialog.set_meta(&"decision_surface",true)
+	var surface := PanelContainer.new()
+	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shell := Decisions._box(Color("#0e1929"),Color("#37546a"),15)
+	shell.set_content_margin_all(26)
+	shell.border_width_top=3
+	surface.add_theme_stylebox_override("panel",shell)
+	dialog.add_child(surface)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation",12)
-	margin.add_child(column)
-	column.add_child(scene._label("Твоя основная роль" if ru else "Your preferred role",23,State.TEXT,true))
-	column.add_child(scene._label("Выбери роль для карьеры. Все накопленные навыки, матчи и ELO сохраняются." if ru else "Choose your career role. All mastery, matches and Elo are preserved.",14,State.MUTED,false))
+	column.add_theme_constant_override("separation",14)
+	surface.add_child(column)
+	column.add_child(Decisions._line("КАРЬЕРА   /   ПРОФИЛЬ",13,Decisions.MINT,true,526))
+	column.add_child(Decisions._line(dialog.title,26,Decisions.TEXT,true,526))
+	column.add_child(Decisions._line("Навыки, матчи и ELO сохраняются при смене роли.",16,Decisions.SUB,false,526))
 	var picker := State.RoleChoice.picker(str(scene.career.get("preferred_role","ENTRY")),ru)
 	picker.name = "PlayerRolePicker"
+	picker.custom_minimum_size.y=50
+	picker.add_theme_font_size_override("font_size",18)
 	column.add_child(picker)
 	var description: Label = scene._label(State.RoleChoice.description(State.RoleChoice.selected(picker),ru),15,State.TEXT,false)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.custom_minimum_size.y = 58
+	description.custom_minimum_size.y = 50
+	description.add_theme_font_size_override("font_size",17)
 	column.add_child(description)
 	picker.item_selected.connect(func(_index: int):
 		description.text = State.RoleChoice.description(State.RoleChoice.selected(picker),ru))
 	var notice: Label = scene._label("Роль можно менять в профиле между матчами." if ru else "Change your role in the profile between matches.",13,State.MUTED,false)
+	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(notice)
-	var confirm: Button = scene._button("ПОДТВЕРДИТЬ РОЛЬ" if ru else "CONFIRM ROLE",func():
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation",12)
+	column.add_child(actions)
+	var confirm: Button = scene._button("Подтвердить роль",func():
 		var previous := str(scene.career.get("preferred_role","ENTRY"))
 		var confirmed: bool = not State.RoleChoice.needs_choice(scene.career)
 		if not State.RoleChoice.choose(scene.career,State.RoleChoice.selected(picker)): return
@@ -212,17 +226,22 @@ func _open_role_choice(required: bool = false) -> void:
 		dialog.queue_free()
 		scene._show_page(scene.active_page),true)
 	confirm.name = "PlayerRoleConfirm"
-	column.add_child(confirm)
+	confirm.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	Decisions.action(confirm,Decisions.MINT,true)
+	actions.add_child(confirm)
 	dialog.close_requested.connect(func():
 		if not required:
 			scene.role_choice_window = null
 			dialog.queue_free())
 	if not required:
-		var cancel: Button = scene._button("ОТМЕНА" if ru else "CANCEL",func():
+		var cancel: Button = scene._button("Отмена",func():
 			scene.role_choice_window = null
 			dialog.queue_free(),false)
-		column.add_child(cancel)
-	dialog.popup_centered(Vector2i(530,365 if required else 410))
+		Decisions.action(cancel,Decisions.MINT,false)
+		actions.add_child(cancel)
+		dialog.window_input.connect(func(event: InputEvent):
+			if event.is_action_pressed("ui_cancel"): dialog.close_requested.emit())
+	dialog.popup_centered(Vector2i(578,378))
 
 func _set_preferred_role(role: String) -> void:
 	if scene.match_busy or scene.activity_busy or scene.planner_running or not State.RoleChoice.choose(scene.career,role):

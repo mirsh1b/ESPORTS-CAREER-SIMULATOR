@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const Housing=preload("res://scripts/housing.gd")
 const Kit=preload("res://scripts/career_home_kit.gd")
 const COPY:={
@@ -175,7 +177,7 @@ func _ask(id:String,action:String) -> void:
 		confirmation.dialog_text+="\nСледующий платёж "+Housing.Dates.date_text(next)+"."
 	if not Housing.owns(c,pending.home):
 		confirmation.dialog_text+="\nТекущая аренда закончится без возврата оплаты."
-	confirmation.popup_centered()
+	DecisionUI.ask(confirmation,"ЖИЛЬЁ",DecisionUI.GOLD,"Снять" if action=="rent" else "Купить")
 
 func _confirm() -> void:
 	if pending.is_empty() or not is_inside_tree() or game.active_page!="HOUSING":return

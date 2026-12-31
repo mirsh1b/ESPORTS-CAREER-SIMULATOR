@@ -1,4 +1,6 @@
 extends RefCounted
+
+const DecisionUI = preload("res://scripts/decision_ui.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 const RoleDisplay = preload("res://scripts/role_choice.gd")
 const MatchParties = preload("res://scripts/match_party_snapshot.gd")
@@ -72,7 +74,7 @@ static func _archive_player(ui,p: Dictionary,elo: Dictionary) -> void:
 	archive.canceled.connect(archive.queue_free)
 	archive.close_requested.connect(archive.queue_free)
 	ui.add_child(archive)
-	archive.popup_centered(Vector2i(440,150))
+	DecisionUI.ask(archive,"LINK   /   АРХИВ",DecisionUI.VIOLET,"Закрыть",504)
 
 # Resolve a live account only from the actual archived match's immutable
 # participant UID. Never derive identity from the slot or nickname alone.

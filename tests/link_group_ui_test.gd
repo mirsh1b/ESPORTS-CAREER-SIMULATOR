@@ -95,7 +95,10 @@ func _run() -> void:
 	game.call("_set_social_tab","GROUPS")
 	assert(game.find_child("LinkGroupInput",true,false)!=null)
 	await screenshot("/mnt/data/link_groups_ranked.png")
-	game.call("_set_social_tab","PARTNERS")
+	var hq := game.find_child("LinkSection_HQ",true,false) as Button
+	assert(is_instance_valid(hq))
+	hq.pressed.emit()
+	await process_frame
 	(game.find_child("LinkHQChat",true,false) as Button).pressed.emit()
 	assert(game.get("social_tab")=="GROUPS" and game.get_meta("LinkGroupRoom")=="team:none")
 	assert(game.find_child("LinkGroupInput",true,false)==null)

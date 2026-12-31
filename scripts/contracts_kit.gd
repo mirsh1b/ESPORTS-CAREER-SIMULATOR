@@ -1,5 +1,7 @@
 extends RefCounted
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 ## Native HLTV controls. One page scroller owns scrolling; list rows have no
 ## nested scroll or minimum width inherited from a nickname or a club name.
 const Portal = preload("res://scripts/hltv_design.gd")
@@ -190,4 +192,4 @@ static func confirm(ui,parent: Control,heading: String,body: String,accept: Stri
 	dialog.confirmed.connect(cb,CONNECT_ONE_SHOT)
 	dialog.visibility_changed.connect(func():
 		if not dialog.visible: dialog.queue_free())
-	dialog.popup_centered(Vector2i(mini(445,int(ui.get_viewport_rect().size.x)-24),150))
+	DecisionUI.ask(dialog,"HLTV   /   КАРЬЕРА",DecisionUI.BLUE if accept=="Подать заявку" else DecisionUI.ROSE,accept)

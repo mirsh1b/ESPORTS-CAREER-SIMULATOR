@@ -134,7 +134,7 @@ static func open_profile(host,p: Dictionary) -> void:
 	pane.add_child(content)
 	content.theme = SharedUI.make_theme()
 	content.setup(host,p,false)
-	window.popup_centered(Vector2i(1120,700))
+	window.popup_centered(Vector2i(950,440) if Market.inventory(host.career,p).is_empty() else Vector2i(1120,700))
 
 
 static func open_site(host: Control) -> void:

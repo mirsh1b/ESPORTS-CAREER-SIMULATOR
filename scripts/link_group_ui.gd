@@ -1,4 +1,6 @@
 extends RefCounted
+
+const DecisionUI = preload("res://scripts/decision_ui.gd")
 const Desk = preload("res://scripts/link_workspace_ui.gd")
 const Chat = preload("res://scripts/link_sections/chat.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
@@ -388,7 +390,7 @@ static func create_dialog(ui, parent: Control) -> void:
 			ui._save_faceit_social()
 		else: ui.social_notice=S.loc(ui,"Не удалось создать группу: проверь название и лимит.","Cannot create group: check name and limit."); ui._set_social_tab("GROUPS"))
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
+	DecisionUI.form(dialog,box,"LINK   /   ГРУППЫ",DecisionUI.VIOLET)
 	field.grab_focus()
 
 static func members(ui, side: Control, key: String, social: Dictionary) -> void:
@@ -493,7 +495,7 @@ static func members(ui, side: Control, key: String, social: Dictionary) -> void:
 					ui.set_meta("LinkGroupRoom","elo:2000")
 					ui._save_faceit_social())
 			dialog.canceled.connect(dialog.queue_free)
-			dialog.popup_centered(),Color("#ee718b"))
+			DecisionUI.ask(dialog,"LINK   /   ГРУППЫ",DecisionUI.ROSE,"Удалить чат",504),Color("#ee718b"))
 		Desk.action(erase,false,"",0,true)
 		erase.add_theme_color_override("font_color",Color("#f094a0"))
 		return
@@ -615,4 +617,4 @@ static func appointment_dialog(ui,parent: Control,key: String) -> void:
 			ui._save_faceit_social()
 		else: dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
+	DecisionUI.form(dialog,box,"LINK   /   СОВМЕСТНАЯ ИГРА",DecisionUI.VIOLET)

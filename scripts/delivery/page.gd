@@ -1,5 +1,7 @@
 extends Control
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const K = preload("res://scripts/career_home_kit.gd")
 const Art = preload("res://scripts/delivery/art.gd")
 const Orders = preload("res://scripts/delivery/orders.gd")
@@ -344,7 +346,7 @@ func _ask() -> void:
 	lines.append("Доставка за %d мин · $%d"%[place.minutes,place.fee])
 	lines.append("К оплате $%d. Останется $%d."%[quote,Orders.Housing.balance(game.career)-quote])
 	confirm.dialog_text="\n".join(lines)
-	confirm.popup_centered(Vector2i(440,230))
+	DecisionUI.ask(confirm,"ДОСТАВКА ЕДЫ",DecisionUI.GOLD,"Оплатить",504)
 
 func _pay() -> void:
 	if not pending: return

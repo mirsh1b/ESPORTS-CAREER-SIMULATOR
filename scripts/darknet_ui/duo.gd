@@ -1,5 +1,7 @@
 extends RefCounted
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const State = preload("res://scripts/darknet_ui/state.gd")
 
 var scene: State
@@ -369,11 +371,11 @@ func _duo_payment_panel(parent: Control,active: Dictionary,progress: Dictionary,
 func _confirm_duo_offer(id: String,owner: String,share: int) -> void:
 	var dialog:=ConfirmationDialog.new()
 	dialog.title="Предложение напарнику"
-	dialog.dialog_text="%s получит $%d при выполнении цели. Чистая выплата делится поровну; при неполном выполнении обе доли уменьшаются. Отказ сохраняется до следующего игрового дня."%[State.Data.alias(owner,scene.c),share]
+	dialog.dialog_text="%s получит $%d при выполнении цели.\nЧистая выплата делится поровну. При неполном выполнении обе доли уменьшаются. Отказ сохраняется до следующего игрового дня."%[State.Data.alias(owner,scene.c),share]
 	scene.add_child(dialog)
 	dialog.confirmed.connect(func():dialog.queue_free();scene._service_action("invite_duo",id))
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(460,220))
+	DecisionUI.ask(dialog,"DARKNET   /   ДУО",DecisionUI.ROSE,"Предложить",504)
 
 func _duo_directory(s: Dictionary,day: int) -> void:
 	var box: VBoxContainer = scene._box(scene.root_body)
@@ -438,7 +440,7 @@ func _confirm_duo_rebind(slot: String,elo: int) -> void:
 	scene.add_child(dialog)
 	dialog.confirmed.connect(func():dialog.queue_free();scene._service_action("rebind_duo",slot))
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(430,190))
+	DecisionUI.ask(dialog,"DARKNET   /   ДУО",DecisionUI.ROSE,"Согласовать",504)
 
 func _confirm_duo_release() -> void:
 	var dialog:=ConfirmationDialog.new()
@@ -447,4 +449,4 @@ func _confirm_duo_release() -> void:
 	scene.add_child(dialog)
 	dialog.confirmed.connect(func():dialog.queue_free();scene._service_action("release_duo",""))
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(430,180))
+	DecisionUI.ask(dialog,"DARKNET   /   ДУО",DecisionUI.ROSE,"Отказаться",504)

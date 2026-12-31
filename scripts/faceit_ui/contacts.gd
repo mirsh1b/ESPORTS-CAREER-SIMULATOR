@@ -1,5 +1,7 @@
 extends "res://scripts/faceit_ui/kit.gd"
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const Link = preload("res://scripts/faceit_ui/link.gd")
 const ModerationModule = preload("res://scripts/faceit_ui/moderation.gd")
 
@@ -650,9 +652,9 @@ static func _social_menu_action(action: int, ui, panel: Control, s: Dictionary, 
 			Callable(_social_detail).call_deferred(ui,panel,s,contacts)
 	elif action == 3:
 		var confirm := ConfirmationDialog.new()
-		confirm.title = ui._t("UNFRIEND")
-		confirm.dialog_text = ui._t("Remove this friend?") + " " + nickname
+		confirm.title="Удалить из друзей?"
 		panel.add_child(confirm)
 		confirm.confirmed.connect(Callable(ui,"_set_friend").bind(id,false))
 		confirm.canceled.connect(confirm.queue_free)
-		confirm.popup_centered()
+		confirm.dialog_text=nickname
+		DecisionUI.ask(confirm,"FACEIT   /   ДРУЗЬЯ",DecisionUI.ROSE,"Удалить")

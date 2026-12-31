@@ -1,5 +1,7 @@
 extends RefCounted
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const State = preload("res://scripts/main/state.gd")
 
 var scene: State
@@ -71,7 +73,7 @@ func _faceit_delete_input(id: String) -> void:
 	body.custom_minimum_size.x = 390
 	var warning := Label.new()
 	warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	warning.text = State.FaceitPortal.words(scene,"Delete %s? Elo, matches and contacts of this account will be lost. Your character, skills and money will remain. No refund.","Удалить %s? Рейтинг, матчи и контакты этого аккаунта будут потеряны. Персонаж, навыки и деньги останутся. Возврата денег нет.") % str(account["name"])
+	warning.text = State.FaceitPortal.words(scene,"Delete %s? Elo, matches and contacts of this account will be lost. Your character, skills and money will remain. No refund.","Аккаунт %s. Рейтинг, матчи и контакты этого аккаунта будут потеряны. Персонаж, навыки и деньги останутся. Возврата денег нет.") % str(account["name"])
 	body.add_child(warning)
 	if State.FaceitAccounts.state(scene.career)["own"].size() == 1:
 		var last := Label.new()
@@ -94,7 +96,7 @@ func _faceit_delete_input(id: String) -> void:
 	dialog.get_ok_button().add_theme_stylebox_override("normal",scene._make_style(Color("#a92d35"),Color("#c33b44"),4))
 	dialog.get_ok_button().add_theme_stylebox_override("hover",scene._make_style(Color("#cf4049"),Color("#ef646c"),4))
 	dialog.get_ok_button().add_theme_stylebox_override("pressed",scene._make_style(Color("#822029"),Color("#a92d35"),4))
-	dialog.popup_centered()
+	DecisionUI.form(dialog,body,"FACEIT   /   АККАУНТ",DecisionUI.ROSE)
 
 func _faceit_create_input(entry: LineEdit) -> void:
 	if is_instance_valid(entry):

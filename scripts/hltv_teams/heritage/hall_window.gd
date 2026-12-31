@@ -50,7 +50,9 @@ func fit_parent()->void:
 	var w:=minf(bounds.size.x*(.94 if stacked else .88),1850 if stacked else 1570)
 	var n:=mini(PAGE,editions.size())
 	var h:float=maxf(625,271+94*n) if not stacked else 690+105*maxi(2,n)
-	if editions.is_empty():h=348 if not stacked else 371
+	if editions.is_empty():
+		w=minf(w,910.0)
+		h=348 if not stacked else 371
 	size=Vector2i(w,minf(h,bounds.size.y*.92))
 	position=Vector2i((bounds.size-Vector2(size))*.5)
 	_queue()

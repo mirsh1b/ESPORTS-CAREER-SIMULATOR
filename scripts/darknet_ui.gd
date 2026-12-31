@@ -1,5 +1,7 @@
 extends "res://scripts/darknet_ui/state.gd"
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 var orders_controller := preload("res://scripts/darknet_ui/orders.gd").new(self)
 var duo_controller := preload("res://scripts/darknet_ui/duo.gd").new(self)
 var workers_controller := preload("res://scripts/darknet_ui/workers.gd").new(self)
@@ -170,11 +172,11 @@ func _render() -> void:
 func _confirm_buy(lot: String,price: int,nickname: String) -> void:
 	var dialog:=ConfirmationDialog.new()
 	dialog.title="Подтверждение покупки"
-	dialog.dialog_text="Купить %s за $%d? Аккаунт займёт свободный слот. Рейтинг и история матчей сохранятся, но навыки, друзья, переписки и доверие прежнего владельца не перейдут к тебе."%[nickname,price]
+	dialog.dialog_text="Купить %s за $%d?\nАккаунт займёт свободный слот. Рейтинг и история матчей сохранятся, но навыки, друзья, переписки и доверие прежнего владельца не перейдут к тебе."%[nickname,price]
 	add_child(dialog)
 	dialog.confirmed.connect(func():dialog.queue_free();_trade("buy",lot,price))
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
+	DecisionUI.ask(dialog,"DARKNET   /   АККАУНТЫ",DecisionUI.ROSE,"Купить",504)
 
 func _trade(kind: String,uid: String,price: int,confirmed: bool=false) -> void:
 	if host.match_busy or host.activity_busy or host.planner_running or host.room_open: return
@@ -328,7 +330,7 @@ func _confirm_contract_close(customer: bool) -> void:
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.confirmed.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(440,180))
+	DecisionUI.ask(dialog,"DARKNET   /   ДОГОВОР",DecisionUI.ROSE,"Закрыть договор",504)
 
 func _contract_dashboard(parent: Control,row: Dictionary,p: Dictionary,customer: bool) -> void:
 	orders_controller._contract_dashboard(parent, row, p, customer)

@@ -17,6 +17,7 @@ config/icon="res://assets/brand/ftl-icon.svg"
 config/windows_native_icon="res://assets/brand/ftl-icon.ico"
 
 [autoload]
+EmbeddedSurfaces="*res://scripts/embedded_surfaces.gd"
 NativeBootstrap="*res://scripts/native_bootstrap.gd"
 TitleArt="res://scripts/title_arena/boot_art.gd"
 StartupHealth="*res://scripts/startup_health.gd"

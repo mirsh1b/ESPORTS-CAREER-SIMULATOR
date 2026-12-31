@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 # Only a confirmed seven-field edit can reach the host. The benchmark has
 # no save callback and never sends its profiles, results or lobby settings.
 signal career_requested(base: Dictionary,values: Dictionary)
@@ -492,7 +494,7 @@ func _confirmation(title: String,message: String,accepted: Callable) -> void:
 	dialog.confirmed.connect(accepted,CONNECT_ONE_SHOT)
 	dialog.confirmed.connect(dialog.queue_free)
 	add_child(dialog)
-	dialog.popup_centered()
+	DecisionUI.ask(dialog,"КАРЬЕРА   /   РЕДАКТОР",DecisionUI.MINT,"Применить",504)
 	dialog.get_cancel_button().grab_focus()
 
 func _confirm_save(values: Dictionary) -> void:

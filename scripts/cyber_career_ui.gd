@@ -1,5 +1,7 @@
 extends RefCounted
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const ClubNames = preload("res://scripts/game_data.gd")
 const Memories = preload("res://scripts/career_memories.gd")
 
@@ -482,7 +484,7 @@ static func _release_dialog(ui,deal: Dictionary) -> void:
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.close_requested.connect(dialog.queue_free)
 	ui.add_child(dialog)
-	dialog.popup_centered()
+	DecisionUI.ask(dialog,"HLTV   /   КОНТРАКТ",DecisionUI.ROSE,"Расторгнуть",504)
 
 static func _number_row(ui,parent: Control,title: String,value: int,low: int,high: int) -> SpinBox:
 	var line := HBoxContainer.new()
@@ -507,7 +509,7 @@ static func _negotiation_dialog(ui,offer: Dictionary) -> void:
 	var limits := Agents.limits(b)
 	var dialog := ConfirmationDialog.new()
 	dialog.name = "AgentNegotiationDialog"
-	dialog.wrap_controls = false
+	dialog.wrap_controls = true
 	dialog.theme = Design.page_theme().duplicate() as Theme
 	dialog.theme.set_stylebox("panel","AcceptDialog",Design.panel(Design.VIOLET))
 	dialog.title = "Переговоры о контракте"+" · "+ClubNames.club_display_name(str(offer["tag"]))
@@ -540,7 +542,7 @@ static func _negotiation_dialog(ui,offer: Dictionary) -> void:
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.close_requested.connect(dialog.queue_free)
 	ui.add_child(dialog)
-	dialog.popup_centered(Vector2i(560,380))
+	DecisionUI.form(dialog,content,"HLTV   /   ПЕРЕГОВОРЫ",DecisionUI.BLUE,565)
 
 static func _dialog_note(ui,parent: Control,message: String,strong: bool = false) -> void:
 	var label: Label = ui._label(message,13,Design.WHITE if strong else Design.MUTED,strong)

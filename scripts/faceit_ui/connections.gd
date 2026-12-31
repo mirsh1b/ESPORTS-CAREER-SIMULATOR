@@ -421,4 +421,4 @@ static func _open_connections(ui,id: String,kind: String) -> void:
 	next.pressed.connect(func(): render.call(int(body.get_meta("connection_page",0))+1))
 	render.call(0)
 	var viewport: Vector2=ui.get_viewport_rect().size
-	window.popup_centered(Vector2i(mini(710,int(viewport.x*0.94)),mini(720,int(viewport.y*0.91))))
+	window.popup_centered(Vector2i(mini(710,int(viewport.x*0.94)),mini(440 if snapshots[kind]["rows"].is_empty() else 720,int(viewport.y*0.91))))

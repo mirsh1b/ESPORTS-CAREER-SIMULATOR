@@ -28,6 +28,9 @@ static func open(ui: Control) -> void:
 	# Both actions can cross midnight. Only sleep earns sleep credit.
 	var dialog := Window.new()
 	dialog.name = "RestOptions"
+	dialog.borderless=true
+	dialog.transparent_bg=true
+	dialog.set_meta(&"decision_surface",true)
 	dialog.title = "Отдых"
 	dialog.transient = true
 	dialog.exclusive = true
@@ -42,6 +45,7 @@ static func open(ui: Control) -> void:
 	shell.border_width_left=2
 	shell.border_width_right=2
 	shell.set_content_margin_all(0)
+	shell.border_width_top=3
 	surface.add_theme_stylebox_override("panel",shell)
 	dialog.add_child(surface)
 	var margin := MarginContainer.new()
@@ -242,6 +246,7 @@ static func open(ui: Control) -> void:
 		freshness.text=("Свежесть: %.0f%% → ≈%.0f%%")%[Form.freshness(condition),predicted_freshness]
 		fresh_bar.value=predicted_freshness
 		strain_forecast.text=("Переутомление: %.1f → %.1f / 60  (−%.1f)" if ui.ui_language=="ru" else "Overload: %.1f → %.1f / 60  (−%.1f)")%[Form.strain(condition),after_strain,maxf(0.0,Form.strain(condition)-after_strain)]
+		strain_forecast.text=strain_forecast.text.trim_suffix("  (−0.0)")
 		RecoveryMeter.paint_bar(strain_bar,after_strain)
 		break_note.text=("Перерыв сбросит серию матчей.") if minutes>=Calendar.REST_MINUTES else ("Короткая пауза не сбрасывает серию матчей.")
 	slider.value_changed.connect(update_duration)
@@ -269,7 +274,7 @@ static func open(ui: Control) -> void:
 		speed_button.tooltip_text=("Без искусственной задержки") if speed==0 else "×%d"%speed
 		speed_choice.add_child(speed_button)
 		speed_button.set_pressed_no_signal(speed==int(speed_choice.get_meta("selected_speed")))
-	var info: Label = ui._label("Мир продолжает жить во время отдыха. Короткий отдых не заменяет сон.",12,MUTED,false)
+	var info: Label = ui._label("Во время отдыха игра продолжается. Чтобы восполнить недосып, выбери «Поспать».",12,MUTED,false)
 	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(info)
 	var actions := HBoxContainer.new()
@@ -288,7 +293,7 @@ static func open(ui: Control) -> void:
 		ui._calendar_rest_for(minutes, speed),true)
 	confirm.name = "RestConfirm"
 	confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	confirm.custom_minimum_size.y = 44
+	confirm.custom_minimum_size.y = 50
 	confirm.size_flags_stretch_ratio=1.8
 	confirm.add_theme_stylebox_override("normal",ui._make_style(Color("#246e70"),accent,7))
 	confirm.add_theme_stylebox_override("hover",ui._make_style(Color("#32878a"),accent,7))
@@ -322,4 +327,4 @@ static func open(ui: Control) -> void:
 	dialog.window_input.connect(func(event: InputEvent):
 		if event.is_action_pressed("ui_cancel"): cancel.call())
 	var viewport_size: Vector2=ui.get_viewport_rect().size
-	dialog.popup_centered(Vector2i(mini(540, int(viewport_size.x*0.92)),mini(590,int(viewport_size.y*0.90))))
+	dialog.popup_centered(Vector2i(mini(628, int(viewport_size.x*0.92)),mini(780,int(viewport_size.y*0.90))))

@@ -251,7 +251,7 @@ static func open_calendar_duel(ui,last: Dictionary) -> void:
 	var host: Control=ui.page_container
 	if not is_instance_valid(host) or not host.is_inside_tree() or host.has_node("AimCalendarDuelReport") or host.has_node("DMVisitReport"): return
 	var available := host.get_viewport_rect().size
-	var area := Vector2i(mini(760,int(available.x*0.93)),mini(735,int(available.y*0.88)))
+	var area := Vector2i(mini(760,int(available.x*0.93)),mini(348 if round_report(last).is_empty() else 735,int(available.y*0.88)))
 	var dialog := AcceptDialog.new()
 	dialog.name="AimCalendarDuelReport"
 	dialog.title="AIM HUB   /   Разбор дуэли"

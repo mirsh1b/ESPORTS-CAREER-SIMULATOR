@@ -1,5 +1,7 @@
 extends "res://scripts/cybershoke_ui/kit.gd"
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 static func _build_coach(ui,root: Control,s: Dictionary) -> void:
 	var c: Dictionary=ui.career
 	var wallet := Contracts.state(c)
@@ -247,7 +249,7 @@ static func _coach_programme(ui,root: Control,r: Dictionary) -> void:
 		confirm.dialog_text="С %s по %s заменятся только задания DM.\nВ дни восстановления DM не запланирован. Остальные\nзанятия и недельный шаблон сохранятся.\nАвторежим запускается отдельно и требует активный COACH."%[Calendar.date_text(today),Calendar.date_text(today+6)]
 		confirm.confirmed.connect(Callable(ui,"_dm_coach_week").bind(today,programme.duplicate(),str(r["weapon"]),str(r["style"])))
 		panel.add_child(confirm)
-		var apply := studio_button(panel,"Записать неделю DM в календарь  ›",Callable(confirm,"popup_centered"),"DMCoachApplyWeek",true)
+		var apply := studio_button(panel,"Записать неделю DM в календарь  ›",func(): DecisionUI.ask(confirm,"CYBERSHOKE   /   DM",DecisionUI.MINT,"Сохранить",560),"DMCoachApplyWeek",true)
 		apply.disabled=ui.activity_busy or ui.match_busy or ui.planner_running
 		var note := "Восстановление: день без DM. Авторежим запускается отдельно."
 		if CareerDM.expires_at(Contracts.state(ui.career))<(today+6)*1440:

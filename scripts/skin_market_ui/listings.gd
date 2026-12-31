@@ -1,5 +1,7 @@
 extends RefCounted
 
+const DecisionUI = preload("res://scripts/decision_ui.gd")
+
 const State = preload("res://scripts/skin_market_ui/state.gd")
 
 var scene: State
@@ -68,7 +70,7 @@ func _open_listing(id: String) -> void:
 	scene.listing_price.value=price
 	scene.listing_dialog.title="Выставить: "+str(State.Market.item(id).get("name",id))
 	_update_listing_demand()
-	scene.listing_dialog.popup_centered()
+	DecisionUI.form(scene.listing_dialog,scene.listing_price.get_parent(),"SKIN MARKET   /   МОЙ ЛОТ",DecisionUI.LIME)
 
 func _update_listing_demand() -> void:
 	if scene.listing_id.is_empty() or not is_instance_valid(scene.listing_demand): return

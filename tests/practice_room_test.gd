@@ -430,6 +430,76 @@ func _manual_checkin(original: Dictionary,slot: Dictionary) -> void:
 		print("PASS rest interrupted at scrim join=",join," minute=",c.calendar.minute)
 	game.career=original
 
+func _home_checkin(booked: Dictionary) -> void:
+	var layer:=CanvasLayer.new()
+	layer.layer=Prompt.MODAL_LAYER-1
+	layer.process_mode=Node.PROCESS_MODE_PAUSABLE
+	game.add_child(layer)
+	var host:=preload("res://apartment_preview/career_room.gd").new()
+	host.resuming_slot=true
+	game.career=booked.duplicate(true)
+	game.startup_complete=true
+	game.clock_speed=5.
+	game.room_open=false
+	preload("res://scripts/role_choice.gd").choose(game.career,"RIFLER")
+	layer.add_child(host)
+	var player=host.actor
+	assert(host.state=="room" and host._room_clock and player.mode=="busy")
+	var slot:Dictionary=Room.upcoming(game.career)[0]
+	var trigger:=Callable(game.clock_advance,"_scrim_prompt")
+	trigger.call("REMINDER",slot,"",null)
+	var dialog=game.get_node("ScrimCheckIn")
+	var pose:Vector3=player.camera.global_position
+	await physics_frame
+	await physics_frame
+	assert(dialog.layer>layer.layer and dialog._owns_modal_input())
+	assert(host.room_view.gui_disable_input and not player.can_process())
+	assert(player.camera.global_position==pose)
+	dialog.find_child("ScrimAcknowledge",true,false).pressed.emit()
+	await process_frame
+	assert(player.can_process() and not host.room_view.gui_disable_input and host.state=="room")
+	print("PASS apartment reminder pauses and resumes the rising animation")
+	for join in [false,true]:
+		var c:=booked.duplicate(true)
+		preload("res://scripts/role_choice.gd").choose(c,"RIFLER")
+		game.career=c
+		c.calendar.minute=slot.start-3
+		game.clock_idle.run_clock_step(3)
+		var deadline:=Time.get_ticks_msec()+15000
+		while not game.has_node("ScrimCheckIn") and Time.get_ticks_msec()<deadline: await process_frame
+		dialog=game.get_node("ScrimCheckIn")
+		assert(game.clock_step_active and host.room_view.gui_disable_input)
+		var key:=InputEventKey.new()
+		key.keycode=KEY_F6
+		key.pressed=true
+		root.push_input(key)
+		assert(host.state=="room")
+		if not join:
+			var decline=dialog.find_child("ScrimDecline",true,false)
+			decline.pressed.emit()
+			assert(dialog.visible and not player.can_process())
+			decline.pressed.emit()
+		else:
+			host._desktop().set_pc_power(false)
+			dialog.find_child("ScrimConfirm",true,false).pressed.emit()
+			assert(host.state=="computer" and game.can_process() and not host.room_panel.visible)
+			assert(player.global_position.is_equal_approx(player.station("desk").approach))
+			assert(player.mode=="walk" and player.phase=="" and player.pc_state()=="on")
+			assert(game.clock_speed==5. and not game.clock_running and not game.clock_idle.apartment_clock)
+			assert(game.scrim_live!=null and game.page_container.has_node("ScrimLive"))
+			game.fixed_page_bar.find_child("ScrimBack",true,false).pressed.emit()
+		while game.clock_step_active and Time.get_ticks_msec()<deadline: await process_frame
+		await process_frame
+		assert(not game.clock_step_active and Room.upcoming(c).is_empty())
+		assert(c.team_life.scrim_log[0].state==("PLAYED" if join else "MISSED"))
+		assert(c.calendar.energy==(80 if join else 100))
+		if join: host._return_to_room()
+		assert(host.state=="room" and player.can_process() and not host.room_view.gui_disable_input)
+		assert(game.clock_running and game.clock_idle.apartment_clock)
+		print("PASS apartment check-in join=",join," energy=",c.calendar.energy," minute=",c.calendar.minute)
+	host._open_computer()
+	layer.free()
+
 func _run() -> void:
 	_odd_pool()
 	var c := GameData.fresh_career()
@@ -521,6 +591,7 @@ func _run() -> void:
 	game._build_shell()
 	game.faceit_workspace=true
 	await _manual_checkin(c,slot)
+	var booked:=c.duplicate(true)
 	calendar.minute=569
 	await Room.Calendar.advance(c,32,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),_prompt)
 	assert(events==[["REMINDER",570],["CHECKIN",600],["LIVE",600]])
@@ -567,6 +638,7 @@ func _run() -> void:
 	assert(desk.find_children("*","OptionButton",true,false).is_empty())
 	assert(desk.find_children("*","Button",true,false).size()==1)
 	s.contract=deal
+	await _home_checkin(booked)
 	game.page_container.free()
 	game.free()
 	_npc(c)

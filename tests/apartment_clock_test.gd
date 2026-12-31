@@ -55,7 +55,7 @@ func _run() -> void:
 	game.clock_speed=5.
 	host.back.pressed.emit()
 	while host.state=="return_wait": await process_frame
-	assert(host.state=="room" and game.clock_running and game.clock_speed==1.)
+	assert(host.state=="room" and game.clock_running and game.clock_speed==1. and game.clock_idle.apartment_clock)
 	assert(not game.can_process() and game.clock_idle.can_process())
 	var began:=Time.get_ticks_msec()
 	print("ROOM CLOCK START ",start," NPC ",c.faceit_players.size())
@@ -67,7 +67,7 @@ func _run() -> void:
 		await process_frame
 	var elapsed:=Time.get_ticks_msec()-began
 	var advanced:int=game._live_page_stamp()-start
-	assert(advanced==12 and elapsed>=2000)
+	assert(advanced==12 and elapsed>=11500)
 	assert(c.calendar.awake_minutes==awake+advanced and c.calendar.alert_minutes==120-advanced)
 	assert(c.delivery_order.arrival==arrival and c.delivery_order.rang and not c.delivery_order.has("waited"))
 	var rounds:=int(c.live_faceit.completed_rounds)
@@ -80,11 +80,52 @@ func _run() -> void:
 	host._open_computer()
 	while host.state=="leaving": await process_frame
 	assert(host.state=="computer" and not game.clock_step_active and not game.clock_running and game.clock_speed==5.)
+	assert(not game.clock_idle.apartment_clock)
 	var end:int=game._live_page_stamp()
 	assert(end==start+15)
 	await create_timer(.8).timeout
 	assert(game._live_page_stamp()==end)
-	print("PASS apartment x1 simulation, courier and F6 boundary, stamp=",end)
+	print("PASS apartment 1 min/s simulation, courier and F6 boundary, stamp=",end)
+	await _mix_at_fridge(game,host)
 	game.queue_free()
 	await process_frame
 	quit()
+
+func _mix_at_fridge(game,host) -> void:
+	host._return_to_room()
+	var player=host.actor
+	var fridge:Dictionary=player.station("fridge")
+	player.global_position=fridge.approach
+	player._eye=player.global_position+Vector3.UP*1.6
+	player._angles=player.Poses.direction(player._eye,fridge.target)
+	player._update_view()
+	assert(player.perform("fridge"))
+	for i in 200:
+		if player.phase=="open": break
+		await physics_frame
+	assert(player.phase=="open")
+	var fixture:={"team":"Микс","title":"Прак","details":"Одна карта","maps":1,"cup":false,"energy":80,"cost":20}
+	game.clock_advance._mix_prompt(fixture,true,"")
+	var dialog=game.get_node("MixMatchPrompt")
+	host.CareerModal.notice(game,"Проверка","Второе окно")
+	await process_frame
+	game.get_node("CareerNotice")._confirm()
+	await process_frame
+	assert(dialog._owns_modal_input() and not player.can_process())
+	dialog.find_child("MixMatchPromptAcknowledge",true,false).pressed.emit()
+	await process_frame
+	assert(host.state=="room" and player.can_process())
+	game.clock_advance._mix_prompt(fixture,false,"Мало энергии")
+	game.get_node("MixMatchPrompt").find_child("MixMatchPromptContinue",true,false).pressed.emit()
+	await process_frame
+	assert(host.state=="room" and not host.room_view.gui_disable_input)
+	print("PASS apartment stacked dialogs, mix reminder and blocked match")
+	game.clock_advance._mix_prompt(fixture,false,"")
+	game.get_node("MixMatchPrompt").find_child("MixMatchPromptJoin",true,false).pressed.emit()
+	assert(host.state=="computer" and player.mode=="walk" and player.phase.is_empty())
+	assert(host.courier.kitchen.apt_available("open") and game.clock_speed==5.)
+	assert(player.global_position.is_equal_approx(player.station("desk").approach))
+	host._return_to_room()
+	await physics_frame
+	assert(player.can_process() and not host.room_view.gui_disable_input and player.perform("desk"))
+	print("PASS mix check-in interrupts fridge safely and restores desk interaction")

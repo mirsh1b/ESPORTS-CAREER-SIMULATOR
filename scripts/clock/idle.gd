@@ -9,6 +9,7 @@ const MAX_BATCH_US := 4000
 const IDLE_DISPLAY_BATCH := 3 # Display budget, never used to advance the career.
 
 var ui: Control
+var apartment_clock := false
 # Read-only display cursor for committed idle time. Never saved or fed into game logic.
 var _minute_shown := -1
 var _minute_committed := -1
@@ -94,8 +95,10 @@ func _admit_step(delta: float,quantum: int) -> bool:
 	var available:=not (other_activity or is_instance_valid(ui.role_choice_window) or ui.has_node("RestOptions"))
 	var interval:=0.0
 	if ui.clock_running and available and not ui.close_requested:
-		interval=ClockRates.step_interval(quantum,ui.clock_playback.normalize_ordinary_clock())
-		if interval>0.0:
+		# One real second per game minute at home. Keep the same ordered
+		# calendar steps and never bank time while waiting for a decision.
+		interval=float(quantum) if apartment_clock else ClockRates.step_interval(quantum,ui.clock_playback.normalize_ordinary_clock())
+		if interval>0.0 and not (apartment_clock and ui.clock_step_active):
 			ui.clock_accumulator=minf(ui.clock_accumulator+delta,interval*2.0)
 	# Do not checkpoint or exit while a cooperative calendar mutation is in flight.
 	if not other_activity and not ui.clock_step_active:
@@ -191,7 +194,7 @@ func begin_idle_minutes() -> void:
 		_minute_shown=IdleDisplayEnvelope.accept_commit(_minute_shown,start)
 		_minute_committed=start
 		_minute_next_us=0
-	var nominal := 0 if is_zero_approx(ui.clock_speed) else roundi(1000000.0/ClockRates.CLOCK_MINUTES_PER_SECOND/ui.clock_speed)
+	var nominal := 1000000 if apartment_clock else roundi(1000000.0*ClockRates.step_interval(1,ui.clock_speed))
 	if not fresh and _minute_nominal_us==nominal: return
 	# A speed switch changes the pacing wait, not the cost of the same work.
 	# Retain the measured work and the minutes already earned on this run.

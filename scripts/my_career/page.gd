@@ -1,6 +1,7 @@
 extends "res://scripts/my_career/kit.gd"
 
 const SkillTriangle=preload("res://scripts/my_career/skill_triangle.gd")
+const HLTV=preload("res://scripts/hltv_teams/kit.gd")
 const Trend=preload("res://scripts/my_career/trend.gd")
 const UI=preload("res://scripts/interface_ui.gd")
 const TABS:=["Обзор","Характеристики","Состояние","Карты и роли","Матчи","Другие режимы","Досье"]
@@ -53,6 +54,7 @@ func build(owner_ui:Control) -> void:
 
 func _signature() -> Dictionary:
 	var c:=account
+	var dev:Dictionary=c.get("development",{})
 	var s:Dictionary=c.get("condition",{})
 	var life:Dictionary=c.get("team_life",{})
 	var club:=preload("res://scripts/team_life.gd").own_key(c)
@@ -62,7 +64,10 @@ func _signature() -> Dictionary:
 		R.SCRIMS:[c.get("day"),club,life.get("scrim_log",[]).size(),life.get("teams",{}).get(club,{}).get("scrims")],
 		R.AIM:[c.get("aim_hub",{}).get("played"),c.get("aim_hub",{}).get("elo")],
 		R.DM:[c.get("cybershoke",{}).get("personal",{}).get("sessions"),c.get("cybershoke",{}).get("history",[]).size()],
-		"profile":[hash(c.get("development",{}).get("attributes",{})),c.get("skill"),c.get("preferred_role"),c.get("calendar",{}).get("energy"),s.get("fatigue"),s.get("form"),
+		"development":[hash(dev.get("attributes",{})),hash(dev.get("maps",{})),hash(c.get("role_skills",{})),dev.get(Profile.ProGame.KEY),
+			dev.get("potential"),hash(dev.get("attribute_caps",{})),dev.get("consistency"),dev.get("peak_age"),dev.get("peak_ovr"),dev.get("age_exact"),
+			dev.get("age_day"),dev.get("training_start_day"),dev.get("training_units"),dev.get("training_sessions")],
+		"profile":[c.get("skill"),c.get("preferred_role"),c.get("calendar",{}).get("energy"),s.get("fatigue"),s.get("form"),
 			s.get("confidence"),c.get("dynamic_career",{}).get("motivation"),c.get("pro_career",{}).get("balance"),c.get("player_portrait")]
 	}
 
@@ -261,22 +266,79 @@ func _overview() -> float:
 	var condition:=box(page,x2+col+20,next,col,338)
 	heading(condition,"Состояние","heart","Подробнее",_switch.bind(2))
 	bars(condition,data.condition.slice(0,5),29,71,col-58,242)
-	var maps:=box(page,margin,next+358,left,292)
-	heading(maps,"Знание карт","map","Карты и роли",_switch.bind(3))
-	_maps(maps)
+	var half:=(left-20)/2
+	_professional(box(page,margin,next+358,half,292))
+	_development(box(page,margin+half+20,next+358,half,292))
 	var last:=next+358 if wide else next+670
-	var recent:=box(page,x2,last,width-left-20 if wide else width,292)
+	_maps_and_roles(box(page,x2,last,col,292))
+	var recent:=box(page,x2+col+20,last,col,292)
 	var noun:String=["матчи","карты","праки","сессии","дуэли"][mode]
 	if summary.get("daily",false): noun="записи"
 	heading(recent,"Последние "+noun,"clock","Все "+noun,_switch.bind(4))
 	_table(recent,66,4,false)
 	return last+292
 
-func _maps(parent:Control,vertical:bool=false) -> void:
-	var w:=(parent.size.x-106)/5 if not vertical else parent.size.x-58
+func _professional(panel:Panel) -> void:
+	panel.name="ProGameLevel"
+	var w:=panel.size.x-58
+	var level:float=data.pro_level
+	HLTV.icon(panel,"a_rank",29,29,25,HLTV.GOLD)
+	txt(panel,"Уровень про-игры",65,24,w-36,35,26,INK,true)
+	var score:=metric(panel,data.growth[3],29,67,w,86)
+	txt(score,data.growth[3][1],0,0,100,55,43,HLTV.GOLD,true)
+	var offset:=display_font(43).get_string_size(data.growth[3][1],HORIZONTAL_ALIGNMENT_LEFT,-1,43).x+9
+	txt(score,"/ %.0f"%Profile.ProGame.CAP,offset,10,52,44,21,SUB)
+	var status:=txt(score,Profile.ProGame.label(level,true),offset+59,5,w-offset-59,48,19,INK,true,END)
+	K.fit(status,status.size.x,19,15)
+	var track:=box(score,0,66,w,10,LINE,CLEAR,5)
+	if level>0: box(track,0,0,w*level/Profile.ProGame.CAP,10,HLTV.GOLD,CLEAR,5)
+	txt(panel,"Штраф на официальных картах",29,158,w,32,18,SUB)
+	var chip:=(w-20)/3
+	for i in data.penalties.size():
+		var item:Array=data.penalties[i]
+		var tint:=WIN if item[1]=="0%" else LOSS
+		var b:=metric(panel,item,29+i*(chip+10),201,chip,63)
+		b.add_theme_stylebox_override("normal",K.skin(Color(tint,0.08),Color(tint,0.22),8))
+		txt(b,item[0].get_slice(" ",1),10,0,32,63,18,INK,true)
+		txt(b,item[1],42,0,chip-52,63,22,tint,true,END)
+
+func _development(panel:Panel) -> void:
+	heading(panel,"Развитие","up","Все навыки",_switch.bind(1))
+	var w:=panel.size.x-58
+	var items:=[data.growth[1],data.growth[2],data.growth[6],data.training[0],data.growth[7]]
+	for i in items.size():
+		var d:Array=items[i]
+		var row:=metric(panel,d,29,67+i*41,w,41)
+		if i: box(row,0,0,w,1,LINE,CLEAR,0)
+		txt(row,d[0],0,0,w-100,41,20)
+		txt(row,d[1],w-100,0,100,41,21,A,true,END)
+
+func _maps_and_roles(panel:Panel) -> void:
+	heading(panel,"Карты и роли","map","Подробнее",_switch.bind(3))
+	var w:=(panel.size.x-94)/2
+	for i in 5:
+		var y:=69+i*41
+		var d:Array=data.maps[i]
+		var b:=metric(panel,d,29,y,w,36)
+		var frame:=box(b,0,0,w,36,K.PANEL,CLEAR,6)
+		frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
+		var art:=picture(frame,Art.map_art(d[0]),0,0,w,36)
+		gradient(art,[Color("#060f1c81"),Color("#070f1be3")],[0.0,1.0])
+		txt(frame,d[0],10,0,w-60,36,18,INK,true)
+		txt(frame,d[1],w-50,0,40,36,20,A,true,END)
+		var role:Array=data.roles[i]
+		var row:=metric(panel,role,65+w,y,w,36)
+		txt(row,role[0],0,-2,w-48,28,18)
+		txt(row,role[1],w-48,-2,48,28,20,BLUE,true,END)
+		box(row,0,29,w,4,LINE,CLEAR,2)
+		if role[1]!=R.EMPTY and float(role[1])>0:
+			box(row,0,29,w*minf(1.0,float(role[1])/100.0),4,BLUE,CLEAR,2)
+
+func _maps(parent:Control) -> void:
+	var w:=parent.size.x-58
 	for i in 5:
 		var d:Array=data.maps[i]
-		var b:=metric(parent,d,29 if vertical else 29+i*(w+12),78+i*134 if vertical else 78,w,122 if vertical else 189)
+		var b:=metric(parent,d,29,78+i*134,w,122)
 		var frame:=box(b,0,0,w,b.size.y,K.PANEL,CLEAR,10)
 		frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
 		var art:=picture(frame,Art.map_art(d[0]),0,0,w,b.size.y)
@@ -337,11 +399,14 @@ func _art(r:Dictionary) -> Texture2D:
 
 func _table(panel:Panel,y:float,count:int,full:bool) -> void:
 	var w:=panel.size.x-58
+	var compact:=not full and w<720
 	var labels:=["Карта","Счёт","У / С","Рейтинг","Соперник" if mode==R.SCRIMS else ("Турнир" if mode==R.HLTV else "ELO")]
 	var fractions:=[0.0,0.302,0.495,0.688,0.875,1.0]
 	if full:
 		labels=["Дата","Карта","Счёт","У / С","ADR","HS","Рейтинг","ELO" if mode==R.FACEIT else "Соперник"]
 		fractions=[0.0,0.135,0.328,0.438,0.538,0.641,0.73,0.845,1.0]
+	elif compact and mode in [R.HLTV,R.SCRIMS]:
+		fractions=[0.0,0.22,0.37,0.55,0.73,1.0]
 	elif mode==R.SCRIMS:
 		fractions=[0.0,0.26,0.42,0.59,0.76,1.0]
 	if mode==R.DM:
@@ -387,14 +452,19 @@ func _table(panel:Panel,y:float,count:int,full:bool) -> void:
 			var key:String=labels[i]
 			var align:=HORIZONTAL_ALIGNMENT_LEFT if key=="Карта" or i==0 or (mode==R.AIM and key=="Соперник") else (END if i==labels.size()-1 else MID)
 			if j>=0 and (key=="Карта" or (mode==R.AIM and key=="Соперник")) and not summary.rows[first+j].get("daily",false):
-				picture(row,_art(summary.rows[first+j]),x,(h-30)/2,62,30)
-				x+=76
-				cw-=76
+				if not compact or cw>=130:
+					var thumb:=Vector2(36,24) if compact else Vector2(62,30)
+					var indent:=thumb.x+(9 if compact else 14)
+					picture(row,_art(summary.rows[first+j]),x,(h-thumb.y)/2,thumb.x,thumb.y)
+					x+=indent
+					cw-=indent
 			var ink:=SUB if j<0 else (color if key in ["Счёт","ELO"] else INK)
 			var value:=txt(row,cells[i],x,0,cw,h,16 if j<0 else 19,ink,j>=0 and key in ["Счёт","Рейтинг","K/D"],align)
 			if j>=0: K.fit(value,cw,19,15)
+			elif compact: K.fit(value,cw,16,13)
 	if summary.rows.is_empty():
-		txt(panel,"За этот период нет результатов · "+R.SOURCES[mode],25,y+58,w,66,21,SUB,false,MID)
+		var empty:=txt(panel,"За этот период нет результатов · "+R.SOURCES[mode],29,y+58,w,66,21,SUB,false,MID)
+		K.fit(empty,w,21,15)
 
 func _match(idx:int) -> void:
 	var r:Dictionary=summary.rows[idx]
@@ -524,7 +594,7 @@ func _details() -> float:
 			_side(panel,groups[i][2])
 		elif tab==3 and i==0:
 			heading(panel,"Знание карт","map")
-			_maps(panel,true)
+			_maps(panel)
 		else:
 			_section(panel,groups[i][0],groups[i][1],groups[i][2])
 	return top+height+(height+20 if cols==2 else 0)
@@ -605,15 +675,16 @@ func _search() -> void:
 		for section in sections:
 			if section[0] in ["Подготовка","Победы на картах"]: continue
 			for d in section[2]: index.append([i,section[0],d])
+	for d in data.penalties: index.append([0,"Уровень про-игры",d])
 	field.text_changed.connect(_filter.bind(list,index))
 	_filter("",list,index)
 
 func _filter(query:String,list:Control,index:Array) -> void:
 	clear_children(list)
-	var q:=query.to_lower().strip_edges()
+	var q:=query.to_lower().strip_edges().replace("про-уровень","уровень про-игры").replace("-"," ")
 	for entry in index:
 		var d:Array=entry[2]
-		if not (str(entry[1])+" "+d[0]+" "+d[2]).to_lower().contains(q): continue
+		if not (str(entry[1])+" "+d[0]+" "+d[2]).to_lower().replace("-"," ").contains(q): continue
 		var b:=action(list,"Found",d[0],0,0,660,144,_jump.bind(entry[0],d[0],entry[1]))
 		b.custom_minimum_size.y=144
 		txt(b,entry[1],8,5,660,25,16,SUB)

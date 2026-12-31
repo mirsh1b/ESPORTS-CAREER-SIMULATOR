@@ -3,6 +3,7 @@ extends RefCounted
 const R = preload("res://scripts/my_career/results.gd")
 const Age = preload("res://scripts/player_age_ui.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
+const ProGame = preload("res://scripts/pro_game_skill.gd")
 const Form = preload("res://scripts/player_form.gd")
 const Names = preload("res://scripts/game_data.gd")
 const Followers = preload("res://scripts/faceit_followers.gd")
@@ -41,9 +42,11 @@ const LEGEND := [
 		["OVR","Среднее десяти базовых навыков. Форма, энергия и ELO в него не входят."],
 		["Потенциал","Верхняя граница развития общего навыка. Рост зависит от возраста и практики."],
 		["Стабильность","Чем выше показатель, тем меньше разброс уровня игры от матча к матчу."],
-		["Про-уровень","Опыт игры на профессиональной сцене. Смягчает штраф за непривычный уровень соперников."],
+		["Уровень про-игры","Чем выше уровень, тем меньше штраф на профессиональной сцене. Праки, просмотры и кубки дают опыт до %.0f. Дальше нужны официальные карты." % ProGame.PRACTICE_CAP],
 		["Пик OVR","Наивысший базовый OVR за карьеру."],
-		["Тренировки","Число записанных тренировочных сессий за карьеру."]
+		["Тренировки","Число записанных тренировочных сессий за карьеру."],
+		["Потолок OVR","Максимальный OVR в текущем возрасте с учётом потенциала. С возрастом потолок меняется."],
+		["XP в день","Средний темп набора тренировочного опыта с начала тренировок. В расчёте учитывается минимум 90 дней."]
 	],
 	[
 		["Mirage","Знание карты помогает играть на ней. Доля побед в матчах считается отдельно."],
@@ -67,7 +70,7 @@ const LEGEND := [
 		["Баланс","Доступные деньги на покупки и расходы в карьере."]
 	],
 	[
-		["Прогноз пика","Возраст, в котором ожидается пик развития. Реальный уровень зависит от практики."],
+		["Возраст пика, лет","Прогноз пика развития. Реальный уровень к этому возрасту зависит от практики."],
 		["Нагрузка за день","Учитывает матчи и тренировки за игровой день. При большой нагрузке новые занятия дают меньше опыта."],
 		["Последний прирост","Изменение общего навыка за последнее записанное занятие."],
 		["Влияние формы","Суммарная поправка за форму, уверенность, усталость, переутомление, недосып и здоровье."],
@@ -108,6 +111,14 @@ static func group(index:int,values:Array) -> Array:
 		entries.append([pair[0],text,pair[1]])
 	return entries
 
+static func _penalties(level:float) -> Array:
+	var items: Array=[]
+	for tier in ["T3","T2","T1"]:
+		var loss:=roundi((1.0-ProGame.multiplier(level,tier))*100.0)
+		var value:="−%d%%"%loss if loss>0 else "0%"
+		items.append(["Штраф "+tier,value,"Снижение игровой силы на официальных картах "+tier+" из-за нехватки опыта. Чем выше уровень про-игры, тем меньше штраф."])
+	return items
+
 static func read(c: Dictionary) -> Dictionary:
 	var day:=int(c.get("day",1))
 	var dev: Dictionary=c.get("development",{})
@@ -132,8 +143,14 @@ static func read(c: Dictionary) -> Dictionary:
 	var condition:=group(2,[c.get("calendar",{}).get("energy"),physical.get("form"),physical.get("confidence"),
 		physical.get("fatigue"),Form.ControllerRules.motivation(c),Form.strain(physical),
 		R.fmt(physical.get("sleep_debt",0),1)+" ч",injury if not injury.is_empty() else "Нет"])
-	var growth:=group(3,[R.fmt(base,1),dev.get("potential"),dev.get("consistency"),R.fmt(Attributes.ProGame.level(dev),1),
-		R.fmt(dev.get("peak_ovr"),1),dev.get("training_sessions")])
+	var level:=ProGame.level(dev)
+	var ceiling:=R.EMPTY
+	var pace:=R.EMPTY
+	if dev.has_all(["potential","age_exact","peak_age"]): ceiling=R.fmt(Attributes.age_ceiling(dev),1)
+	if dev.has_all(["age_day","training_start_day","training_units"]): pace=R.fmt(Attributes.training_pace(dev),2)
+	var potential:=R.fmt(Attributes.peak_capacity(dev)) if dev.has("potential") else R.EMPTY
+	var growth:=group(3,[R.fmt(base,1),potential,dev.get("consistency"),R.fmt(level,1),
+		R.fmt(dev.get("peak_ovr"),1),dev.get("training_sessions"),ceiling,pace])
 	var personal:=group(6,[age,role_name,team,"До "+R.Calendar.date_text(contract.end) if contract.has("end") else "Нет","$%d"%int(pro.get("balance",0))])
 	var ledger:Dictionary=dev.get("practice_v2",{})
 	var used:=float(ledger.get("used",0)) if int(ledger.get("day",0))==day else 0.0
@@ -149,7 +166,8 @@ static func read(c: Dictionary) -> Dictionary:
 	var has_account:bool=not accounts.has("own") or accounts.own.has(accounts.get("active","main"))
 	return {"name":str(c.get("player_name","Игрок")),"account":str(active.get("name",c.get("player_name",""))) if has_account else "Нет аккаунта","has_account":has_account,
 		"bio":"   ·   ".join([age,role_name,team]),"skills":group(0,skill_values),"roles":group(1,role_values),
-		"condition":condition,"growth":growth,"maps":group(4,map_values),"personal":personal,"training":training}
+		"condition":condition,"growth":growth,"maps":group(4,map_values),"personal":personal,"training":training,
+		"pro_level":level,"penalties":_penalties(level)}
 
 static func network(c:Dictionary) -> Array:
 	var accounts:Dictionary=c.get("faceit_accounts",{})

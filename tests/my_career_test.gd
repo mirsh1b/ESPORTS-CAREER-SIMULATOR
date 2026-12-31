@@ -21,7 +21,8 @@ func _initialize() -> void:
 
 static func sample() -> Dictionary:
 	var c:={"day":1473,"player_name":"mirsh1b","player_portrait":0,"preferred_role":"RIFLER","matches":1246,"elo":2846,
-		"development":{"attributes":{},"maps":{},"potential":99,"peak_ovr":82.4,"consistency":82,"training_sessions":314,"birth_day":-5832},
+		"development":{"attributes":{},"maps":{},"potential":99,"peak_ovr":82.4,"consistency":82,"training_sessions":314,"birth_day":-5832,
+			"age_exact":20.0,"is_player":true,"peak_age":23,"training_units":1460.0,"training_start_day":14,"age_day":1473,"pro_game_xp":82.0},
 		"role_skills":{},"calendar":{"energy":86,"minute":1120},"dynamic_career":{"motivation":89},
 		"condition":{"form":74,"fatigue":19,"strain":6,"confidence":81},"pro_career":{"balance":2480},
 		"match_archive":[],"pro_stats":{"maps":[]}}
@@ -87,9 +88,29 @@ func _practice(c:Dictionary) -> void:
 		assert(R.select({},[],index,-20,Vector2i.ZERO).count==0)
 	print("PASS: личные праки, дуэли AIM, сессии и дневные данные CYBERSHOKE")
 
+func _progression(c:Dictionary) -> void:
+	var player:=Profile.read(c)
+	assert(player.growth[6][1]=="93,0" and player.growth[7][1]=="1,00")
+	assert(player.pro_level==Profile.ProGame.level(c.development))
+	for i in 3:
+		var tier:String=["T3","T2","T1"][i]
+		var loss:=roundi(100*(1-Profile.ProGame.multiplier(player.pro_level,tier)))
+		assert(player.penalties[i][1]==("−%d%%"%loss if loss else "0%"))
+	var rookie:=Profile.read({})
+	assert(rookie.pro_level==0 and rookie.penalties[0][1]=="−19%")
+	assert(rookie.growth[6][1]==R.EMPTY and rookie.growth[7][1]==R.EMPTY)
+	var veteran:=Profile.read({"development":{"pro_game_xp":1200.0}})
+	for item in veteran.penalties: assert(item[1]=="0%")
+	var limited:Dictionary=c.development.duplicate(true)
+	limited.generation_caps_v2=true
+	limited.attribute_caps={"aim":79}
+	assert(Profile.read({"development":limited}).growth[1][1]=="97")
+	print("PASS: уровень про-игры, штрафы, возрастной потолок и темп тренировок")
+
 func _run() -> void:
 	var c:=sample()
 	var copy:Dictionary=c.duplicate(true)
+	_progression(c)
 	var attrs:Dictionary=c.development.attributes.duplicate()
 	var scores:=Page.SkillTriangle.averages(attrs)
 	assert(is_equal_approx(scores[0],88.2) and is_equal_approx(scores[1],242.0/3.0) and scores[2]==70.5)
@@ -190,6 +211,34 @@ func _integration(sample_data:Dictionary) -> void:
 	assert(site!=null and game.active_page=="MY_CAREER")
 	print("SITE ",site.get_global_rect()," viewport ",site.get_viewport_rect())
 	await _capture("career")
+	for d in site.data.roles+site.data.maps+site.data.penalties+site.data.growth.slice(6):
+		assert(site.focus_items.has(d[0]))
+	site.focus_items["Штраф T1"].grab_focus()
+	await _capture("tier_tip")
+	assert(is_instance_valid(site.tip) and site.tip.get_global_rect().end.y<=site.get_viewport_rect().end.y)
+	site.focus_items["Штраф T1"].release_focus()
+	game.career.development.pro_game_xp=0
+	site._refresh()
+	assert(site.data.pro_level==0)
+	await _capture("rookie")
+	game.career.development.pro_game_xp=sample_data.development.pro_game_xp
+	site._refresh()
+	assert(site.data.pro_level>0)
+	site._search()
+	var search:=site.popup.find_child("Query",true,false) as LineEdit
+	search.text_changed.emit("штраф T2")
+	site.popup.find_child("Found",true,false).pressed.emit()
+	await _settle()
+	assert(site.tab==0 and site.focus_items["Штраф T2"].has_focus())
+	site.focus_items["Штраф T2"].release_focus()
+	site._search()
+	search=site.popup.find_child("Query",true,false) as LineEdit
+	search.text_changed.emit("про-уровень")
+	site.popup.find_child("Found",true,false).pressed.emit()
+	await _settle()
+	assert(site.tab==1 and site.focus_items["Уровень про-игры"].has_focus())
+	site._switch(0)
+	await _settle()
 	var triangle:=site.find_child("SkillTriangle",true,false) as Page.SkillTriangle
 	assert(triangle!=null and triangle.rows[0].size()==5 and triangle.rows[1].size()==3 and triangle.rows[2].size()==2)
 	for skill in site.data.skills: assert(site.focus_items.has(skill[0]))

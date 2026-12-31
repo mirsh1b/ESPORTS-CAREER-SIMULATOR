@@ -193,8 +193,12 @@ func _cover() -> void:
 		tube([start,start+Vector3(.002,-rng.randf_range(.005,.012),.002)],.00062,"cotton",STITCH,4)
 	shade(Vector3(0,.4732,5.056),.886,.437,.37,true)
 
+func _pillow_half_width() -> float:
+	return .365
+
 func _pillow() -> void:
 	push(Vector3(.004,.520,5.057),Basis(UP,-.046))
+	var width:=_pillow_half_width()
 	var upper := PackedVector3Array()
 	var lower := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -206,8 +210,11 @@ func _pillow() -> void:
 		var b := float(j)/16.0-1.0
 		for i in 53:
 			var a := float(i)/26.0-1.0
-			var x := .365*a*(1-.055*b*b+.021*sin(b*9.1))
+			var x := width*a*(1-.055*b*b+.021*sin(b*9.1))
 			var z := .205*b*(1-.078*a*a+.015*sin(a*14.0))
+			# Tuck the piped edges between the folded duvet and upholstered
+			# headboard. Do not shift the calibrated centre under the head.
+			z+=.022*smoothstep(.10,.20,-z)-.024*smoothstep(.04,.20,z)
 			var roundness := pow(maxf(0,(1.0-pow(absf(a),2.40))*(1-b*b)),.415)
 			var sx := smoothstep(.64,.99,absf(a))
 			var sy := smoothstep(.63,.99,absf(b))
@@ -226,7 +233,9 @@ func _pillow() -> void:
 			var y := .105*roundness+pinch+dent*roundness+crease
 			var p := Vector3(x,y,z)
 			upper.append(p)
-			lower.append(Vector3(x,-.051*roundness+pinch,z))
+			# The fitted sheet is at .472 m. Flatten only the underside;
+			# preserve the head target, perimeter and pressure weights.
+			lower.append(Vector3(x,maxf(-.0477,-.051*roundness+pinch),z))
 			colors.append(Color("fefffd").lerp(Color("c8c0ab"),.13*(sx+sy)))
 			if i==0: lt.append(p)
 			if i==52: rt.append(p)

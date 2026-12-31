@@ -21,6 +21,9 @@ void fragment() {
 	float edge = (.34*spill(rear,.011)+.14*spill(rear,.10))*smoothstep(.747,.759,p.y);
 	edge += (.19*spill(base,.013)+.097*spill(base,.109))*smoothstep(.073,.083,p.y);
 	edge += .049*spill(p.y-.631,.22)*(1.-smoothstep(.67,.72,p.y));
+	float halo=length(p-vec2(0.,1.134))-.343;
+	edge+=1.36*spill(halo,.021)+.31*spill(halo,.082);
+	ALBEDO*=1.-.52*spill(halo,.042);
 	float left = 1.-smoothstep(.445,.567,abs(p.x+.316));
 	float right = 1.-smoothstep(.225,.335,abs(p.x-.575));
 	float led = left*(.135*spill(p.y-1.517,.083) + .048*spill(p.y-1.55,.235));

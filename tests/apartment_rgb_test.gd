@@ -19,11 +19,29 @@ func _check() -> void:
 		var station:=Station.new()
 		host.add_child(station)
 		var parts:=station._desk.moving_parts
+		station.set_key_weights(Vector4.ONE)
+		station.set_mouse_shift(Vector3(.004,0,.002))
+		station.set_mouse_down(1.)
+		for key in ["W","A","S","D"]:assert(parts[key].position.y<0.)
+		assert(not parts.Mouse.position.is_zero_approx())
+		assert(parts.MouseTrim.get_parent()==parts.Mouse and parts.LeftClick.get_parent()==parts.Mouse)
+		var rotors:=station._desk.tower.rotors
+		assert(not rotors.is_empty())
+		var poses:=[]
+		for fan in rotors:poses.append(fan.basis)
+		station._desk.tower.animate_fans(1.,.04)
+		for i in rotors.size():assert(not rotors[i].basis.is_equal_approx(poses[i]))
 		assert(parts.has("EdgeLights")==(level>=2))
 		assert(parts.has("RGBRemote")==(level==4))
 		assert(not parts.has("Wallpaper") and not parts.Desktop.visible)
 		station.set_pc_power(true)
 		station.advance_pc(3.)
+		if level==2:
+			var panels:ShaderMaterial=station._mats.finishes.mono_frost
+			for enabled in [false,true]:
+				station.set_desk_lamp(enabled)
+				assert(is_equal_approx(panels.get_shader_parameter("lamp"),float(enabled)))
+				assert(parts.Desktop.visible and parts.EdgeLights.visible)
 		var frame:=ImageTexture.create_from_image(Image.create(32,18,false,Image.FORMAT_RGB8))
 		station.set_browser_texture(frame)
 		for weight in [0.,1.,0.]:

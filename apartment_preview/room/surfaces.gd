@@ -47,6 +47,8 @@ const LIGHT_SHADERS:={
 var circuits:Dictionary={}
 const Upholstery:=preload("res://apartment_preview/room/eclipse_upholstery.gdshader")
 const FINISH_SHADERS:={
+	"ridge_print":preload("res://apartment_preview/room/ridge_print.gdshader"),
+	"mono_frost":preload("res://apartment_preview/room/mono_frost.gdshader"),
 	"eclipse_alloy":preload("res://apartment_preview/room/eclipse_alloy.gdshader"),
 	"eclipse_nappa":Upholstery,
 	"eclipse_suede":Upholstery,

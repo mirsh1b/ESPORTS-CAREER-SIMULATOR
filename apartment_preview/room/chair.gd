@@ -74,8 +74,8 @@ func pose(weight: float) -> void:
 	_foam.position.y = .4109*collapse
 	if _volt:
 		var load_back:=smoothstep(.55,1.,1.-free)
-		_lumbar.scale=Vector3(1.+.018*load_back,1.+.01*load_back,1.-.16*load_back)
-		_neck.scale=Vector3(1.+.009*load_back,1.,1.-.09*load_back)
+		_lumbar.scale=Vector3(1.,1.,1.-.16*load_back)
+		_neck.scale=Vector3(1.,1.,1.-.09*load_back)
 	var angle := _travel.length()*free/ROLL_R
 	for i in _wheels.size():
 		var wheel := _wheels[i]

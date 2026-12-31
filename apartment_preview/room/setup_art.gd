@@ -101,17 +101,13 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 	if lv in [2,4]:
 		Mono.keyboard(d,rows,lv==4)
 		return
-	var width:=.449
-	var shift:=(width-.449)*.5
-	var accent:Color=ACCENTS[lv]
-	if lv==1 and d.gear.get("desk")!=1:
+	if lv!=1 or d.gear.get("desk")!=1:
 		d.shade(Vector3(-.035,.75565,.528),.497,.195,.64)
 		d.shade(Vector3(-.035,.7557,.528),.466,.168,.52)
 	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
-	d.box(Vector3(shift,0,0),Vector3(width,.018,.157),"plastic",BLACK,.004)
-	var plate:=Color("111218") if lv==1 else accent
-	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),"rubber" if lv==1 else trim(lv),plate)
-	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),"rubber" if lv==1 else trim(lv),plate)
+	d.box(Vector3.ZERO,Vector3(.449,.018,.157),"plastic",BLACK,.004)
+	d.box(U*.009,Vector3(.443,.002,.149),"rubber" if lv==1 else "metal",Color("111218") if lv==1 else Color("4a405e"))
+	d.box(F*.0788,Vector3(.437,.003,.001),"rubber",BLACK)
 	if lv==1:
 		for s:float in [-1.,1.]:
 			d.box(Vector3(s*.223,0,.001),Vector3(.004,.017,.15),"starter_satin",Color("434552"),.0016)
@@ -121,33 +117,33 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 				d.box(bolt+U*.00083,Vector3(.002,.0002,.00052),"rubber",BLACK)
 		d.box(Vector3(.112,.004,-.082),Vector3(.012,.009,.014),"rubber",BLACK,.003)
 		d.box(Vector3(0,.004,.079),Vector3(.44,.0014,.001),"case_powder",Color("58606d"))
+		# The finish has rubbed through beneath the left hand.
+		for i in 12:
+			var q:=Vector3(-.171+.006*i,.0091,.0755)
+			d.panel(q,R*(.002+.0013*cos(i*2.7)),F*.001-R*.00045,"metal",Color("a39c96"))
 		for i in 3:
 			d.box(Vector3(.169+i*.012,.0108,-.063),Vector3(.006,.001,.002),"keyboard_led" if i==0 else "rubber",Color("566474"))
 	if lv==3:
-		d.box(Vector3(0,-.006,.113),Vector3(.456,.023,.076),"rubber",Color("292532"),.010)
-		d.box(Vector3(0,.009,.078),Vector3(.443,.002,.001),"tournament_light",Tournament.RED)
-		d.box(Vector3(.171,.012,-.066),Vector3(.053,.005,.009),"metal",TITANIUM,.002)
-	var switches:={"W":Vector2(-8.35,-.24),"A":Vector2(-9.10,.76),"S":Vector2(-8.10,.76),"D":Vector2(-7.10,.76)}
+		# Cancel the plate tilt at the wrist pad. Its foot sits on the mat.
+		d.push(Vector3(0,-.005,.112),Basis(R,-.049))
+		d.box(U*.002,Vector3(.45,.005,.07),"rubber",BLACK,.002)
+		d.box(U*.009,Vector3(.451,.014,.069),"mono_weave",Color("3b3647"),.0065)
+		for i in 3:
+			d.panel(Vector3(.18+i*.008,.0161,0),R*.005,F*.021-R*.009,"rubber",Color("9d91b4"))
+		for side:float in [-1.,1.]:
+			d.cylinder(Vector3(-.214,.0158,.026*side),Vector3(.214,.0158,.026*side),.00055,"rubber",TITANIUM,6)
+		d.pop()
+		for i in 24:
+			d.box(Vector3((i-11.5)*.0184,.008,.077),Vector3(.0184,.002,.002),"tournament_light",Tournament.RED.lerp(Tournament.BLUE,i/23.))
+		# Knurled roller over the numpad flanked by three media keys.
+		d.box(Vector3(.178,.011,-.053),Vector3(.068,.004,.015),"rubber",BLACK,.0018)
+		d.cylinder(Vector3(.18,.013,-.053),Vector3(.209,.013,-.053),.005,"metal",TITANIUM,16)
+		for i in 10:
+			d.ring(Vector3(.182+i*.0028,.013,-.053),R,.005,.00055,"metal",Color("8a8aa8"),12,4)
+		for i in 3:
+			d.box(Vector3(.151+i*.011,.014,-.053),Vector3(.009,.004,.009),"plastic",TITANIUM,.0015)
 	for row:Array in rows:
-		var x:=float(row[0])*.0187
-		var z:=float(row[1])*.0192
-		var w:=.0187*float(row[2])-.0017
-		var depth:=.0192*float(row[3])-.0017
-		var y:float=.0147+d.rng.randf_range(-.00024,.00024)
-		if x+w*.5>shift+width*.5:continue
-		var key:String=switches.find_key(Vector2(row[0],row[1])) if Vector2(row[0],row[1]) in switches.values() else ""
-		if not key.is_empty():d._moving_begin(key)
-		var region:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
-		if lv==1:
-			Starter.keycap(d,Vector3(x,y,z),w,depth,region)
-		else:
-			var paint:=accent if not key.is_empty() or w>.09 else (TITANIUM if row[8] else BLACK)
-			d.box(Vector3(x,y,z),Vector3(w,.0105,depth),"plastic",paint,.0016)
-			d.panel(Vector3(x,y+.00533,z),R*(w-.0028),F*(depth-.0028),"keytops",Color.WHITE,region)
-		if lv==3:
-			var light:=Color("ff5487").lerp(Color("ac91ff"),clampf(.5+x*2.,0.,1.))
-			d.box(Vector3(x,y-.0047,z+depth*.5),Vector3(w*.86,.001,.001),"tournament_light",light)
-		if not key.is_empty():d._moving_end()
+		d.Keymap.keycap(d,row,lv,.0147+d.rng.randf_range(-.00024,.00024))
 	d.pop()
 
 static func mouse(d,lv:int) -> void:
@@ -163,16 +159,37 @@ static func mouse(d,lv:int) -> void:
 			var z:=-.044+.088*i/16.
 			var p:Vector3=d._mouse_point(s*PI*.5,z)
 			path.append(p+Vector3(.0005*s,0.,0.))
-		d.tube(path,.0013,trim(lv),col,7)
-		if lv>=3:
-			d.box(Vector3(s*.030,.015,.006),Vector3(.003,.004,.014),"plastic",TITANIUM,.001)
+		var tint:=Tournament.RED if s<0. else Tournament.BLUE
+		d.tube(path,.00115,"tournament_light" if lv==3 else trim(lv),tint if lv==3 else col,7)
+		if lv>1:
+			d.ring(Vector3(s*.0036,.026,-.026),R,.00775,.00059,"setup_rgb" if lv==4 else "tournament_light",Color("74d4ed") if lv==2 else tint,24,6)
+	if lv>=3:
+		for z:float in [-.012,.003]:
+			d.push(d._mouse_point(-1.16,z),Basis(F,-.41))
+			d.box(Vector3.ZERO,Vector3(.004,.006,.013),"metal",TITANIUM,.0015)
+			d.box(-R*.002,Vector3(.001,.002,.008),trim(lv),col,.00045)
+			d.pop()
 	if lv==1:Starter.mouse(d)
 	if lv==2:Mono.mouse(d)
+	if lv==3:
+		# Match the three slashes on the wrist rest to the curved palm grip.
+		for i in 3:
+			var stroke:=PackedVector3Array()
+			for j in 7:
+				stroke.append(d._mouse_point((i-1)*.18+.08-.027*j,.016+.002*j)+U*.00035)
+			d.tube(stroke,.0014,"tournament_light",Tournament.RED.lerp(Tournament.BLUE,i*.5),7)
 	if lv==4:
-		for i in 5:
-			for j in 3:
-				var p:Vector3=d._mouse_point((i-2)*.21,.016+j*.009)
-				d.cylinder(p,p+U*.0006,.0023,"rubber",BLACK,6)
+		# Staggered vents. The normal must follow the shell even at the heel.
+		for j in 5:
+			for i in (6 if j%2 else 5):
+				var arc:=(i-(2.5 if j%2 else 2.))*.24
+				var z:=.011+j*.0068
+				var p:Vector3=d._mouse_point(arc,z)
+				var across:Vector3=d._mouse_point(arc+.01,z)-p
+				var along:Vector3=d._mouse_point(arc,z+.0005)-p
+				var n:=along.cross(across).normalized()
+				d.cylinder(p-n*.0007,p+n*.00036,.00285,"metal",Color("9493ab"),6,.00252)
+				d.cylinder(p+n*.00035,p+n*.0005,.0021,"rubber",BLACK,6)
 	d.pop()
 	d._moving_end()
 	d.moving_parts.MouseTrim.reparent(d.moving_parts.Mouse,false)

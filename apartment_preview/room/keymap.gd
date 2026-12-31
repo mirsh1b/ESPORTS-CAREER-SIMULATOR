@@ -1,5 +1,83 @@
 extends RefCounted
 
+const SWITCHES:={Vector2(-8.35,-.24):"W",Vector2(-9.10,.76):"A",Vector2(-8.10,.76):"S",Vector2(-7.10,.76):"D"}
+
+# Keep both layouts on the same hand targets. The legends, scooped tops and
+# switch skirts belong to the moving mesh, including on a mixed-parts desk.
+static func keycap(d,row:Array,tier:int,y:float) -> void:
+	var coord:=Vector2(row[0],row[1])
+	var key:String=SWITCHES.get(coord,"")
+	var p:=Vector3(coord.x*.0187,y,coord.y*.0192)
+	var w:=float(row[2])*.0187-.0017
+	var depth:=float(row[3])*.0192-.0017
+	var uv:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
+	var action:=not key.is_empty()
+	var enter:bool=coord.x>0. and row[2]==2.25
+	var space:bool=row[2]>5.
+	var arrow:bool=row[4] in [1324,1409,1494] and row[5]>=427
+	var escape:bool=row[4]==19 and row[5]==20
+	var pigment:=Color("38373e")
+	var top:="keytops_dark"
+	var tint:=Color.WHITE
+	match tier:
+		1:
+			top="starter_keys"
+			if action or escape:
+				pigment=Color("973639")
+				tint=Color("852a2b")
+		2:
+			pigment=Color("454b55") if row[8] else Color("26282e")
+			if action or enter or escape:
+				top="keytops"
+				pigment=Color("70b5d3")
+				tint=Color("91e4ff")
+			elif arrow:tint=Color("9ceaff")
+		3:
+			pigment=Color("48405d") if row[8] else Color("211f2e")
+			if action or escape or space or arrow or enter:
+				top="keytops"
+				tint=Color("ff619d").lerp(Color("9096ff"),clampf(.55+p.x*3.,0.,1.))
+				pigment=tint.darkened(.17)
+			else:tint=Color("fff0ff")
+		4:
+			pigment=Color("252636")
+			if not row[8] or enter or escape:
+				top="keytops"
+				if action or escape or enter or arrow:tint=Color("c7b2ff")
+				pigment=tint.darkened(.06)
+	if action:d._moving_begin(key)
+	_sculpt(d,p,w,depth,pigment,top,tint,uv)
+	if tier==1:
+		d.box(p-Vector3.UP*.0046,Vector3(w+.00025,.0013,depth+.00025),"tournament_light",Color("b20d14"))
+	elif tier==3:
+		var light:=Color("ff3576").lerp(Color("7850ff"),clampf(.5+p.x*2.,0.,1.))
+		d.box(p+Vector3(0,-.004,depth*.5),Vector3(w*.86,.0012,.001),"tournament_light",light)
+	if action:d._moving_end()
+
+static func _sculpt(d,p:Vector3,w:float,depth:float,pigment:Color,top:String,tint:Color,uv:Rect2) -> void:
+	var rim:=PackedVector3Array()
+	var colors:=PackedColorArray()
+	for band in [Vector3(.0,-.0052,.45),Vector3(.0005,-.0037,1.),
+			Vector3(.00135,.0042,.89),Vector3(.00188,.00525,1.0)]:
+		for i in 4:
+			var a:=i*PI*.5
+			var c:=p+Vector3(signf(cos(a+.7))*(w*.5-band.x-.001),band.y,
+				signf(sin(a+.7))*(depth*.5-band.x-.001))
+			for j in 3:
+				var t:=a+PI*j*.25
+				rim.append(c+.001*Vector3(cos(t),0,sin(t)))
+				colors.append(pigment.darkened(1.-band.z))
+		rim.append(rim[rim.size()-12])
+		colors.append(colors[-1])
+	d.drape(rim,13,"plastic",pigment,Rect2(0,0,.4,.22),true,colors)
+	var cap:=PackedVector3Array()
+	for j in 3:
+		for i in 5:
+			var u:=i*.5-1.
+			var dip:=.00063*(1.-u*u)*(1.-absf(j-1.))
+			cap.append(p+Vector3((w-.00355)*u*.5,.00525-dip,(depth-.00355)*(j-1)*.5))
+	d.drape(cap,5,top,tint,uv)
+
 # Russian full-size ANSI keycap offsets (key pitches), sizes and atlas windows in pixels.
 # Rows are independent so the sculpted caps leave actual gaps down to the switch plate.
 const KEYS = [

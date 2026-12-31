@@ -13,6 +13,10 @@ func _sew(label:String,pillow:bool) -> void:
 				cloth.colors[i]*=Color("83818b") if absf(d-.307)<.009 else Color("383d4b")*(.7+.3*tuck)
 	super._sew(label,pillow)
 
+func _pillow_half_width() -> float:
+	# Leave both ends of the mattress for the upright pair.
+	return .277
+
 func _frame():
 	var body:=Color("ad9f8c")
 	var welt:=Color("746655")
@@ -20,9 +24,10 @@ func _frame():
 	box(Vector3(0,.067,4.32),Vector3(1.055,.128,1.886),"walnut",Color("43352a"),.011)
 	box(Vector3(0,.16,4.32),Vector3(1.201,.111,2.046),"linen",body,.014)
 	for side:float in [-1.,1.]:
-		push(Vector3(.284*side,.666,5.146),Basis(RIGHT,-.23)*Basis(UP,.055*side))
-		box(Vector3.ZERO,Vector3(.533,.374,.134),"cotton",Color("fff5df"),.065)
-		box(Vector3(-.012*side,-.050,-.114),Vector3(.327,.23,.102),"linen",Color("37383e"),.049)
+		push(Vector3(.421*side,.662,5.156),Basis(RIGHT,.18))
+		box(Vector3.ZERO,Vector3(.238,.382,.134),"cotton",Color("fff5df"),.063)
+		box(Vector3(0,-.111,-.116),Vector3(.208,.204,.102),"linen",Color("37383e"),.048)
+		tube([Vector3(-.061,-.111,-.167),Vector3(.061,-.111,-.167)],.002,"cotton",welt,8)
 		pop()
 	for x in [-.584,.584]:
 		box(Vector3(x,.239,4.317),Vector3(.041,.276,1.996),"linen",body,.015)

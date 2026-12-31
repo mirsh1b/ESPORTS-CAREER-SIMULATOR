@@ -168,21 +168,33 @@ static func wall(d,gear:Dictionary) -> void:
 static func mount(d,p:Vector3,turn:=Basis.IDENTITY,secondary:=false) -> void:
 	var depth:=.101 if secondary else .081
 	var foot:=Vector3(p.x,.755,p.z)-turn.z*depth
+	# A compact, straight foot leaves the switch to its left accessible.
+	# Only the neck and VESA joint follow the angled portrait panel.
+	if secondary:
+		var rail:bool=d.gear.get("desk")==3
+		foot=Vector3(clampf(foot.x,-.482,-.398),.758 if rail else .755,.193 if rail else .147)
 	d.marker("StarterSideStand" if secondary else "StarterMonitorStand",foot)
-	d.push(foot,turn)
-	d.shade(Y*.00054,.245,.144,.62)
-	d.box(Y*.005,Vector3(.197,.010,.115),"rubber",BLACK,.004)
-	d.box(Y*.011,Vector3(.191,.008,.109),"starter_satin",RUBBER,.004)
+	d.push(foot,Basis.IDENTITY if secondary else turn)
+	var width:=.126 if secondary else .197
+	var length:=.094 if secondary else .115
+	d.shade(Y*.00054,width+.048,length+.029,.62)
+	d.box(Y*.005,Vector3(width,.010,length),"rubber",BLACK,.004)
+	d.box(Y*.011,Vector3(width-.006,.008,length-.006),"starter_satin",RUBBER,.004)
 	var rise:=p.y-foot.y
 	d.box(Y*rise*.5,Vector3(.047,rise,.031),"starter_satin",RUBBER,.004)
 	d.box(Y*.021,Vector3(.059,.021,.042),"rubber",BLACK,.003)
-	d.cylinder(Y*rise-Z*.011,Y*rise+Z*(depth-.05),.021,"plastic",BLACK,20)
+	if secondary:
+		var joint:=p-foot-turn.z*.075
+		d.cylinder(Y*rise,joint,.016,"metal",BLACK,18)
+		d.cylinder(joint,p-foot-turn.z*.05,.021,"plastic",BLACK,20)
+	else:d.cylinder(Y*rise-Z*.011,Y*rise+Z*(depth-.05),.021,"plastic",BLACK,20)
 	d.pop()
 	d.tube([p-turn.z*.037+turn.x*.067,foot+Y*.114-Z*.023,foot+Y*.012-Z*.048,
 			Vector3(foot.x,.758,foot.z-.063),Vector3(foot.x+.017,.758,.098),
 			Vector3(foot.x+.086,.758,.073),CORD],.0024,"rubber",BLACK,8,4)
 
 static func accessories(d) -> void:
+	_pinboard(d)
 	_mat(d)
 	_lamp(d)
 	var crowded:bool=d.gear.has("secondary") or d.gear.get("monitor",0)>=2
@@ -191,39 +203,44 @@ static func accessories(d) -> void:
 		Audio.speaker(d,Vector3(.369,.755,.198),-.23,CORD)
 	_microphone(d,crowded)
 
-# Tapered cross sections around the switch. The moving WASD keys use
-# exactly the same origin and travel as the plain desk.
-static func keycap(d,p:Vector3,w:float,depth:float,uv:Rect2) -> void:
-	var rim:=PackedVector3Array()
-	var colors:=PackedColorArray()
-	for band in [Vector3(.0,-.0052,.45),Vector3(.0005,-.0037,1.),
-			Vector3(.00135,.0042,.89),Vector3(.00188,.00525,1.0)]:
-		for i in 4:
-			var a:=i*PI*.5
-			var c:=p+Vector3(signf(cos(a+.7))*(w*.5-band.x-.001),band.y,
-				signf(sin(a+.7))*(depth*.5-band.x-.001))
-			for j in 3:
-				var t:=a+PI*j*.25
-				rim.append(c+.001*Vector3(cos(t),0,sin(t)))
-				colors.append(Color("38373e").darkened(1.-band.z))
-		rim.append(rim[rim.size()-12])
-		colors.append(colors[-1])
-	d.drape(rim,13,"plastic",BLACK,Rect2(0,0,.4,.22),true,colors)
-	# Shallow cylindrical dish. Preserve the switch centre and the key's atlas UV.
-	var cap:=PackedVector3Array()
-	for j in 3:
-		for i in 5:
-			var u:=i*.5-1.
-			var dip:=.00063*(1.-u*u)*(1.-absf(j-1.))
-			cap.append(p+Vector3((w-.00355)*u*.5,.00525-dip,(depth-.00355)*(j-1)*.5))
-	d.drape(cap,5,"starter_keys",Color.WHITE,uv)
-	d.box(p-Y*.0046,Vector3(w+.00025,.0013,depth+.00025),"tournament_light",Color("b20d14"))
+# Cork noticeboard and taped panorama sit behind the portrait monitor.
+static func _pinboard(d) -> void:
+	var oak:=Color("98684b")
+	var ivory:=Color("fff1cd")
+	var origin:=Vector3(-.169,1.576,.012)
+	d.push(origin)
+	for s:float in [-1.,1.]:
+		d.box(Vector3(s*.409,0,-.031),Vector3(.028,.252,.04),"metal",RUBBER,.002)
+	d.box(Vector3.ZERO,Vector3(1.047,.376,.022),"walnut",oak,.004)
+	d.box(Z*.011,Vector3(1.032,.361,.003),"starter_plaster",Color("875438"),.001)
+	d.push(Vector3(-.133,0,.014),Basis(Z,.023))
+	d.box(Vector3.ZERO,Vector3(.699,.325,.001),"rubber",ivory)
+	d.panel(Z*.00065,X*.679,-Y*.304,"ridge_print")
+	for s:float in [-1.,1.]:
+		for v:float in [-1.,1.]:
+			d.push(Vector3(.329*s,.151*v,.001),Basis(Z,-s*v*.64))
+			d.box(Vector3.ZERO,Vector3(.069,.018,.0007),"rubber",Color("dcc39c"))
+			d.pop()
+	d.pop()
+	for i in 2:
+		d.push(Vector3(.311+.052*i,.037-.089*i,.014+.005*i),Basis(Z,.11-.31*i))
+		d.box(Vector3.ZERO,Vector3(.214,.163,.001),"rubber",ivory if i==0 else Color("f6ce80"))
+		for j in 5:
+			var start:=Vector3(-.08,.046-j*.022,.00068)
+			var width:=.048+.025*((j*3+i)%5)
+			d.panel(start+X*.5*width,X*width,-Y*(.007 if j==0 else .002),"rubber",RED if j==0 else RUBBER)
+			d.panel(start-X*.009,X*.005,-Y*.005,"rubber",RED)
+		var pin:=Vector3(.008,.066,.0008)
+		d.cylinder(pin,pin+Z*.009,.005,"metal",STEEL,10)
+		d.ellipsoid(pin+Z*.01,Vector3.ONE*.008,"plastic",RED,12,6)
+		d.pop()
+	d.pop()
 
 static func mouse(d) -> void:
 	# Two thumb switches and rubber grip ribs follow the moving mouse shell.
 	for z in [-.013,.002]:
 		var edge:Vector3=d._mouse_point(-1.11,z)
-		d.push(edge,Basis(Z,.45))
+		d.push(edge,Basis(Z,-.45))
 		d.box(Vector3.ZERO,Vector3(.004,.006,.013),"starter_satin",Color("595d6b"),.0016)
 		d.pop()
 	for side:float in [-1.,1.]:
@@ -238,7 +255,10 @@ static func mouse(d) -> void:
 			arc.append(d._mouse_point(side*(.65+j*.057),.006)+Y*.0005)
 		d.tube(arc,.00072,"starter_satin",Color("777b83"),6)
 	var dpi:Vector3=d._mouse_point(0.,-.006)
-	d.box(dpi,Vector3(.007,.003,.01),"starter_satin",Color("64656d"),.0014)
+	d.box(dpi,Vector3(.009,.002,.012),"rubber",BLACK,.0009)
+	d.box(dpi+Y*.001,Vector3(.007,.003,.01),"starter_satin",Color("64656d"),.0014)
+	for i in 3:
+		d.panel(dpi+Vector3(0,.00258,(i-1)*.002),X*.004,Z*.0008,"rubber",BLACK)
 	for s:float in [-1.,1.]:
 		var stripe:=PackedVector3Array()
 		for j in 9:

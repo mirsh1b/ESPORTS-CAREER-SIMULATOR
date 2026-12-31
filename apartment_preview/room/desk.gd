@@ -135,6 +135,7 @@ func _fit_accessories() -> void:
 		return
 	if gear.has("secondary") or gear.get("monitor",0)>=2:
 		Upgrades.Mount.accessories(self)
+		if tournament or gear.get("secondary")==1:return
 	else:
 		_speakers()
 		_lamp()
@@ -822,7 +823,9 @@ func set_lamp(on: bool) -> void:
 		return
 	desk_light.visible = on
 	desk_bounce.visible = on
-	if gear.get("desk")==2:mats.get_surface("mono_led").emission_energy_multiplier=1.35 if on else 0.
+	if gear.get("desk")==2:
+		mats.get_surface("mono_led").emission_energy_multiplier=1.35 if on else 0.
+		mats.finish_material("mono_frost").set_shader_parameter("lamp",float(on))
 	if moving_parts.has("ShelfLight"):
 		moving_parts.ShelfLight.visible=on
 		mats.finish_material("volt_wall").set_shader_parameter("shelf",float(on))
@@ -965,7 +968,7 @@ func _wires() -> void:
 			Vector3(.424,.699,-.003),Vector3(1.075-z-.074,.693,-.012),
 			Vector3(1.075-z,.689,-.012),Vector3(1.075-z,.665,-.012)],
 			.00321 if i==1 else .00218,"rubber",WIRE,7,4)
-	if gear.get("desk") in [2,4]:
+	if gear.get("desk") in [2,3,4]:
 		Upgrades.Mono.cable_box(self)
 		return
 	tube([Vector3(.401,.718,.072),Vector3(.362,.577,.116),

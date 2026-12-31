@@ -22,7 +22,8 @@ static func open(ui,id: String) -> void:
 	modal.in_thread=ui.active_page=="SOCIAL" and ui.social_tab=="LINK_DM" and ui.link_dm_peer==id
 	modal.eyebrow_text="LINK   /   СКАУТИНГ КЛУБА"
 	modal.heading_text=str(modal.employee["name"])
-	modal.desired_size=Vector2(760,780)
+	modal.fit_content=true
+	modal.desired_size=Vector2(800,780)
 	modal.canceled.connect(modal.queue_free)
 	modal.confirmed.connect(modal.queue_free)
 	if not modal.in_thread:
@@ -46,7 +47,7 @@ func _build_content() -> void:
 	var identity:=Desk.card(_body,1.0,Desk.LIFT,12)
 	var head:=Desk.h(identity,14)
 	head.add_child(Desk.Icons.avatar(Art.avatar(id),74,Desk.MINT if online else Desk.DIM))
-	var bio:=Desk.v(head,4)
+	var bio:=Desk.v(head,7)
 	bio.add_child(caption(Staff.title(c,employee),19,Desk.TEXT,true))
 	bio.add_child(caption(("На связи" if online else "Не в сети")+"   ·   "+Staff.hours(employee),16,Desk.MINT if online else Desk.DIM))
 	if registered:
@@ -61,15 +62,15 @@ func _build_content() -> void:
 			host._open_profile(str(employee.profile_id),"FACEIT")
 			queue_free())
 		head.add_child(profile)
-	head.add_child(Art.view(Art.logo(tag),Vector2(48,48)))
-	_body.add_child(caption("НА ЧТО СМОТРЮ   /   "+str(employee["focus"]).to_upper(),14,Desk.ACCENT,true))
+		head.add_child(Art.view(Art.logo(tag),Vector2(48,48)))
+	_body.add_child(caption("НА ЧТО СМОТРЮ   /   "+str(employee["focus"]).to_upper(),16,Desk.ACCENT,true))
 	_body.add_child(caption(str(employee["work"]),17,Desk.TEXT))
 	var approach:=Desk.card(_body,1.0,Desk.WELL,11)
 	approach.add_child(caption("Вторая проверка  /  "+str(employee["method_title"]),15,Desk.MINT,true))
 	approach.add_child(caption(str(employee["method_note"]),16,Desk.TEXT))
-	_body.add_child(caption("СОСТАВ СЕГОДНЯ",14,Desk.ACCENT,true))
+	_body.add_child(caption("СОСТАВ СЕГОДНЯ",16,Desk.ACCENT,true))
 	_body.add_child(caption(Chat.needs(c,tag),17,Desk.TEXT))
-	_body.add_child(caption("ПОСЛЕДНИЙ ОБЗОР",14,Desk.ACCENT,true))
+	_body.add_child(caption("ПОСЛЕДНИЙ ОБЗОР",16,Desk.ACCENT,true))
 	_body.add_child(caption(Chat.activity(c,tag),16,Desk.TEXT))
 	var signed:=Chat.Desk.signing(c,tag)
 	if not signed.is_empty():

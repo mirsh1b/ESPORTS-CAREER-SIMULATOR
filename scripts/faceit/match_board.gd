@@ -18,7 +18,7 @@ const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const VisualAssets = preload("res://scripts/visual_assets.gd")
 const TEXT := InterfaceUI.TEXT
 const ROOM_TABLE_SIZE := InterfaceUI.TextReadability.CONTROL_TEXT
-const ROOM_TABLE_FONT := preload("res://assets/career_home/inter/Inter_400Regular.ttf")
+const BoardText = InterfaceUI.TextReadability
 const ROOM_COLUMN_GAP := 11
 const FACEIT_ORANGE := CareerColors.FACEIT_ORANGE
 
@@ -49,7 +49,8 @@ static func match_team_name(ui: Control, side: int) -> String:
 
 static func match_metric(ui: Control, value: String, width: float, color: Color) -> Label:
 	var cell: Label = ui._label(value, ROOM_TABLE_SIZE, color, false)
-	cell.add_theme_font_override("font", ROOM_TABLE_FONT)
+	cell.set_meta(&"nr_control_text",true)
+	cell.add_theme_font_override("font", BoardText.overlay_font())
 	cell.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
 	cell.custom_minimum_size.x = width
 	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -101,13 +102,16 @@ static func build(ui: Control, parent: Control) -> void:
 	var board: Array = ui.room_result.get("scoreboard", [])
 	var lobby: Dictionary = ui.room_result.get("lobby", {})
 	var parties:=Matchroom.MatchParties.index(ui.room_result,board,ui.ui_language=="ru")
-	var headings := ["ROLE","K","D","A","ADR","HS%","RTG","GEAR / CASH"]
+	var headings := ["ROLE","K","D","A","ADR","HS%","RTG","ЗАКУПКА / БАНК"]
+	var face := BoardText.overlay_font()
+	# Leave room for the enlarged small-window font even after a live resize.
+	var measure_size := BoardText.SMALL_CONTROL_TEXT
 	# Reserve the same space on both teams, including during live updates.
-	var samples := ["SUPPORT", "99", "99", "99", "999.9", "100%", "9.99", "M4A1-S · $16000 · S"]
+	var samples := ["ПОДДЕРЖКА", "99", "99", "99", "999.9", "100%", "9.99", "M4A1-S · $16000 · S"]
 	var widths: Array[float] = []
 	for j in range(headings.size()):
-		var title_width := ROOM_TABLE_FONT.get_string_size(ui._t(headings[j]), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
-		var value_width := ROOM_TABLE_FONT.get_string_size(samples[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
+		var title_width := face.get_string_size(ui._t(headings[j]), HORIZONTAL_ALIGNMENT_LEFT, -1, measure_size).x
+		var value_width := face.get_string_size(samples[j], HORIZONTAL_ALIGNMENT_LEFT, -1, measure_size).x
 		widths.append(ceilf(maxf(title_width, value_width)) + 8.0)
 	var compact := InterfaceUI.workspace_size(ui).y<=800.0
 	# The standard 31px rank badge forced compact 5v5 rows below the 720p fold.
@@ -115,12 +119,12 @@ static func build(ui: Control, parent: Control) -> void:
 	var badge_size := LevelBadge.COMPACT_MATCH_SIZE if compact else LevelBadge.MIN_DISPLAY_SIZE
 	# Both teams share a rating slot measured from the recorded lobby, not
 	# the nickname. Even a long party-prefixed name can only trim itself.
-	var elo_width := ROOM_TABLE_FONT.get_string_size("0000", HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
+	var elo_width := face.get_string_size("0000", HORIZONTAL_ALIGNMENT_LEFT, -1, measure_size).x
 	for team_key in ["ours", "theirs"]:
 		var roster: Array = lobby.get(team_key, [])
 		for snapshot in roster:
 			if snapshot is Dictionary:
-				elo_width = maxf(elo_width, ROOM_TABLE_FONT.get_string_size(str(int(snapshot.get("elo", 0))), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x)
+				elo_width = maxf(elo_width, face.get_string_size(str(int(snapshot.get("elo", 0))), HORIZONTAL_ALIGNMENT_LEFT, -1, measure_size).x)
 	elo_width = ceilf(elo_width) + 6.0
 	# Keep the former nickname allocation even in a one-column viewport.
 	# The extra rating space must not leave only an avatar and party prefix.
@@ -145,12 +149,12 @@ static func build(ui: Control, parent: Control) -> void:
 		box.add_child(heading)
 		heading.add_child(VisualAssets.view(VisualAssets.logo(match_team_name(ui, side)), Vector2(26,26)))
 		var name: Label = ui._label(match_team_name(ui, side), ROOM_TABLE_SIZE, Color("#f0f0f0"), false)
-		name.add_theme_font_override("font", ROOM_TABLE_FONT)
+		name.add_theme_font_override("font", face)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		heading.add_child(name)
 		var side_label: Label = ui._label("ВАША КОМАНДА" if side == 0 else "СОПЕРНИКИ", ROOM_TABLE_SIZE, Broadcast.team_tint(side,ui._room_our_ct()), false)
-		side_label.add_theme_font_override("font", ROOM_TABLE_FONT)
+		side_label.add_theme_font_override("font", face)
 		side_label.name="RoomBoardSide%d"%side
 		heading.add_child(side_label)
 		if not ui.match_busy:
@@ -196,7 +200,7 @@ static func build(ui: Control, parent: Control) -> void:
 			ClubBadge.attach_recorded(ui,player,p,lobby)
 			player.custom_minimum_size.y = 24 if compact else 30
 			player.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
-			player.add_theme_font_override("font", ROOM_TABLE_FONT)
+			player.add_theme_font_override("font", face)
 			player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			player.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 			player.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
@@ -338,7 +342,7 @@ static func refresh_live_details(ui: Control) -> void:
 		var hs_percent := "—"
 		if kills > 0 and (raw_hs is int or raw_hs is float) and raw_hs >= 0 and raw_hs <= kills and raw_hs == int(raw_hs):
 			hs_percent = "%.0f%%" % (100.0 * float(raw_hs) / float(kills))
-		var values := [nickname, str(p.get("role","—")), str(kills), str(p.get("deaths",0)), str(p.get("assists",0)),
+		var values := [nickname, ui._t(str(p.get("role","—"))), str(kills), str(p.get("deaths",0)), str(p.get("assists",0)),
 			"%.0f" % (float(p.get("damage",0)) / maxf(1.0, float(ui.room_round))), hs_percent, "%.2f" % float(p.get("rating",0)), gear]
 		for j in range(values.size()):
 			var cell: Control = ui.room_cells[i][j]

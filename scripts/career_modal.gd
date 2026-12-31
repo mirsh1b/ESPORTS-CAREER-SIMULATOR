@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## Scene-owned, viewport-relative modal. No embedded Window coordinates or
 ## OS popup size. Only presentation/input here; callbacks own game rules.
+const ModalText = preload("res://scripts/ui_text_readability.gd")
 const Fonts = preload("res://scripts/career_home_kit.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const BG := Color("#101a2a")
@@ -28,6 +29,7 @@ var accept_text := "Подтвердить"
 var cancel_text := "Отмена"
 var destructive := false
 var notice_only := false
+var fit_content := false
 var desired_size := Vector2(840,380)
 var close_allowed := true
 var _screen: Control
@@ -88,7 +90,7 @@ func _build_panel() -> void:
 	strip.color=RED if destructive else BLUE
 	strip.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	column.add_child(strip)
-	_eyebrow=caption(eyebrow_text,16,BLUE)
+	_eyebrow=caption(eyebrow_text,16,RED if destructive and notice_only else BLUE)
 	column.add_child(_eyebrow)
 	_heading=caption(heading_text,34,INK,true)
 	_heading.name="ModalHeading"
@@ -103,6 +105,7 @@ func _build_panel() -> void:
 	_body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation",10)
 	scroll.add_child(_body)
+	if fit_content: _body.minimum_size_changed.connect(_schedule_layout)
 	var line := HSeparator.new()
 	line.add_theme_stylebox_override("separator",surface(EDGE,EDGE,0))
 	column.add_child(line)
@@ -123,7 +126,11 @@ func _build_content() -> void:
 	var ok := action(accept_text,"danger" if destructive else "primary",_confirm)
 	ok.name="ModalConfirm"
 	_actions.add_child(ok)
-	if notice_only: _safe_button=ok
+	if notice_only:
+		_safe_button=ok
+		_actions.alignment=BoxContainer.ALIGNMENT_END
+		ok.size_flags_horizontal=Control.SIZE_SHRINK_END
+		ok.custom_minimum_size=Vector2(184,48)
 
 func popup_centered(_legacy_size: Vector2i=Vector2i.ZERO) -> void:
 	if not is_inside_tree() or not is_instance_valid(_screen): return
@@ -146,7 +153,11 @@ func _layout() -> void:
 	var available := _screen.size
 	if available.x<=0 or available.y<=0: available=get_viewport().get_visible_rect().size
 	var target := Vector2(minf(desired_size.x,maxf(1,available.x-32)),minf(desired_size.y,maxf(1,available.y-32)))
-	_actions.vertical=target.x<650
+	_actions.vertical=target.x<650 and not notice_only
+	if fit_content:
+		# The scroll container reserves no vertical space for its contents.
+		var needed := _panel.get_combined_minimum_size().y + _body.get_combined_minimum_size().y
+		target.y=minf(target.y,ceilf(needed)+12)
 	_panel.size=target
 	_center_panel()
 
@@ -279,7 +290,7 @@ func caption(value: String,points: int,color: Color,strong: bool=false) -> Label
 	var label := Label.new()
 	# Godot rasterizes Inter at the canvas scale. Keep that antialiasing
 	# without a second bilinear pass over the glyphs at fractional positions.
-	label.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	label.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR if fit_content else CanvasItem.TEXTURE_FILTER_NEAREST
 	label.text=value
 	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -287,18 +298,18 @@ func caption(value: String,points: int,color: Color,strong: bool=false) -> Label
 	label.add_theme_font_size_override("font_size",points)
 	label.add_theme_color_override("font_color",color)
 	label.add_theme_constant_override("outline_size",0)
-	label.add_theme_font_override("font",Fonts.BOLD if strong else Fonts.FONT)
+	label.add_theme_font_override("font",ModalText.overlay_font(strong) if fit_content else (Fonts.BOLD if strong else Fonts.FONT))
 	return label
 
 func action(value: String,kind: String,callback: Callable) -> Button:
 	var button := Button.new()
-	button.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	button.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR if fit_content else CanvasItem.TEXTURE_FILTER_NEAREST
 	button.text=value
 	button.custom_minimum_size.y=54
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button.clip_text=true
 	button.tooltip_text=value
-	button.add_theme_font_override("font",Fonts.BOLD)
+	button.add_theme_font_override("font",ModalText.overlay_font(true) if fit_content else Fonts.BOLD)
 	button.add_theme_font_size_override("font_size",22)
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	var fill := Color("#19273e")
@@ -342,6 +353,9 @@ static func notice(owner: Node,title: String,message: String,danger: bool=false)
 	dialog.set("heading_text",title)
 	dialog.set("message_text",message)
 	dialog.set("notice_only",true)
+	dialog.set("eyebrow_text","КАРЬЕРА / ВАЖНО" if danger else "КАРЬЕРА / УВЕДОМЛЕНИЕ")
+	dialog.set("desired_size",Vector2(690,460))
+	dialog.set("fit_content",true)
 	dialog.set("destructive",danger)
 	dialog.set("accept_text","Понятно")
 	dialog.connect("confirmed",dialog.queue_free)

@@ -198,7 +198,7 @@ func _choice(id:String,title:String,options:Array,initial:int,x:int,y:int,w:int=
 	opts.add_theme_constant_override("v_separation",15)
 	opts.add_theme_stylebox_override("panel",box(Color("#111b2c"),EDGE,8,1,12))
 	opts.add_theme_stylebox_override("hover",box(Color("#33455c"),CLEAR,5))
-	opts.max_size=Vector2i(0,552)
+	opts.max_size=Vector2i(1000,396 if id=="TrackPicker" else 552)
 	for opt in options: op.add_item(str(opt))
 	op.select(initial)
 	op.tooltip_text=op.get_item_text(initial)

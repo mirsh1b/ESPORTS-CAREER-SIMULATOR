@@ -44,6 +44,7 @@ static func open(ui,tag: String="") -> void:
 	modal.selected=tag
 	modal.eyebrow_text="КАРЬЕРА    /    СКАУТИНГ"
 	modal.heading_text="Интерес клубов"
+	modal.fit_content=true
 	modal.desired_size=Vector2(920,785)
 	modal.canceled.connect(modal.queue_free)
 	modal.confirmed.connect(modal.queue_free)
@@ -101,10 +102,12 @@ func _build_content() -> void:
 	selector.name="ScoutCaseSelector"
 	selector.fit_to_longest_item=false
 	selector.clip_text=true
+	selector.add_theme_font_override("font",ModalText.overlay_font(true))
+	selector.get_popup().add_theme_font_override("font",ModalText.overlay_font())
 	selector.custom_minimum_size.y=42
 	selector.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	selector.add_theme_font_size_override("font_size",17)
-	selector.get_popup().max_size=Vector2i(0,420)
+	selector.get_popup().max_size=Vector2i(1000,360)
 	selector.get_popup().add_theme_font_size_override("font_size",16)
 	notebook.add_child(selector)
 	_focus_buttons.append(selector)
@@ -406,6 +409,11 @@ func _summary(fit: Dictionary) -> void:
 	V.tile(metrics,"Рейтинг","%.2f"%float(fit.get("rating",0)) if count>0 else "—",INK,112)
 	var elo:=int(fit.get("opposition",0))
 	V.tile(metrics,"Соперники","%d ELO"%elo if elo>0 else "—",AMBER,150)
+	for label: Label in metrics.find_children("*","Label",true,false):
+		var value := label.get_theme_font_size("font_size")>18
+		label.add_theme_font_override("font",ModalText.overlay_font(value))
+		label.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+		if not value: label.add_theme_font_size_override("font_size",15)
 	var decision:=_card(detail,BLUE)
 	decision.add_child(caption("На дату отбора",14,BLUE,true))
 	var place:=Desk.position_line(fit)

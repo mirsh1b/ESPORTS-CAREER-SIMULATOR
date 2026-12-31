@@ -602,28 +602,37 @@ static func build_scoreboard(ui, parent: Control, result: Dictionary) -> void:
 	RatingPanel.build(card,own,parts,rounds.size(),ui.ui_language=="ru",mvp_index==0)
 	var controls := _row(card)
 	controls.add_child(ui._label("SORT BY", 11, MUTED, true))
-	_picker(ui, controls, ["RATING", "KILLS", "DEATHS", "ASSISTS", "K/D", "ADR", "HS %", "KAS %", "MULTI"], ui.scoreboard_sort, func(value: String):
+	var sort_picker := _picker(ui, controls, ["RATING", "KILLS", "DEATHS", "ASSISTS", "K/D", "ADR", "HS %", "KAS %", "MULTI"], ui.scoreboard_sort, func(value: String):
 		ui.scoreboard_sort = value
 		ui.scoreboard_ascending = false
 		ui._show_page(ui.active_page))
-	controls.add_child(ui._button("ASCENDING" if ui.scoreboard_ascending else "DESCENDING", func():
+	sort_picker.add_theme_font_override("font",TableText.overlay_font())
+	sort_picker.custom_minimum_size = Vector2(166,36)
+	var direction: Button = ui._button("↑ По возрастанию" if ui.scoreboard_ascending else "↓ По убыванию", func():
 		ui.scoreboard_ascending = not ui.scoreboard_ascending
-		ui._show_page(ui.active_page), false))
+		ui._show_page(ui.active_page), false)
+	direction.name = "MatchScoreDirection"
+	direction.add_theme_font_override("font",TableText.overlay_font(true))
+	direction.custom_minimum_size = Vector2(205,36)
+	direction.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	controls.add_child(direction)
 	for team_id in range(2):
 		var score: int = int(result["our_score"] if team_id == 0 else result["enemy_score"])
-		var team_title := "YOUR TEAM" if team_id == 0 else str(result.get("opponent", "OPPONENT"))
+		var team_title := "ВАША КОМАНДА" if team_id == 0 else str(result.get("opponent", "СОПЕРНИКИ"))
 		var opponent_score:=int(result["enemy_score"] if team_id==0 else result["our_score"])
 		var heading:=_row(card)
 		var heading_text: Label=ui._label(ui._t("%s  ·  %d ROUNDS WON")%[team_title,score],14,ResultBadge.tint(ResultBadge.outcome(score,opponent_score)),true)
+		heading_text.add_theme_font_override("font",TableText.overlay_font(true))
 		heading_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		heading.add_child(heading_text)
 		ResultBadge.make(heading,score,opponent_score,ui.ui_language=="ru")
 		var table := _grid(card, 11)
+		table.set_meta("scoreboard",true)
 		table.add_theme_constant_override("h_separation", 8)
 		_cells(ui, table, ["PLAYER", "ROLE", "K", "D", "A", "K/D", "ADR", "HS %", "KAS %", "2K+", "RATING"], MUTED, true)
 		for p in sorted_team(players, team_id, ui.scoreboard_sort, ui.scoreboard_ascending, rounds.size()):
 			var snapshot := LevelBadge.snapshot(result.get("lobby",{}),str(p["id"]))
 			table.set_meta("recorded_club",ClubBadge.recorded(p,result.get("lobby",{})))
-			var display_name := MatchParties.prefix(parties.get(str(p["id"]),{})) + str(p["name"]) + (" ★" if str(p["id"]) == mvp_id else "") + (" (YOU)" if p["id"] == "you" else "")
+			var display_name := MatchParties.prefix(parties.get(str(p["id"]),{})) + str(p["name"]) + (" ★" if str(p["id"]) == mvp_id else "") + (" (ВЫ)" if p["id"] == "you" else "")
 			_cells(ui, table, [display_name, p["role"], str(int(p["kills"])), str(int(p["deaths"])), str(int(p["assists"])), Stats.ratio(p["kills"], p["deaths"]), "%.1f" % scoreboard_value(p, "ADR", rounds.size()), Stats.percent(p["headshots"], p["kills"]), Stats.percent(p["kas"], rounds.size()), str(int(p["multi"])), "%.2f" % float(p["rating"])], GREEN if p["id"] == "you" else WHITE, false, str(p["id"]), bool(p.get("potential_account_buyer", false)), bool(p.get("potential_smurf", false)), Attributes.match_prospect(result.get("lobby",{}),str(p["id"])), int(snapshot.get("elo",-1)), int(snapshot.get("rank",0)),{},RankedGrief.label(p,ui.ui_language=="ru"),RankedGrief.tooltip(p,ui.ui_language=="ru"))
 	card.add_child(ui._label("★ MVP · KAS: kill, assist or survival · 2K+: multi-kill rounds · —: no denominator", 10, MUTED, false))

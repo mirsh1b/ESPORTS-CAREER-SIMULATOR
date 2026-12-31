@@ -133,7 +133,9 @@ static func polish(node: Node) -> float:
 	if node is Label:
 		var label := node as Label
 		var prose := label.text.length()>32 or label.text.contains("\n")
-		_apply_size(label,"font_size",BODY if prose else CAPTION)
+		var minimum := BODY if prose else CAPTION
+		if label.has_meta(&"nr_control_text"): minimum=CONTROL_TEXT
+		_apply_size(label,"font_size",minimum)
 		if prose and label.get_parent() is VBoxContainer and not label.clip_text and label.text_overrun_behavior==TextServer.OVERRUN_NO_TRIMMING and label.max_lines_visible<=0:
 			label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		if prose and label.autowrap_mode!=TextServer.AUTOWRAP_OFF and label.get_theme_constant("line_spacing")<2:

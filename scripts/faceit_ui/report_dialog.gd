@@ -46,6 +46,7 @@ static func open(ui, journal: Control, reasons: Dictionary) -> void:
 	match_picker.name = "AntiCheatMatch"
 	S.D.field(match_picker)
 	match_picker.clip_text = true
+	match_picker.get_popup().max_size = Vector2i(740,356)
 	match_picker.custom_minimum_size.y = 96
 	match_picker.add_theme_font_override("font",S.D.BOLD)
 	match_picker.add_theme_font_size_override("font_size",19)

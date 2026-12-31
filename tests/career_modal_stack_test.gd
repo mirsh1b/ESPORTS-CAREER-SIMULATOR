@@ -57,6 +57,20 @@ func _run() -> void:
 	check(lower.visible and lower.is_processing_input() and focus_is(lower_safe),"direct freeing visible top restores lower ownership")
 	await key(KEY_ESCAPE);check(not lower.visible and events==["UpperDecision:cancel","exit:stay","LowerDecision:cancel"],"last pending lower decision remains deliberate")
 	check(focus_is(background),"closing final modal restores original background focus")
+	Modal.notice(host,"Проверка","Короткое сообщение")
+	await settle()
+	var brief:=host.get_node("CareerNotice") as Modal
+	var brief_height:=brief._panel.size.y
+	check(brief_height<320 and not brief._body.get_parent().get_v_scroll_bar().visible,"short notice fits without a scrollbar")
+	check(focus_is(button(brief,"ModalConfirm")) and not brief._eyebrow.text.contains("ПОДТВЕРЖДЕНИЕ"),"notice owns one acknowledgement")
+	await key(KEY_ESCAPE)
+	Modal.notice(host,"Проверка","Очень длинное сообщение. ".repeat(120),true)
+	await settle()
+	var warning:=host.get_node("CareerNotice") as Modal
+	check(warning._panel.size.y>brief_height and warning._body.get_parent().get_v_scroll_bar().visible,"long notice keeps text scrollable")
+	check(warning._panel.get_global_rect().encloses(button(warning,"ModalConfirm").get_global_rect()),"long notice keeps action inside panel")
+	await key(KEY_ESCAPE)
+	check(focus_is(background),"closing notices restores focus")
 	print("CAREER_MODAL_STACK assertions=",checks," failures=",failures.size()," signals=",events)
 	if failures.is_empty():print("CAREER_MODAL_STACK PASS")
 	else:printerr(failures)

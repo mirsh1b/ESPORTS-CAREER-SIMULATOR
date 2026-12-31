@@ -8,8 +8,7 @@ const Broadcast = preload("res://scripts/matchroom_broadcast.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const Mark = preload("res://scripts/match_round_outcome.gd")
 const Column = preload("res://scripts/match_round_column.gd")
-const FONT = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
-const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
+
 const INK := Color("#f3f3f3")
 const SOFT := Color("#b8b8b8")
 
@@ -134,7 +133,10 @@ func attach_journal(box: VBoxContainer) -> TextEdit:
 	_picker.tooltip_text = "Выбери сыгранный раунд или нажми на его номер в таблице выше"
 	_picker.add_item("Выбрать раунд")
 	_picker.disabled = true
-	_picker.get_popup().max_size = Vector2i(0,360)
+	_picker.add_theme_font_override("font",UI.TextReadability.overlay_font())
+	_picker.get_popup().add_theme_font_override("font",UI.TextReadability.overlay_font())
+	_picker.custom_minimum_size = Vector2(240,36)
+	_picker.get_popup().max_size = Vector2i(560,360)
 	_picker.item_selected.connect(func(item: int): select_round(item-1))
 	bar.add_child(_picker)
 	_follow = Button.new()
@@ -149,7 +151,7 @@ func attach_journal(box: VBoxContainer) -> TextEdit:
 	_journal.scroll_smooth = false
 	_journal.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_journal.custom_minimum_size.y = clampf(get_viewport_rect().size.y*0.4,164,480)
-	_journal.add_theme_font_override("font",FONT)
+	_journal.add_theme_font_override("font",UI.TextReadability.overlay_font())
 	_journal.add_theme_font_size_override("font_size",17)
 	_journal.add_theme_constant_override("line_spacing",5)
 	_journal.add_theme_stylebox_override("read_only",Broadcast.skin(Color("#101010"),SOFT,12))
@@ -310,7 +312,7 @@ static func _row(parent: Control, gap: int) -> HBoxContainer:
 static func _label(parent: Control, caption: String, px: int, ink: Color, bold := false) -> Label:
 	var label := Label.new()
 	label.text = caption
-	label.add_theme_font_override("font",BOLD if bold else FONT)
+	label.add_theme_font_override("font",UI.TextReadability.overlay_font(bold))
 	label.add_theme_font_size_override("font_size",px)
 	label.add_theme_color_override("font_color",ink)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

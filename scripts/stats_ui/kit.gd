@@ -1,5 +1,6 @@
 extends RefCounted
 
+const TableText = preload("res://scripts/ui_text_readability.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 const RoleDisplay = preload("res://scripts/role_choice.gd")
 const ResultBadge=preload("res://scripts/match_result_badge.gd")
@@ -30,7 +31,7 @@ const RED := Color(0.96, 0.31, 0.34)
 const LADDER_PAGE_SIZE := 10
 const LADDER_WIDTHS := [58,224,70,80,85,80,76,66,70,72,86]
 
-static func _picker(ui, parent: Control, options: Array, current: String, on_change: Callable) -> void:
+static func _picker(ui, parent: Control, options: Array, current: String, on_change: Callable) -> OptionButton:
 	var picker := OptionButton.new()
 	picker.custom_minimum_size = Vector2(130, 30)
 	picker.add_theme_font_size_override("font_size", 14)
@@ -39,6 +40,7 @@ static func _picker(ui, parent: Control, options: Array, current: String, on_cha
 	picker.select(maxi(0, options.find(current)))
 	picker.item_selected.connect(func(index: int): on_change.call(str(options[index])))
 	parent.add_child(picker)
+	return picker
 
 static func _row(parent: Control, gap: int = 12) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -112,14 +114,19 @@ static func _cells(ui, table: GridContainer, values: Array, color: Color = WHITE
 			table.add_child(b)
 			continue
 		if not profile_id.is_empty() and not heading and table.columns == 11 and i == 0:
-			var profile: Button = ui._profile_button(profile_id, str(values[i]), 24, 151)
+			var player_width := 236 if table.has_meta("scoreboard") else 151
+			var profile: Button = ui._profile_button(profile_id, str(values[i]), 24, player_width)
 			ClubBadge.attach(ui,profile,str(table.get_meta("recorded_club","")),ClubBadge.INLINE_SIZE,true)
+			if table.has_meta("scoreboard"):
+				profile.add_theme_font_override("font",TableText.overlay_font())
 			profile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			_player_cell(ui, table, profile, flagged, 151.0, smurf, prospect, elo, rank,grief_text,grief_tooltip)
+			_player_cell(ui, table, profile, flagged, float(player_width), smurf, prospect, elo, rank,grief_text,grief_tooltip)
 			continue
 		var label: Label = ui._label(str(values[i]), 11 if heading else 12, MUTED if heading else color, true)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.custom_minimum_size.y = 21
+		if table.has_meta("scoreboard"):
+			label.add_theme_font_override("font",TableText.overlay_font(heading))
 		if table.columns == 11:
 			var widths: Array = LADDER_WIDTHS if table.has_meta("ladder") else [151, 82, 38, 38, 38, 48, 58, 55, 60, 48, 65]
 			var column := table.get_child_count() % table.columns

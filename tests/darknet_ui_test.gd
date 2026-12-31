@@ -11,14 +11,19 @@ func _run() -> void:
 	var game := (load("res://scenes/main.tscn") as PackedScene).instantiate() as Control
 	game.set("preferences_path",path+".cfg")
 	root.add_child(game)
+	var deadline:=Time.get_ticks_msec()+30000
+	while not game.get("startup_complete") and Time.get_ticks_msec()<deadline:
+		await process_frame
 	assert(game.get("startup_complete"))
 	game.call("_set_ui_preferences","ru",1.0,false,false)
 	root.size=Vector2i(1280,720)
 	await process_frame
 	var browser := game.get("browser_shell") as Control
-	assert(game.get("browser_state")["tabs"].has("darknet"))
+	assert(game.get("browser_state")["order"]==["home"])
 	browser.call("open_site","darknet")
 	await process_frame
+	await process_frame
+	assert(game.get("browser_state")["tabs"].has("darknet"))
 	assert(game.get("active_page")=="DARKNET" and not game.get("faceit_workspace"))
 	var site := game.find_child("DarknetPage",true,false) as Control
 	assert(is_instance_valid(site))

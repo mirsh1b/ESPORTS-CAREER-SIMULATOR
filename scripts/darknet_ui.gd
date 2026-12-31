@@ -223,13 +223,14 @@ func _service_slot_uid(slot: String) -> String:
 
 # Read the already owned view and account keys without initializing a
 # profile while the game clock still owns the career.
-func _bid_view_key() -> Array:
+func _service_view_key() -> Array:
 	var account_state: Variant=c.get("faceit_accounts")
 	var slot:=str(account_state.get("active","")) if account_state is Dictionary else ""
 	var own: Variant=account_state.get("own") if account_state is Dictionary else null
 	var account: Variant=own.get(slot) if own is Dictionary else null
 	var uid:=str(account.get("account_uid","")) if account is Dictionary else ""
-	var key: Array=[section,boost_mode,slot,uid]
+	var active: Dictionary=c.get("darknet_service",{}).get("active",{})
+	var key: Array=[section,boost_mode,slot,uid,Service.Ledger.settlement_key(active,"you")]
 	if is_instance_valid(desktop):
 		key.append_array([desktop.route,desktop.subroute,desktop.draw_more,desktop.state.get("job"),
 			desktop.state.get("jobpage"),desktop.state.get("eligible"),desktop.state.get("jsort")])
@@ -243,23 +244,23 @@ func _service_action(kind: String, token: String = "", nickname: Variant=null, e
 		_render()
 		return
 	_service_pending=true
-	if kind in ["bid","bid_flexible"] and not expected.is_empty() and host.clock_step_active:
+	if kind in ["bid","bid_flexible","accept","claim","cancel"] and host.clock_step_active:
 		# Wait for the committed boundary once. Keep the exact confirmed terms,
 		# and let Service.action reject any changed posting before the loan.
 		var source: Dictionary=c
-		var view_key:=_bid_view_key()
+		var view_key:=_service_view_key()
 		expected=expected.duplicate()
 		var ready: bool=await host._await_player_boundary()
 		if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(host):
 			_service_pending=false
 			return
-		if host.active_page!="DARKNET" or host.closing_career or host.close_requested or not is_same(c,source) or not is_same(host.career,source) or _bid_view_key()!=view_key:
+		if host.active_page!="DARKNET" or host.closing_career or host.close_requested or not is_same(c,source) or not is_same(host.career,source) or _service_view_key()!=view_key:
 			_service_pending=false
 			return
 		busy_reason=_service_busy_reason()
 		if not ready or not busy_reason.is_empty():
 			_service_pending=false
-			notice=busy_reason if not busy_reason.is_empty() else "Дождись конца текущего шага игрового времени и повтори отклик."
+			notice=busy_reason if not busy_reason.is_empty() else "Дождись конца текущего шага игрового времени и повтори действие."
 			_render()
 			return
 	var old_slot:=Accounts.active_id(c)
@@ -269,6 +270,9 @@ func _service_action(kind: String, token: String = "", nickname: Variant=null, e
 	var feedback: Dictionary={"expected":expected}
 	var ok := saver!=null and Service.action(c,kind,token,Callable(saver,"stage_career"),nickname,feedback)
 	notice="Договор оформлен." if ok else "Операция недоступна: проверь срок, цель, слот и статус аккаунта."
+	if kind in ["claim","cancel"]:
+		if ok: notice="Аккаунт возвращён заказчику."
+		else: notice=str(feedback.get("reason","Не удалось вернуть аккаунт. Проверь статус договора и занятость участников."))
 	if ok and kind in ["register","update_claim"]:
 		draft_elo=-1
 		draft_name=null

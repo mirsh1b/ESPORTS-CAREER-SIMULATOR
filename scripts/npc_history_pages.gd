@@ -452,6 +452,13 @@ static func wire_pages(pages: Array,growth: bool,prior: WireCache=null,next: Wir
 	var result: Array=[]
 	for i in pages.size():
 		var page: Dictionary=pages[i]
+		# Settled exit has no next cache. Reuse exactly matching pages only.
+		# Packed arrays can change in place even behind read-only dictionaries.
+		if next==null and prior!=null and pages.is_read_only() and page.is_read_only():
+			var old: Variant=prior.entries.get(Vector2i(int(growth),i))
+			if old is Array and _page_shape(page,growth) and var_to_bytes(page)==old[0]:
+				result.append(old[1])
+				continue
 		result.append(_cached_wire(page,growth,i,prior,next) if next!=null and pages.is_read_only() else (_growth_wire(page) if growth else _form_wire(page)))
 	return result
 

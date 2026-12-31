@@ -206,6 +206,12 @@ func prepare_close() -> bool:
 	# Cull the settled workspace without hiding controls or disturbing focus.
 	# The independent exit layer stays live even on a large match page.
 	scene.modulate.a=0.0
+	# The apartment has a separate canvas and an always-updating 3D viewport.
+	# Keep its last frame while the exit dialog and save slices are running.
+	var layer:=scene.get_node_or_null("ApartmentLayer")
+	var room:=layer.find_child("ApartmentWorld",true,false) as SubViewport if layer else null
+	var updates:=room.render_target_update_mode if room else SubViewport.UPDATE_DISABLED
+	if room: room.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	await tree.process_frame
 	var saved:=false
 	if await SaveManager.queue_settled_save(scene.career,Callable(scene.exit_dialog,"set_write_stage") if is_instance_valid(scene.exit_dialog) else Callable()):
@@ -215,6 +221,7 @@ func prepare_close() -> bool:
 			progress=Callable(scene.exit_dialog,"set_write_stage")
 		saved=await SaveManager.flush_queued_saves(progress)
 	if not saved or scene._stay_after_exit_save:
+		if is_instance_valid(room): room.render_target_update_mode=updates
 		scene.modulate=previous_tint
 		tree.paused=previous_pause
 	if saved and is_instance_valid(scene.browser_shell):

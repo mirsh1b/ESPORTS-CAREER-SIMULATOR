@@ -355,6 +355,7 @@ static func _player(person: Dictionary,prior: GrowthIndex=null,next: GrowthIndex
 				next.page_cache=NpcPages.WireCache.new()
 				next.page_cache.owner=person.id
 			var before: NpcPages.WireCache=prior.page_cache if prior!=null else null
+			if before!=null and before.owner!=person.get("id"): before=null
 			var after: NpcPages.WireCache=next.page_cache if next!=null else null
 			table=[NpcPages.TAG,NpcPages.wire_pages(archive,path[0]=="development",before,after),[rows] if table.is_empty() else table]
 		if table.is_empty(): continue

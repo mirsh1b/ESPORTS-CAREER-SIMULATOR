@@ -88,6 +88,17 @@ func _run() -> void:
 			return
 		await process_frame
 	assert(game.get("startup_complete"))
+	var apartment:=CanvasLayer.new()
+	apartment.name="ApartmentLayer"
+	game.add_child(apartment)
+	var view:=SubViewport.new()
+	view.name="ApartmentWorld"
+	apartment.add_child(view)
+	view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	game.call_deferred("_set_stay_after_exit_save",true)
+	assert(not await game.call("prepare_close"))
+	assert(not paused and view.render_target_update_mode==SubViewport.UPDATE_ALWAYS)
+	print("PASS: stay after save restores apartment rendering")
 	var live: Dictionary = game.get("career")
 	Clock.state(live)["minute"] = 609
 	Queue.begin_human(live,[],609)
@@ -98,6 +109,7 @@ func _run() -> void:
 	game.set("pending_lobby",{"ours":[{"id":"you"}],"theirs":[]})
 	var old_matches: int = int(live.get("matches",0))
 	root.get_node("Soundtrack").call("request_quit")
+	assert(view.render_target_update_mode==SubViewport.UPDATE_DISABLED)
 	var close_deadline := Time.get_ticks_msec()+120000
 	while (not paused or not root.gui_disable_input) and Time.get_ticks_msec()<close_deadline:
 		await process_frame

@@ -703,6 +703,10 @@ func _append_exit_row(out: StreamCheckpoint.CapturedRows,keys: Array,i: int,enco
 	if not keys.is_empty(): out.append(JSON.stringify(keys[i],"",true,true)+":")
 	out.append(encoded)
 
+func _exit_index() -> Dictionary:
+	if _autosave_thread.is_started() or _stream_checkpoint_cache.get("path")!=ProjectSettings.globalize_path(save_path): return {}
+	return _stream_checkpoint_cache
+
 # Join the whole batch in order before a yield or an ownership check.
 # Always process the last row locally, including if dispatch fails.
 func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,guard: Dictionary,archive_maps: bool=false) -> bool:
@@ -713,6 +717,9 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 	out.compact=guard.get("compact",false) and key in Rows.FIELDS
 	var field:=key if out.compact else ""
 	var count: int=rows.size()
+	# Only a joined writer's verified slot may lend its immutable page proofs.
+	# Keep the array locally across frame boundaries, never the mutable cache.
+	var prior: Array=_exit_index().get("growth_index",[]) if field==Rows.PLAYERS else []
 	var start_ms:=Time.get_ticks_msec()
 	var helpers:=_exit_helpers()
 	var jobs: Array[StreamCheckpoint.RowJob]=[]
@@ -739,6 +746,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 					var row: Variant=_exit_row(rows,keys,index,roster,out.compact)
 					if not row is Dictionary or row.size()>2048: break
 					job.borrowed.append(row)
+					if index<prior.size(): job.before.append(prior[index])
 				if job.borrowed.size()!=batch: break
 				job.task=WorkerThreadPool.add_task(job.run,true,"Career JSON rows")
 				if job.task<0:
@@ -751,7 +759,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 		var local:=PackedStringArray()
 		var stop:=mini(count,end+(width if not jobs.is_empty() else 1))
 		for index in range(end,stop):
-			local.append(Rows.encode(field,_exit_row(rows,keys,index,roster,out.compact)))
+			local.append(Rows.encode(field,_exit_row(rows,keys,index,roster,out.compact),prior[index] if index<prior.size() else null))
 		for job in jobs:
 			var wait_started:=Time.get_ticks_usec()
 			var joined:=WorkerThreadPool.wait_for_task_completion(job.task)
@@ -815,6 +823,8 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 # order and the enclosing JSON punctuation remain under the owner's control.
 class ExitSlice:
 	var daily_books:=false
+	var daily_prefix: String
+	var daily_index: Dictionary
 	var values: Array=[]
 	var names: PackedStringArray=[]
 	var text: String
@@ -823,16 +833,21 @@ class ExitSlice:
 		var parts:=PackedStringArray()
 		for i in values.size():
 			var prefix: String="" if names.is_empty() else JSON.stringify(names[i])+":"
-			var value: Variant=StreamCheckpoint.DailyPages.portable_book(values[i]) if daily_books else values[i]
-			parts.append(prefix+JSON.stringify(value,"",true,true))
+			if daily_books:
+				var old: Array=daily_index.get(daily_prefix+names[i],[]) if not names.is_empty() else []
+				parts.append(prefix+StreamCheckpoint.exit_book_json(values[i],old))
+			else:
+				parts.append(prefix+JSON.stringify(values[i],"",true,true))
 		text=",".join(parts)
 
-func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int=24,daily_books: bool=false,adjacency: bool=false) -> int:
+func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int=24,daily_prefix: String="",adjacency: bool=false,daily_index: Dictionary={}) -> int:
 	var slices: Array[ExitSlice]=[]
 	var cursor:=first
 	for lane in range(helpers+1):
 		var job:=ExitSlice.new()
-		job.daily_books=daily_books
+		job.daily_books=not daily_prefix.is_empty()
+		job.daily_prefix=daily_prefix
+		job.daily_index=daily_index
 		var stop:=mini(rows.size(),cursor+batch_size)
 		var local: bool=lane==helpers or stop==rows.size()
 		for i in range(cursor,stop):
@@ -888,10 +903,12 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 	if depth==2 and guard["field"]==MatchIdentities.ARCHIVE and child==MatchIdentities.FIELD and not array and count>=StreamCheckpoint.LARGE_ROWS:
 		identities=MatchIdentities.ExitEncoder.new()
 	var helpers:=_exit_helpers() if (depth==1 or adjacency) and count>=(EXIT_WIDE_MIN if wide else StreamCheckpoint.LARGE_ROWS) else 0
+	var daily_prefix:String=guard["field"]+"/" if daily_books else ""
+	var daily_index:Dictionary=_exit_index().get("daily_index",{}) if daily_books else {}
 	var i:=0
 	while i<count:
 		if helpers>0:
-			i=_capture_exit_batch(out,rows,keys,i,helpers,1 if wide else (2 if adjacency else 12),daily_books,adjacency)
+			i=_capture_exit_batch(out,rows,keys,i,helpers,1 if wide else (2 if adjacency else 12),daily_prefix,adjacency,daily_index)
 		else:
 			if i>0: out.append(",")
 			if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")
@@ -905,7 +922,7 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 			elif identities!=null and item is Dictionary and item.size()==10:
 				out.append(identities.board(item))
 			elif daily_books:
-				out.append(JSON.stringify(StreamCheckpoint.DailyPages.portable_book(item),"",true,true))
+				out.append(StreamCheckpoint.exit_book_json(item,daily_index.get(daily_prefix+name,[]) if not array else []))
 			elif depth>1 and (item is Array or item is Dictionary) and item.size()>=threshold:
 				if not await _capture_exit_rows(out,item,depth-1,guard,false,name): return false
 			else:

@@ -139,6 +139,12 @@ class CapturedRows:
 		# Reserve the writer's prefix in the first frame; the writer still
 		# supplies its own actual prefix, including the first-field exception.
 		prefix=(Codec.FIELD_SEPARATOR if tables else ",")+JSON.stringify(key,"",true,true)+":"
+		# _emit_blocks builds its inner dictionary with CapturedRows.new("").
+		# Match those seams even in dense builds so an unchanged autosave
+		# and a settled exit produce identical compressed dictionary blocks.
+		if tables and key in Blocks.FIELDS:
+			_width=FRAME_CHARS
+			prefix=',"":'
 		_count=prefix.length()
 
 	func append(text: String) -> void:
@@ -499,7 +505,7 @@ class RowJob:
 	func run() -> void:
 		for row in borrowed:
 			var i:=encoded.size()
-			encoded.append(Rows.encode(field,row,before[i],after[i]) if i<before.size() else Rows.encode(field,row))
+			encoded.append(Rows.encode(field,row,before[i] if i<before.size() else null,after[i] if i<after.size() else null))
 		borrowed.clear()
 
 func _append_row(ids: Array,index: int,text: String,separator: String) -> void:
@@ -598,6 +604,19 @@ func _daily_book(id: String,book: Dictionary) -> String:
 		bytes=text.to_utf8_buffer()
 	_daily_bytes+=bytes.size()
 	if _daily_bytes<=DAILY_CACHE_BYTES: _daily[token]=[days,bytes]
+	return _book_json(book,keys,text)
+
+# Only entries created above are eligible. The date dictionary is sealed
+# recursively by the autosave owner. Metadata is always serialized afresh.
+static func exit_book_json(book: Variant,old: Array) -> String:
+	if not old.is_empty() and book is Dictionary and is_same(book.get("days"),old[0]):
+		var keys: Array=book.keys()
+		if keys.all(func(k): return k is String):
+			keys.sort()
+			return _book_json(book,keys,old[1].get_string_from_utf8())
+	return JSON.stringify(DailyPages.portable_book(book),"",true,true)
+
+static func _book_json(book: Dictionary,keys: Array,text: String) -> String:
 	var parts:=PackedStringArray()
 	for k in keys:
 		parts.append(JSON.stringify(k)+":"+(text if k=="days" else JSON.stringify(book[k],"",true,true)))

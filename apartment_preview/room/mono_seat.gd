@@ -1,6 +1,7 @@
 extends RefCounted
 ## Tailored parts of the Mono bucket. Positions are relative to the existing
 ## moving seat, except for the die-cast spokes which stay with the rolling base.
+const Cover:=preload("res://apartment_preview/room/seat_cover.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -15,54 +16,12 @@ static func stitch(d,path:PackedVector3Array,tint:Color) -> void:
 	for i in path.size()-1:
 		d.cylinder(path[i],path[i].lerp(path[i+1],.58),.00055,"starter_thread",tint,4,-1.,false)
 
-static func _round(v:float) -> float:
-	return signf(v)*pow(absf(v),.69)
-
-# A waist for the neck and cupped ends for the lumbar support. The binding
-# and embroidery sample the same cross sections as the two fabric panels.
-static func _pad(u:float,a:float,head:bool) -> Vector3:
-	var t:=absf(u)
-	var roll:=sqrt(maxf(.0001,1.-pow(t,9.)))
-	var join:=exp(-pow((t-.75)*32.,2.))
-	var flank:=exp(-pow((t-.77)*5.,2.))
-	var h:=(.045+.018*flank if head else .071-.009*t*t)-.003*join
-	var depth:=.042+.007*flank-.0035*join
-	# Wrap the same seam around the shoulders of both compact headrests.
-	var bow:=-.048*t*t-.023*smoothstep(.43,.75,t) if head else -.054*t*t
-	return Vector3(u*(.132 if head else .161),h*roll*_round(sin(a)),bow-depth*roll*_round(cos(a)))
-
 static func _pillow(d,head:bool) -> void:
-	var center:=Vector3(0,1.108,.207) if head else Vector3(0,.586,.116)
+	var center:=Vector3(0,1.108,.209) if head else Vector3(0,.561,.117)
 	d.push(center,Basis(X,.10 if head else -.075))
-	var pts:=PackedVector3Array()
-	var colors:=PackedColorArray()
-	for j in 33:
-		var a:=TAU*j/32.
-		for i in 49:
-			var u:=(i-24.)/24.
-			pts.append(_pad(u,a,head))
-			var c:=Color("444751") if absf(u)<.75 else Color("262934")
-			colors.append(c.darkened(.24*pow(absf(sin(a)),4.)+.24*pow(absf(u),10.)))
-	d.drape(pts,49,SUEDE,BLACK,Rect2(0,0,2.25,2.65),false,colors)
-	for s:float in [-1.,1.]:
-		var binding:=PackedVector3Array()
-		var thread:=PackedVector3Array()
-		for j in 49:
-			var a:=TAU*j/48.
-			var out:=Vector3(0,sin(a),-cos(a))
-			binding.append(_pad(s*.75,a,head)+out*.001)
-			thread.append(_pad(s*.69,a,head)+out*.00085)
-		d.tube(binding,.00165,HIDE,SILVER,7)
-		stitch(d,thread,Color("949ba6"))
-	# Three angled inlays follow the crown of the fabric.
-	for i in [-1,0,1]:
-		var mark:=PackedVector3Array()
-		for j in 5:
-			var v:=(j-2.)*.5
-			for dx in [-.003,.003]:
-				var u:float=(i*.012+dx-v*.0036)/(.132 if head else .161)
-				mark.append(_pad(u,v*(.112 if head else .048),head)-Z*.001)
-		d.drape(mark,2,"starter_thread",BONE if head else SILVER,Rect2(0,0,.03,.08))
+	var cover:=Cover.new(2,head)
+	cover.sew(d,SUEDE,HIDE)
+	if head:cover.stripes(d)
 	d.pop()
 
 static func pads(d,seat) -> void:

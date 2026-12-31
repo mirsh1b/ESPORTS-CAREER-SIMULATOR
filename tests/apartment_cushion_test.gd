@@ -13,40 +13,66 @@ class ChairProbe extends Chair:
 	const WIDTH:=SportSeat.COLS+1
 	const ROWS:=SportSeat.ROWS
 	var front:=PackedVector3Array()
+	var seat:=PackedVector3Array()
 	var covers:Array=[]
 
 	func drape(points:PackedVector3Array,cols:int,id:String,tint:=WHITE,uv:=FULL,
 			wrap:=false,colors:=PackedColorArray(),holes:Array[Rect2i]=[]) -> void:
 		if cols==WIDTH and points.size()==WIDTH*(ROWS+1) and front.is_empty():
 			front=_place*points
+		if cols==41 and points.size()==41*35 and root==_foam:
+			seat=_place*points
 		if (cols==49 and points.size()==49*33) or (cols==65 and points.size()==65*41):
+			var last:=points.size()-cols
+			for i in cols:assert(points[i].is_equal_approx(points[last+i]))
+			for row in range(0,last,cols):
+				for i in [0,cols-1]:
+					assert(points[row+i].is_equal_approx(points[last-row+i]))
+			if root.name=="NeckPillow":
+				# Both lobes stand above the U, with a continuous lower bridge.
+				var top:=20*cols
+				for i in [16,48]:
+					assert(points[top+i].y-points[top+32].y>.060)
+					assert(absf(points[i].y-points[32].y)<.012)
 			covers.append([root,_place*points])
 		super.drape(points,cols,id,tint,uv,wrap,colors,holes)
 
-	func _sample_row(row:int,x:float) -> Vector3:
-		var first:=row*WIDTH
-		var last:=first+WIDTH-1
+	func _sample_row(grid:PackedVector3Array,width:int,row:int,x:float) -> Vector3:
+		var first:=row*width
+		var last:=first+width-1
 		while last-first>1:
 			var mid:=(first+last)>>1
-			if front[mid].x<x:first=mid
+			if grid[mid].x<x:first=mid
 			else:last=mid
-		var a:=front[first]
-		var b:=front[last]
+		var a:=grid[first]
+		var b:=grid[last]
 		return a.lerp(b,clampf(inverse_lerp(a.x,b.x,x),0.,1.))
 
 	func check_pads(tier:int) -> void:
 		assert(not front.is_empty() and covers.size()==(1 if tier==3 else 2))
+		assert(not seat.is_empty())
+		var base:PackedVector3Array=_foam.transform*seat
 		var low:=front[WIDTH>>1].y
 		var high:=front[ROWS*WIDTH+(WIDTH>>1)].y
-		for cover in covers:
+		for index in covers.size():
+			var cover:Array=covers[index]
 			var frame:Transform3D=_swivel.global_transform.affine_inverse()*cover[0].global_transform
 			var distance:=INF
+			var bottom:=INF
 			for p:Vector3 in frame*cover[1]:
 				var row:=clampi(floori(remap(p.y,low,high,0.,ROWS)),0,ROWS-1)
-				var a:=_sample_row(row,p.x)
-				var b:=_sample_row(row+1,p.x)
+				var a:=_sample_row(front,WIDTH,row,p.x)
+				var b:=_sample_row(front,WIDTH,row+1,p.x)
 				var z:=lerpf(a.z,b.z,clampf(inverse_lerp(a.y,b.y,p.y),0.,1.))
 				distance=minf(distance,z-p.z)
+				if p.y>.53:continue
+				row=clampi(floori(remap(p.z,base[20].z,base[34*41+20].z,0.,34.)),0,33)
+				a=_sample_row(base,41,row,p.x)
+				b=_sample_row(base,41,row+1,p.x)
+				var y:=lerpf(a.y,b.y,clampf(inverse_lerp(a.z,b.z,p.z),0.,1.))
+				bottom=minf(bottom,p.y-y)
+			if index==1:
+				assert(bottom>.0015 and bottom<.012,"T%d seat clearance %.4f m"%[tier,bottom])
 			assert(distance>=0. and distance<.012,"T%d cushion clearance %.4f m"%[tier,distance])
 
 func _initialize() -> void:

@@ -2,6 +2,7 @@ extends RefCounted
 ## Sewn bucket on the existing gas lift. All vertices stay in swivel space.
 const Starter:=preload("res://apartment_preview/room/starter_setup.gd")
 const Mono:=preload("res://apartment_preview/room/mono_seat.gd")
+const Cover:=preload("res://apartment_preview/room/seat_cover.gd")
 const UP:=Vector3.UP
 const SIDE:=Vector3.RIGHT
 const REAR:=Vector3.BACK
@@ -361,36 +362,10 @@ func _back(d) -> void:
 
 # The two end panels and their binding share the curved neck-roll profile.
 func _track_pad(d) -> void:
-	d.push(Vector3(0,.427+height*.878,.200),Basis(SIDE,.12))
-	var pad:=PackedVector3Array()
-	var colors:=PackedColorArray()
-	for j in 33:
-		var a:=TAU*j/32.
-		for i in 49:
-			var u:=(i-24.)/24.
-			var p:=Mono._pad(u,a,true)
-			pad.append(p*Vector3(.98,1.13,1.13))
-			var tint:=Color("444051")
-			if absf(u)>.76:tint=TRACK if u<0. else INDIGO
-			colors.append(tint.darkened(.2*absf(sin(a))+.25*pow(u,8.)))
-	d.drape(pad,49,fabric,tone,Rect2(0,0,1.5,1.5),false,colors)
-	for s in [-1,1]:
-		var edge:=PackedVector3Array()
-		var thread:=PackedVector3Array()
-		for j in 33:
-			var k:int=j*49+24+s*18
-			edge.append(pad[k])
-			thread.append(pad[k-s*2]+Vector3(0,sin(TAU*j/32.),-cos(TAU*j/32.))*.001)
-		d.tube(edge,.002,fabric,TRIM,7)
-		Mono.stitch(d,thread,Mono.SILVER)
-	for i in [-1,0,1]:
-		var crest:=PackedVector3Array()
-		for j in 7:
-			var v:=(j-3.)/3.
-			for dx:float in [-.025,.025]:
-				var p:=Mono._pad(i*.094+dx-v*.033,v*.117,true)
-				crest.append(p*Vector3(.98,1.13,1.13)-REAR*.0015)
-		d.drape(crest,2,"starter_thread",PEARL)
+	d.push(Vector3(0,.427+height*.878,.203),Basis(SIDE,.12))
+	var cover:=Cover.new(3,true)
+	cover.sew(d,"eclipse_suede",fabric)
+	cover.stripes(d)
 	d.pop()
 	for row in [14,21,28,35,42]:
 		var chevron:=PackedVector3Array()
@@ -469,52 +444,13 @@ func _starter_seams(d,points:PackedVector3Array,back:bool) -> void:
 				seam.append(points[k].lerp(points[k-COLS-1],.5)+lift)
 			d.tube(seam,.00125,fabric,TRIM,7)
 
-# Shaped covers taper at the seam. The upper corners of the head cushion
-# flare around the neck, while the lumbar roll cups the waist.
-static func _pillow(u:float,a:float,head:bool) -> Vector3:
-	var t:=absf(u)
-	var join:=exp(-pow((t-.747)*20.,2.))
-	var cap:=sqrt(maxf(.00001,1.-pow(t,8.)))
-	var v:=Mono._round(sin(a))
-	# Both lobes turn forward around the bolsters and raised shoulder rims.
-	var curve:=-.025*t*t-.009*smoothstep(.35,.68,t) if head else -.057*t*t
-	var tension:=sin(9.*a+4.*u+.63*sin(a*5.))*.003*exp(-pow((t-.69)*7.,2.))
-	var h:=(.045+.038*t*t if head else .078-.008*t*t)-.003*join
-	var depth:=.042+.009*t*t-.006*join+tension
-	var y:=h*v*cap
-	if head:y+=.019*t*t+.013*pow(t,3.)*v
-	return Vector3(u*(.148 if head else .166),y,curve-depth*cap*Mono._round(cos(a)))
-
 func _racing_pads(d) -> void:
 	for head:bool in [true,false]:
-		var center:=Vector3(0,.948,.179) if head else Vector3(0,.583,.118)
+		var center:=Vector3(0,.948,.184) if head else Vector3(0,.558,.119)
 		d.push(center,Basis(SIDE,.12 if head else -.08))
-		var fabric_points:=PackedVector3Array()
-		var tints:=PackedColorArray()
-		for j in 33:
-			var a:=TAU*j/32.
-			for i in 49:
-				var u:=(i-24.)/24.
-				var p:=_pillow(u,a,head)
-				var dart:=exp(-pow((absf(u)-.74)*22.,2.))
-				fabric_points.append(p)
-				tints.append((tone if absf(u)<.77 else CRIMSON).darkened(.11*absf(sin(a))+.27*dart+.25*maxf(0.,-sin(a))))
-		d.drape(fabric_points,49,fabric,tone,Rect2(0,0,1.8,1.8),false,tints)
-		for s:float in [-1.,1.]:
-			var seam:=PackedVector3Array()
-			for j in 41:seam.append(_pillow(s*.77,j*TAU/40.,head))
-			d.tube(seam,.0016,"starter_leather",TRIM,7)
-			var thread:=PackedVector3Array()
-			for j in 33:thread.append(fabric_points[j*49+24+int(s*15)]-REAR*.0008)
-			Mono.stitch(d,thread,Color("61565a"))
-		if not head:Starter.embroidery(d,-REAR*.0435,-SIDE,-UP,"XINBAO",.00127,1.61)
-		else:
-			# Worn twin stripes run around the rolled top and bottom hems.
-			for j in [5,27]:
-				var lip:=PackedVector3Array()
-				for i in range(6,43):
-					lip.append(fabric_points[j*49+i]-REAR*.001)
-				d.tube(lip,.0019,"starter_leather",CRIMSON,6)
+		var cover:=Cover.new(1,head)
+		cover.sew(d,fabric,"starter_leather")
+		if not head:Starter.embroidery(d,cover.point(0.,0.)-REAR*.0012,-SIDE,-UP,"XINBAO",.00118,.8)
 		d.pop()
 	var crown:=_skin(32,66,false)
 	var down:=(_skin(32,65,false)-_skin(32,67,false)).normalized()

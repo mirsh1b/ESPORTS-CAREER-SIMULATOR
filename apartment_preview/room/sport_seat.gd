@@ -9,6 +9,8 @@ const TRIM:=Color("262a33")
 const PEARL:=Color("ecedf5")
 const PIPING:=Color("656d79")
 const CRIMSON:=Color("a62932")
+const TRACK:=Color("db3269")
+const INDIGO:=Color("7166d3")
 const COLS:=64
 const ROWS:=72
 var level:int
@@ -69,6 +71,12 @@ func _cushion(d) -> void:
 				y+=.016*crown-.005*groove+.004*cos(b*PI*3.)*(1.-wing)
 				c=Color("343842").lerp(Mono.BONE,smoothstep(.64,.74,absf(a)))
 				c=c.darkened(.24*groove+.26*pow(maxf(absf(a),absf(b)),8.))
+			if level==3:
+				var bolster:=exp(-pow((absf(a)-.82)*10.,2.))
+				var tuck:=exp(-pow((absf(a)-.65)*26.,2.))
+				y+=.015*bolster-.005*tuck
+				c=Color("3e3a4b").lerp(tone,wing).darkened(.39*tuck+.18*pow(b,8.))
+				if i in [3,37]:c=TRACK if a<0. else INDIGO
 			if level==4:
 				var join:=exp(-pow((absf(a)-.61)*28.,2.))
 				var crown:=exp(-pow((absf(a)-.81)*9.,2.))
@@ -85,7 +93,7 @@ func _cushion(d) -> void:
 	for j in range(33,-1,-1):edge.append(points[j*41])
 	var band:=PackedVector3Array()
 	var skirt:=PackedColorArray()
-	if level in [1,2,4]:edge.append(edge[0])
+	edge.append(edge[0])
 	for k in 6:
 		var f:=k/5.
 		for p in edge:
@@ -94,6 +102,9 @@ func _cushion(d) -> void:
 			if level==1:
 				var stripe:=smoothstep(.122,.17,absf(p.x))*(1.-smoothstep(.62,.95,f))
 				skirt.append(tone.lerp(CRIMSON,stripe).darkened(.23*(1.-f)))
+			if level==3:
+				var trim:=TRACK if p.x<0. else INDIGO
+				skirt.append(trim if k==3 and absf(p.x)>.15 else tone.darkened(.26*(1.-f)))
 			if level in [2,4]:
 				var inset:=smoothstep(.143,.158,absf(p.x))*(1.-smoothstep(.201,.217,absf(p.x)))
 				skirt.append(tone.lerp(Mono.BONE,inset).darkened(.39*(1.-f)))
@@ -103,10 +114,9 @@ func _cushion(d) -> void:
 		var line:=PackedVector3Array()
 		for j in 35:line.append(points[j*41+i])
 		d.tube(line,.0016 if level==1 else .0012,"starter_leather" if level==1 else fabric,TRIM if level==1 else PIPING,6)
-		if level in [1,2,4]:
-			var thread:=PackedVector3Array()
-			for j in 35:thread.append(points[j*41+(8 if i==7 else 32)]+UP*.0007)
-			Mono.stitch(d,thread,Color("665258") if level==1 else Mono.SILVER)
+		var thread:=PackedVector3Array()
+		for j in 35:thread.append(points[j*41+(8 if i==7 else 32)]+UP*.0007)
+		Mono.stitch(d,thread,Color("665258") if level==1 else Mono.SILVER)
 	d._flush("SeatTextile")
 	d.root=frame
 
@@ -163,6 +173,16 @@ func _skin(i:float,j:float,back:bool) -> Vector3:
 		var fold:=.002*sin(107.*t+6.*a)*exp(-pow((t-.39)*9.,2.))
 		var loft:=(.015*pad-.005*seam+fold*pad)*roll*(1.-smoothstep(.66,.8,t))
 		z+=loft*.65 if back else -loft
+	if level==3:
+		var bolster:=exp(-pow((a-.81)*9.,2.))
+		var seam:=exp(-pow((a-.59)*29.,2.))
+		var support:=(.022*bolster-.007*seam)*roll*(1.-smoothstep(.7,.87,t))
+		z+=support*.5 if back else -support
+		y-=.041*pow(a,3.)*smoothstep(.84,1.,t)
+		if not back:
+			# Tensioned centre panel with a sequence of V-shaped padded ribs.
+			var rib:=.5+.5*cos((j-6.*a)*TAU/7.)
+			z-=(.013*lumbar+.008*(1.-rib*rib))*roll*(1.-smoothstep(.51,.61,a))*(1.-smoothstep(.69,.78,t))
 	if level==4:
 		var join:=exp(-pow((a-.59)*29.,2.))
 		var pad:=exp(-pow((a-.765)*9.,2.))
@@ -176,7 +196,7 @@ func _skin(i:float,j:float,back:bool) -> Vector3:
 			# Stitched chevrons depress the centre insert between the bolsters.
 			var fold:=cos((j-3.*a)*TAU/5.)
 			z+=.003*pow(.5+.5*fold,4.)*(1.-smoothstep(.46,.59,a))
-		if t<.58 and level not in [2,4]:z+=.0018*pow(maxf(0.,cos((t-.25)*52.)),8.)*roll
+		if t<.58 and level==1:z+=.0018*pow(maxf(0.,cos((t-.25)*52.)),8.)*roll
 	return Vector3(signf(i-32.)*width*a,y,z)
 
 func _back(d) -> void:
@@ -236,6 +256,16 @@ func _back(d) -> void:
 						leather=Color("474a55")
 						shade+=.21*pressed+.24*exp(-pow((u-.56)*25.,2.))
 						shade+=.20*exp(-pow((j-15.)/6.,2.))
+				if level==3:
+					var accent:=TRACK if point.x<0. else INDIGO
+					var band:=.78-.13*smoothstep(29.,52.,row)+.19*smoothstep(53.,62.,row)
+					var sweep:=smoothstep(8.,25.,row)*(1.-smoothstep(55.,63.,row))
+					var inlay:=smoothstep(band-.04,band,u)*(1.-smoothstep(band+.06,band+.1,u))
+					leather=Color("353140").lerp(accent,sweep*inlay)
+					shade+=.24*exp(-pow((u-.59)*29.,2.))
+					if not back and u<.59 and row<53.:
+						leather=Color("4b4459")
+						shade+=.24*pow(.5+.5*cos((row-6.*u)*TAU/7.),3.)
 				if level==4:
 					var taper:=smoothstep(53.,69.,row)
 					var inset:=smoothstep(.57+.17*taper,.65+.17*taper,u)*(1.-smoothstep(.89,.97,u))
@@ -315,14 +345,52 @@ func _back(d) -> void:
 		var mark:Marker3D=d.marker("EclipseChairName",crest-REAR*.0074)
 		mark.rotation.y=PI
 	if level==3:
-		d.box(Vector3(0,.427+height*.885,.222),Vector3(.226,.107,.068),fabric,tone,.032)
+		_track_pad(d)
 		d.box(Vector3(0,.427+height*.86,.329),Vector3(.077,.024,.004),"rubber",TRIM,.0019)
 		for i in 3:
 			d.push(Vector3(-.011+i*.011,.427+height*.86,.332),Basis(REAR,-.38))
 			d.box(Vector3.ZERO,Vector3(.006,.013,.001),"metal",Color("d2cfc8"))
 			d.pop()
 
-# Follow the actual displaced vertices so the saddle stitch stays on the upholstery.
+# The two end panels and their binding share the curved neck-roll profile.
+func _track_pad(d) -> void:
+	d.push(Vector3(0,.427+height*.878,.207),Basis(SIDE,.12))
+	var pad:=PackedVector3Array()
+	var colors:=PackedColorArray()
+	for j in 33:
+		var a:=TAU*j/32.
+		for i in 49:
+			var u:=(i-24.)/24.
+			var p:=Mono._pad(u,a,true)
+			pad.append(p*Vector3(1.09,1.13,1.13))
+			var tint:=Color("444051")
+			if absf(u)>.76:tint=TRACK if u<0. else INDIGO
+			colors.append(tint.darkened(.2*absf(sin(a))+.25*pow(u,8.)))
+	d.drape(pad,49,fabric,tone,Rect2(0,0,1.5,1.5),false,colors)
+	for s in [-1,1]:
+		var edge:=PackedVector3Array()
+		var thread:=PackedVector3Array()
+		for j in 33:
+			var k:int=j*49+24+s*18
+			edge.append(pad[k])
+			thread.append(pad[k-s*2]+Vector3(0,sin(TAU*j/32.),-cos(TAU*j/32.))*.001)
+		d.tube(edge,.002,fabric,TRIM,7)
+		Mono.stitch(d,thread,Mono.SILVER)
+	for i in [-1,0,1]:
+		var crest:=PackedVector3Array()
+		for j in 7:
+			var v:=(j-3.)/3.
+			for dx:float in [-.025,.025]:
+				var p:=Mono._pad(i*.094+dx-v*.033,v*.117,true)
+				crest.append(p*Vector3(1.09,1.13,1.13)-REAR*.0015)
+		d.drape(crest,2,"starter_thread",PEARL)
+	d.pop()
+	for row in [14,21,28,35,42]:
+		var chevron:=PackedVector3Array()
+		for i in range(15,50):
+			chevron.append(_skin(i,row+6.*absf(i/32.-1.),false)-REAR*.002)
+		Mono.stitch(d,chevron,Color("9993b5"))
+
 # Follow the actual shoulder grid. The exposed backing and curled lip
 # share a torn edge, even where the bolster turns away from the seam.
 func _torn_seam(d,points:PackedVector3Array) -> void:
@@ -347,6 +415,15 @@ func _torn_seam(d,points:PackedVector3Array) -> void:
 	d.drape(backing,8,"starter_hide",Color("ac937a"),Rect2(0,0,.19,.28))
 	d.drape(strip,8,"starter_hide",CRIMSON.darkened(.24),Rect2(0,0,.18,.21))
 	d.tube(fray,.00125,"starter_thread",Color("694340"),6)
+	# Part of the old repair has opened up. The outer tacks still span
+	# both lips of the cut and pull the vinyl down against the backing.
+	for i in [1,2,5,6]:
+		var upper:=backing[64+i]+UP*.005
+		var lower:=fray[i]-UP*.004
+		for side:float in [-1.,1.]:
+			var drift:=SIDE*.0024*side
+			var middle:=upper.lerp(lower,.5)-REAR*.002
+			d.tube([upper-drift,middle,lower+drift],.00082,"starter_thread",Color("dfbc91"),5,2)
 	for i in [2,3,5]:
 		var p:=fray[i]
 		d.tube([p,p+Vector3(.002,.003,-.003),p+Vector3(.003,-.009,-.005)],.00052,"starter_thread",Color("d4b491"),5)
@@ -423,6 +500,13 @@ func _racing_pads(d) -> void:
 			for j in 33:thread.append(fabric_points[j*49+24+int(s*15)]-REAR*.0008)
 			Mono.stitch(d,thread,Color("61565a"))
 		if not head:Starter.embroidery(d,-REAR*.0435,-SIDE,-UP,"XINBAO",.00127,1.61)
+		else:
+			# Worn twin stripes run around the rolled top and bottom hems.
+			for j in [5,27]:
+				var lip:=PackedVector3Array()
+				for i in range(6,43):
+					lip.append(fabric_points[j*49+i]-REAR*.001)
+				d.tube(lip,.0019,"starter_leather",CRIMSON,6)
 		d.pop()
 	var crown:=_skin(32,66,false)
 	var down:=(_skin(32,65,false)-_skin(32,67,false)).normalized()
@@ -443,9 +527,7 @@ func _mechanism(d) -> void:
 		if level==2:
 			Mono.arm(d,x)
 			continue
-		if level not in [1,4]:
-			d.box(Vector3(x,.636,-.013),Vector3(.083,.033,.247),"rubber",Color("3b404b"),.016)
-		if level in [1,4]:
+		if level in [1,3,4]:
 			# Narrow carrier under a continuous rolled urethane pad.
 			d.box(Vector3(x,.627,-.013),Vector3(.075,.025,.221),"rubber",TRIM,.012)
 			var pad:=PackedVector3Array()
@@ -461,7 +543,9 @@ func _mechanism(d) -> void:
 					pad.append(Vector3(x+.046*u*taper,top,-.013+.126*v))
 					shades.append(Color("51545b").darkened(.36*smoothstep(-.5,.4,-h)))
 			d.drape(pad,33,"starter_satin",Color("50535b"),Rect2(0,0,.55,.88),true,shades)
-			d.box(Vector3(x+s*.041,.635,-.074),Vector3(.002,.003,.052),"metal",PEARL if level==4 else Color("db1424"),.0009)
+			var stripe:=PEARL if level==4 else Color("db1424")
+			if level==3:stripe=TRACK if s<0. else INDIGO
+			d.box(Vector3(x+s*.044,.635,-.074),Vector3(.003,.004,.052),"metal",stripe,.0009)
 			d.box(Vector3(x+s*.02,.566,.056),Vector3(.015,.037,.008),"plastic",TRIM,.003)
 			for i in 4:
 				d.box(Vector3(x+s*.02,.557+i*.006,.061),Vector3(.012,.002,.001),"rubber",PIPING)

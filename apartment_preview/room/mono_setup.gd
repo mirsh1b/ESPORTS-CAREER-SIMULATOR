@@ -54,10 +54,12 @@ static func cable_box(d) -> void:
 	for i in 14:
 		d.panel(p+Vector3(-.106+i*.014,.0512,0),R*.005,F*.067,"rubber",DARK)
 	d.box(p+Vector3(.124,.051,.041),Vector3(.014,.002,.003),"tournament_light",Color("708394"))
-	d.tube([p+R*.132,Vector3(.405,.058,.084),Vector3(.418,.116,.049),
-		Vector3(.418,.621,.049),Vector3(.40,.707,.068)],.009,"pc_cable",BLACK,10,5)
+	# Keep the loom in front of the T3 skirting and acoustic tile peaks.
+	var depth:=.105 if d.gear.get("desk")==3 else .049
+	d.tube([p+R*.132,Vector3(.405,.058,depth+.035),Vector3(.418,.116,depth),
+		Vector3(.418,.621,depth),Vector3(.40,.707,.068)],.009,"pc_cable",BLACK,10,5)
 	for y in [.123,.584]:
-		d.cylinder(Vector3(.418,y,.049),Vector3(.418,y+.015,.049),.011,"rubber",EDGE,16)
+		d.cylinder(Vector3(.418,y,depth),Vector3(.418,y+.015,depth),.011,"rubber",EDGE,16)
 
 static func _mat(d) -> void:
 	var p:=Vector3(-.005,.7569,.494)
@@ -90,11 +92,12 @@ static func _tile(d,p:Vector3,up:bool) -> void:
 	var vertices:=[a,tip,b] if up else [b,tip,a]
 	var mid:=tip/3.
 	for lit:bool in [false,true]:
-		var batch=d._batch("mono_led" if lit else "mono_satin")
+		var batch=d._batch("mono_frost" if lit else "mono_satin")
 		var index:int=batch.points.size()
 		for v:Vector3 in vertices:
 			var q:=p+v.lerp(mid,.048 if lit else .005)+F*(.002 if lit else 0.)
-			batch.add(d._place*q,d._place.basis*F,d._place.basis*R,Vector2.ZERO,SNOW)
+			var uv:=Vector2((v.x+.1)*5.,absf(v.y)/.173205)
+			batch.add(d._place*q,d._place.basis*F,d._place.basis*R,uv,SNOW)
 		batch.tri(index,index+1,index+2)
 	for i in 3:
 		# Opaque corner caps at the panel junctions.
@@ -108,13 +111,15 @@ static func _tile(d,p:Vector3,up:bool) -> void:
 		cap.tri(k,k+1,k+2)
 
 static func _panels(d) -> void:
-	var base:=Vector3(-.045,1.561,.03)
-	for i in [-1,0,1]:_tile(d,base+R*i*.20,true)
+	var base:=Vector3(-.045,1.49,.03)
+	for i in range(-2,3):_tile(d,base+R*i*.20,true)
 	for s:float in [-1.,1.]:
 		var peak:=base+R*s*.10+U*.173205
-		_tile(d,peak,true)
 		_tile(d,peak,false)
+		_tile(d,peak+R*s*.20,false)
 		_tile(d,base+R*s*.20,false)
+		_tile(d,base+R*s*.40,false)
+		_tile(d,peak+R*s*.20,true)
 	d.tube([base+R*.2-U*.17-F*.012,Vector3(.155,.759,.018)],.0016,"rubber",Color("a6a6ae"))
 	var puck:=Vector3(-.565,.76,.216)
 	d.cylinder(puck-U*.005,puck+U*.016,.038,"case_powder",BLACK,40)
@@ -225,6 +230,7 @@ static func accessories(d) -> void:
 				d.ring(c+F*.004,F,.021,.002,"rubber",DARK,24,6)
 		return
 	_speaker(d,-.715,.10)
+	_succulent(d)
 	_speaker(d,.362 if d.gear.get("monitor")==2 else .411,-.16)
 	var dock:=Vector3(.217,.7655,.197)
 	d.box(dock,Vector3(.101,.021,.082),"rubber",BLACK,.004)
@@ -235,6 +241,23 @@ static func accessories(d) -> void:
 		d.ellipsoid(-R*.009*s,Vector3(.01,.033,.024),"rubber",EDGE,20,10)
 		d.pop()
 
+static func _succulent(d) -> void:
+	var p:=Vector3(-.462,.755,.145)
+	d.shade(p+U*.00065,.159,.148,.49,true)
+	d.cylinder(p,p+U*.104,.049,"mono_satin",SNOW,36,.069)
+	d.ring(p+U*.104,U,.066,.003,"mono_satin",SNOW,36,6)
+	d.cylinder(p+U*.103,p+U*.105,.062,"rubber",Color("29212a"),32)
+	for j in 25:
+		var turn:=Basis(U,j*2.39996)
+		var dir:=turn.x
+		var tilt:=.28+.048*j
+		var tip:=p+U*.106+(dir*cos(tilt)+U*sin(tilt))*(.099+.018*sin(j*4.))
+		var tint:=Color("205950").lerp(Color("98c997"),j/32.)
+		var stem:=p+U*.102
+		var mid:=stem.lerp(tip,.42)
+		d.cylinder(stem,mid,.005,"enamel",tint,7,.018)
+		d.cylinder(mid,tip,.018,"enamel",tint,7,.0008)
+
 # Reuse the printed key atlas. Preserve switch centres for the left hand and
 # pack the nav column and arrow cluster into the 16-unit 65% footprint.
 static func _layout(rows:Array) -> Array:
@@ -244,6 +267,10 @@ static func _layout(rows:Array) -> Array:
 		var y:float=row[1]
 		if y< -2. or x>3.65:continue
 		var copy:=row.duplicate()
+		if x==-10.85 and y==-1.24:
+			# The top-left switch replaces the tilde with Esc on both compacts.
+			copy=rows[0].duplicate()
+			copy[1]=y
 		if y==1.76 and x>2.:
 			copy[0]=1.775
 			copy[2]=1.75
@@ -274,22 +301,21 @@ static func keyboard(d,rows:Array,volt:=false) -> void:
 	d.box(c+U*.008,Vector3(.307,.002,.104),"rubber",DARK,.001)
 	# One powered diffuser behind all 68 keycaps, including the moving WASD keys.
 	d.panel(c+U*.0091,R*.299,F*.096,"setup_rgb" if volt else "tournament_light",Color("cca3ff") if volt else Color("53768b"))
-	if volt:d.box(c+F*.0561,Vector3(.228,.002,.001),"setup_rgb",Color.WHITE)
-	d.box(c+F*.056,Vector3(.303,.001,.001),"metal",EDGE)
-	var switches:={"W":Vector2(-8.35,-.24),"A":Vector2(-9.10,.76),"S":Vector2(-8.10,.76),"D":Vector2(-7.10,.76)}
+	d.box(c+F*.056,Vector3(.303,.004,.001),"metal",EDGE)
+	if volt:
+		for i in 16:
+			var tint:=Color("65d9ff").lerp(Color("e57dff"),i/15.)
+			d.box(c+Vector3((i-7.5)*.015,0,.0566),Vector3(.014,.002,.0008),"setup_rgb",tint)
+	else:
+		for side:float in [-1.,1.]:
+			d.box(c+Vector3(side*.131,0,.0567),Vector3(.033,.002,.0007),"metal",Color("8caab5"))
+		d.push(c+F*.05667,Basis(R,PI*.5))
+		_mark(d,Vector3.ZERO,.002,Color("98bcc7"))
+		d.pop()
+	for side:float in [-1.,1.]:
+		d.box(c+R*side*.1579,Vector3(.001,.002,.095),"metal",Color("9596ae"),.0004)
 	for row:Array in _layout(rows):
-		var coord:=Vector2(row[0],row[1])
-		var key:String=switches.find_key(coord) if coord in switches.values() else ""
-		if not key.is_empty():d._moving_begin(key)
-		var w:float=.0187*row[2]-.0016
-		var p:=Vector3(row[0]*.0187,.0147,row[1]*.0192)
-		var blue:bool=(row[0]==-10.85 and row[1]==-1.24) or (row[0]>0 and row[2]==2.25)
-		var paint:=Color("7caec9") if blue else (Color("36373d") if row[8] else BLACK)
-		if volt:paint=Color("c8c0f1") if not key.is_empty() else (BLACK if row[8] else Color("f5f5ff"))
-		d.box(p,Vector3(w,.0105,.0175),"plastic",paint,.0018)
-		var uv:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
-		d.panel(p+U*.00532,R*(w-.003),F*.0145,"keytops" if volt and not row[8] else "keytops_dark",Color("aff3ff") if blue and not volt else Color.WHITE,uv)
-		if not key.is_empty():d._moving_end()
+		d.Keymap.keycap(d,row,4 if volt else 2,.0147)
 	if not volt:d.box(c+Vector3(.132,.008,.053),Vector3(.01,.001,.001),"tournament_light",Color("8acfee"))
 	d.pop()
 
@@ -297,7 +323,14 @@ static func mouse(d) -> void:
 	# Close the gap between the shell and the rubber base at the heel.
 	d.ellipsoid(Vector3(0,.007,.048),Vector3(.007,.0069,.0051),"rubber",BLACK,16,8)
 	for z:float in [-.013,.003]:
-		d.box(Vector3(-.029,.021,z),Vector3(.003,.004,.014),"plastic",EDGE,.0013)
+		d.push(d._mouse_point(-1.08,z),Basis(F,-.48))
+		d.box(Vector3.ZERO,Vector3(.004,.005,.014),"mono_satin",EDGE,.0013)
+		d.pop()
+	for side:float in [-1.,1.]:
+		for i in 7:
+			var a:Vector3=d._mouse_point(side*1.17,.009+i*.0033)
+			var b:Vector3=d._mouse_point(side*1.49,.013+i*.0033)
+			d.cylinder(a,b,.00068,"rubber",Color("484b54"),6)
 	var p:Vector3=d._mouse_point(0.,.019)
 	var slope:Vector3=d._mouse_point(0.,.021)-p
 	d.push(p+U*.00045,Basis(R,-atan2(slope.y,slope.z)))

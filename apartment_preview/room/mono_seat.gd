@@ -104,6 +104,22 @@ static func bolster_seams(d,points:PackedVector3Array,cols:int) -> void:
 		var seam:=PackedVector3Array()
 		for i in range(14,51):seam.append(points[j*cols+i]-Z*.0007)
 		d.tube(seam,.0011,HIDE,BLACK,6)
+		var thread:=PackedVector3Array()
+		for i in range(16,49):thread.append(points[(j+1)*cols+i]-Z*.001)
+		stitch(d,thread,Color("858b97"))
+	# Continue the three strokes embroidered on the neck pad across the
+	# ivory shoulder wings. The tape follows the rolled edge of the shell.
+	for s in [-1,1]:
+		for stripe in 3:
+			var tape:=PackedVector3Array()
+			for i in 7:
+				var k:int=(39+stripe*3)*(cols)+32+s*(25+i)
+				var slant:=i*.33
+				k+=floori(slant)*cols
+				var t:=fposmod(slant,1.)
+				for offset in [0,cols]:
+					tape.append(points[k+offset].lerp(points[k+offset+cols],t)-Z*.0014)
+			d.drape(tape,2,"starter_thread",SLATE if stripe==0 else BLACK,Rect2(0,0,.08,.28))
 
 static func port(d,tunnel:PackedVector3Array,count:int) -> void:
 	var shell:=PackedVector3Array()

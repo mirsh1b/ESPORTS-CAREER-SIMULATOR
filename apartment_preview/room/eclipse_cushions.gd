@@ -31,7 +31,8 @@ static func build(d,head:bool) -> Node3D:
 			if head:
 				var hollow:=exp(-pow(u*3.1,2.))*maxf(0.,sin(angle))
 				var nap:=.08*sin(angle)+.09*exp(-pow((a-.58)*4.2,2.))
-				dyes.append(Color("44444b").darkened(.28*hollow+.18*pow(a,6.)-nap))
+				var edging:=smoothstep(.66,.73,a)*(1.-smoothstep(.83,.94,a))
+				dyes.append(FACE.lerp(SILVER,edging).darkened(.28*hollow+.18*pow(a,6.)-nap))
 				continue
 			var inset:=smoothstep(.65,.73,a)*(1.-smoothstep(.87,.97,a))
 			var crease:=exp(-pow((a-.625)*33.,2.))
@@ -54,6 +55,22 @@ static func build(d,head:bool) -> Node3D:
 
 # A second row of tonal stitching on the front face, just inside the welt.
 static func _neck_seam(d) -> void:
+	# A satin crescent sewn into the front face. Sample the neck profile
+	# so both horns follow the dip in the cushion as the player sits down.
+	var crescent:=PackedVector3Array()
+	for j in 33:
+		var a:=TAU*j/32.
+		var arc:=Vector2(cos(a),sin(a))
+		for offset:float in [0.,1.]:
+			var uv:=arc*(1.-.24*offset)+Vector2(.19,.13)*offset
+			crescent.append(_neck(.17*uv.x,.286*uv.y)-Z*.0018)
+	d.drape(crescent,2,THREAD,IVORY,Rect2(0,0,.04,.45))
+	for side:float in [-1.,1.]:
+		var edge:=PackedVector3Array()
+		for j in 41:
+			var a:=TAU*j/40.
+			edge.append(_neck(side*.69,a)+Vector3(0,sin(a),-cos(a))*.001)
+		d.tube(edge,.0017,HIDE,INK,7)
 	for angle:float in [-1.22,1.22]:
 		var offset:=Vector3(0,sin(angle),-cos(angle))*.00095
 		for i in NX:

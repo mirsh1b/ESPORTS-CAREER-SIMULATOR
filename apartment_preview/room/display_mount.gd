@@ -81,7 +81,9 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 		spill.light_energy=.49
 		spill.omni_attenuation=1.1
 		spill.omni_range=1.32
-		spill.light_specular=.19
+		# This is diffuse LCD bounce. A specular return on the source
+		# surface creates a bright patch over the browser.
+		spill.light_specular=0.
 		spill.light_size=.26
 		light.add_child(spill)
 

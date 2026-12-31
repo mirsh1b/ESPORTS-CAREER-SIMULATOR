@@ -19,6 +19,7 @@ static func desk(d) -> void:
 	for x:float in [-.534,.502]:
 		d.box(Vector3(x,.7578,.389),Vector3(.002,.0006,.556),"plastic",STEEL)
 	d.box(Vector3(-.016,.7578,.666),Vector3(1.036,.0007,.002),"rubber",STEEL)
+	_speed_lines(d)
 	d.box(Vector3(.0,.756,.068),Vector3(1.5,.008,.083),"metal",STEEL,.003)
 	for j in 5:
 		for i in 151:
@@ -42,6 +43,7 @@ static func desk(d) -> void:
 	var host:Node=d.root
 	while host and not host.has_meta("tier_id"):host=host.get_parent()
 	if not host or host.get_meta("tier_id")!=&"middle":_wall(d)
+	_wings(d)
 	var lights:=Node3D.new()
 	lights.name="DeskWash"
 	d.root.add_child(lights)
@@ -56,6 +58,42 @@ static func desk(d) -> void:
 			lamp.light_specular=.44
 			lights.add_child(lamp)
 	for i in 192:d.rng.randf()
+
+# Four narrow chevrons repeat the wall emblem on the woven pad. The ink
+# follows the top surface, below the original mouse and keyboard contacts.
+static func _speed_lines(d) -> void:
+	for side:float in [-1.,1.]:
+		var ink:=Color("d34070") if side<0. else Color("6266e9")
+		for i in 4:
+			var x:float=-.016+side*(.481-.014*i)
+			var tint:=ink.lerp(STEEL,.2*i)
+			var p:=Vector3(x,.75782,.461)
+			for sign_z:float in [-1.,1.]:
+				var delta:=Vector3(-.099*side,0.,.177*sign_z)
+				d.panel(p+delta*.5,R*(.009 if i==0 else .004),delta*sign_z,"rubber",tint)
+
+# A channel sign on standoffs above the wide panel. Its return and face
+# use the existing light circuits, including mixed builds with older PCs.
+static func _wings(d) -> void:
+	var center:=Vector3(-.034,1.553,.094)
+	for s:float in [-1.,1.]:
+		var color:=Color("ff2368") if s<0. else Color("5555ff")
+		for path:Array in [
+			[Vector2(.016,.047),Vector2(.116,.097),Vector2(.457,.121),Vector2(.371,.047),Vector2(.157,.036),Vector2(.057,-.076)],
+			[Vector2(.324,.006),Vector2(.188,-.006),Vector2(.099,-.101)],
+			[Vector2(.225,-.054),Vector2(.148,-.124)],
+			[Vector2(.077,.002),Vector2(0,-.139)]
+		]:
+			var points:=PackedVector3Array()
+			for q:Vector2 in path:points.append(center+R*s*q.x+U*q.y)
+			for j in range(1,points.size(),2):
+				var bolt:=points[j].lerp(points[j-1],.5)
+				d.cylinder(bolt-F*.09,bolt,.005,"metal",BLACK,10)
+			d.tube(points,.016,"case_powder",DARK,10)
+			for j in points.size():points[j]+=F*.012
+			d.tube(points,.008,"edge_rgb",color,8)
+			for j in points.size():points[j]+=F*.006
+			d.tube(points,.002,LIT,color.lightened(.55),6)
 
 static func _wall(d) -> void:
 	# Four separate sloped facets on each acoustic tile, with recessed joints.
@@ -126,6 +164,10 @@ static func _lava(d) -> void:
 	d.lathe(o,[Vector2(.055,0),Vector2(.052,.031),Vector2(.032,.077),Vector2(.045,.15)],"metal",BLACK,40)
 	d.lathe(o,[Vector2(.044,.15),Vector2(.048,.19),Vector2(.026,.327)],"lava_glass",Color("ffa235"),40)
 	d.lathe(o,[Vector2(.026,.327),Vector2(.015,.387),Vector2(0.,.387)],"metal",BLACK,36)
+	for h:float in [.15,.327]:
+		d.ring(o+U*h,U,.045 if h<.2 else .026,.002,"metal",Color("bd8e82"),40,6)
+	for s:float in [-1.,1.]:
+		d.tube([o+R*.043*s+U*.15,o+R*.047*s+U*.19,o+R*.025*s+U*.327],.0012,"metal",Color("cb937b"),6)
 	for bubble:Vector3 in [Vector3(.001,.17,.002),Vector3(-.012,.194,.006),Vector3(.008,.249,.004),Vector3(-.01,.299,.004)]:
 		var radius:=.025 if bubble.y<.27 else .013
 		d.ellipsoid(o+bubble,Vector3(radius,radius*1.16,radius),"bulb",Color("ff7c15"),24,13)

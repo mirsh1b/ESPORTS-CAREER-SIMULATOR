@@ -39,6 +39,7 @@ static func desk(d) -> void:
 	d.shade(Vector3(0,.7556,.128),.25,.182,.55)
 	d.box(Vector3(0,1.24,.013),Vector3(1.84,2.48,.025),"case_powder",PEARL,.005)
 	d.panel(Vector3(0,1.24,.027),R*1.84,-U*2.48,"volt_wall")
+	_inlay(d)
 	_lighting(d)
 	_gallery(d)
 	var mount:=Node3D.new()
@@ -46,6 +47,30 @@ static func desk(d) -> void:
 	mount.transform=d._place
 	d.root.add_child(mount)
 	for i in 192:d.rng.randf()
+
+# Recessed edge in two pieces, leaving the player's nameplate unobstructed.
+# Each half of the backlit eclipse shares the corresponding RGB channel.
+static func _inlay(d) -> void:
+	for s:float in [-1.,1.]:
+		var tint:=BLUE if s<0. else IRIS
+		var lip:=Vector3(s*.474,.733,.696)
+		d.box(lip,Vector3(.687,.008,.0018),"eclipse_alloy",EDGE,.0008)
+		d.box(lip+F*.001,Vector3(.681,.003,.001),LED,tint)
+		for i in 3:
+			d.box(lip+Vector3(s*(.352+i*.008),0,.0007),Vector3(.003,.008,.002),"eclipse_alloy",EDGE,.0006)
+		var arc:=PackedVector3Array()
+		for i in 49:
+			var a:=PI*i/48.
+			arc.append(Vector3(s*.343*sin(a),1.134+.343*cos(a),.038))
+		d.tube(arc,.009,"eclipse_alloy",Color("827b91"),10)
+		for j in arc.size():arc[j]+=F*.006
+		d.tube(arc,.005,LED,tint,8)
+		for j in arc.size():arc[j]+=F*.004
+		d.tube(arc,.0016,"edge_rgb",PEARL,6)
+		# Fluted end pieces are behind the monitor arms and below the gallery.
+		for i in 14:
+			var x:=s*(.576+i*.024)
+			d.box(Vector3(x,1.135,.035),Vector3(.018,.73,.015),"eclipse_alloy",Color("bab9ca"),.003)
 
 static func _lighting(d) -> void:
 	var glow:=Node3D.new()

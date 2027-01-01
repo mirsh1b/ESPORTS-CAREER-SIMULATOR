@@ -3,10 +3,41 @@ extends Node
 const State = preload("res://scripts/main/state.gd")
 
 var scene: State
+var _log_writer: Thread
+var _log_lines: Array[String]=[]
 
 
 func _init(parent_scene: State) -> void:
 	scene = parent_scene
+	set_process(false)
+
+# A slow console or log file must not extend the frame being measured.
+# Only a detached batch of strings crosses threads, never the scene.
+static func _write_stalls(lines: Array[String]) -> void:
+	for line in lines: print(line)
+
+func _process(_delta: float) -> void:
+	if _log_writer!=null:
+		if _log_writer.is_alive(): return
+		_log_writer.wait_to_finish()
+		_log_writer=null
+	if _log_lines.is_empty():
+		set_process(false)
+		return
+	var lines:=_log_lines
+	_log_lines=[]
+	_log_writer=Thread.new()
+	if _log_writer.start(_write_stalls.bind(lines),Thread.PRIORITY_LOW)!=OK:
+		_log_writer=null
+		_write_stalls(lines)
+
+func _exit_tree() -> void:
+	if _log_writer!=null:
+		_log_writer.wait_to_finish()
+		_log_writer=null
+	_write_stalls(_log_lines)
+	_log_lines.clear()
+	set_process(false)
 
 func _on_save_finished(path: String, _success: bool) -> void:
 	if path == SaveManager.save_path and scene.startup_complete and not scene.closing_career:
@@ -26,7 +57,8 @@ func _note_ui_stall(stage: String, started: int) -> void:
 		# open_live creates the cursor; finish removes it before archiving.
 		if visit is Dictionary and visit.get("live_ticks") is int:
 			paused = scene.dm_paused
-	print("[FTL frame] %s %.1f ms | page=%s | paused=%s"%[stage,float(elapsed)/1000.0,scene.active_page,str(paused)])
+	_log_lines.append("[FTL frame] %s %.1f ms | page=%s | paused=%s"%[stage,float(elapsed)/1000.0,scene.active_page,str(paused)])
+	set_process(true)
 
 func _sample_runtime_memory() -> bool:
 	if not is_instance_valid(scene.memory_watch) or scene.career.is_empty(): return false

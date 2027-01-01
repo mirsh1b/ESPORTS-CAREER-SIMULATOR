@@ -55,13 +55,12 @@ static func build(ui,sync_roster: bool = true) -> void:
 	development.add_theme_font_size_override("font_size",15)
 	development.disabled=ui.activity_busy or ui.match_busy
 	if development.disabled: development.tooltip_text="Сначала заверши текущее действие."
-	var current_plan:=DM.status(c)
-	var plan := server_strong("",15,membership_color(current_plan))
+	# Arena.refresh sets the text, tier colors and hint in one pass below.
+	var plan := server_strong("",15,WHITE)
 	plan.name = "DMPlan"
 	plan.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	plan.custom_minimum_size.x = 234
 	plan.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	plan.add_theme_stylebox_override("normal",style(membership_fill(current_plan),membership_color(current_plan),5))
 	top.add_child(plan)
 	studio_rule(root)
 	if ui.dm_tab=="PROFILES":
@@ -75,12 +74,12 @@ static func build(ui,sync_roster: bool = true) -> void:
 	elif ui.dm_tab=="PERSONAL":
 		Personal._build_personal(ui,root,s)
 	elif ui.dm_tab=="ANALYTICS":
-		Analytics._build_duel_analytics(ui,root)
+		Analytics._build_duel_analytics(ui,root,s)
 	elif ui.dm_tab=="SUBSCRIPTIONS":
 		Records._build_subscriptions(ui,root)
 	else:
 		Servers._build_servers(ui,root,s)
-	Arena.refresh(ui)
+	Arena.refresh(ui,s)
 
 static func _nav_button(ui,parent: Control,info: Array) -> Button:
 	var selected: bool=ui.dm_tab==info[0]
@@ -130,7 +129,7 @@ static func refresh(ui) -> void:
 	Arena.refresh(ui)
 
 static func _build_duel_analytics(ui,root: Control) -> void:
-	Analytics._build_duel_analytics(ui, root)
+	Analytics._build_duel_analytics(ui,root,DM.state(ui.career))
 
 static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 	Personal._build_personal(ui, root, s)

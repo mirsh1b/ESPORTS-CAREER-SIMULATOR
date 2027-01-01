@@ -41,12 +41,13 @@ const SITES:=[QUEUE,AIM,STATS,DM,FACEIT_REPORTS_UI,FACEIT,TEAMS,RANKING,DARKNET,
 	AWARDS_UI,PERSONAL_NEWS,TRAINING_VIEW,
 	CS_UPDATES_UI,SCRIMS_UI,LINK_SECTIONS]
 static var _scripts: Dictionary={}
-static var _pending: Array[String]=[]
+static var _pending: Dictionary={}
 var _next:=0
 
 static func _finish_request(path: String) -> void:
+	var worker: Thread=_pending[path]
 	_pending.erase(path)
-	var site:=ResourceLoader.load_threaded_get(path)
+	var site:=worker.wait_to_finish() as Script
 	if site!=null: _scripts[path]=site
 
 static func _view(path: String) -> Variant:
@@ -61,25 +62,30 @@ static func can_prefetch() -> bool:
 # behind the tabs, so the server list can open without an observer.
 # An early click consumes the same request. Never construct UI on a worker.
 func _process(_delta: float) -> void:
-	for i in range(_pending.size()-1,-1,-1):
-		var active:=_pending[i]
-		if ResourceLoader.load_threaded_get_status(active)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			_finish_request(active)
-	var limit:=2 if OS.get_processor_count()>=8 else 1
-	if OS.get_processor_count()>=12: limit=3
-	if _pending.size()>=limit: return
+	# Godot 4.8 leaves RefCounted objects behind when preloading these
+	# script graphs via load_threaded_request. Own and join a single low
+	# priority loader instead. Only the main thread touches either cache.
+	if not _pending.is_empty():
+		var active: String=_pending.keys()[0]
+		var worker: Thread=_pending[active]
+		if worker.is_alive(): return
+		_finish_request(active)
 	if _next>=SITES.size() or not can_prefetch():
-		_next=SITES.size()
-		if _pending.is_empty(): queue_free()
+		queue_free()
 		return
 	var path: String=SITES[_next]
 	_next+=1
-	if not _scripts.has(path) and path not in _pending and ResourceLoader.load_threaded_request(path,"Script")==OK:
-		_pending.append(path)
+	if _scripts.has(path): return
+	var cached:=ResourceLoader.get_cached_ref(path) as Script
+	if cached!=null:
+		_scripts[path]=cached
+		return
+	var loader:=Thread.new()
+	if loader.start(ResourceLoader.load.bind(path,"Script"),Thread.PRIORITY_LOW)==OK:
+		_pending[path]=loader
 
 func _exit_tree() -> void:
-	# Hand back even an unfinished request when leaving the career.
-	while not _pending.is_empty(): _finish_request(_pending.back())
+	for path in _pending.keys(): _finish_request(path)
 
 static var AimUI: Variant:
 	get: return _view(AIM)

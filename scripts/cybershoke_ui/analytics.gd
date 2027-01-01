@@ -45,16 +45,15 @@ static func _analysis_period_picker(ui,parent: Control,selected: String,months: 
 	parent.add_child(picker)
 	return picker
 
-static func _build_duel_analytics(ui,root: Control) -> void:
+static func _build_duel_analytics(ui,root: Control,ledger: Dictionary) -> void:
 	var width: float = UISizes.workspace_size(ui).x
-	var ledger := DM.state(ui.career)
 	var months := DuelStats.month_keys(ledger)
 	var period_key := str(ui.get_meta("dm_matchup_period","ALL"))
 	if period_key!="ALL" and not months.has(period_key):
 		period_key="ALL"
 		ui.set_meta("dm_matchup_period","ALL")
 	var totals := RivalView.analysis(DuelStats.period(ledger,period_key))
-	var lifetime := RivalView.analysis(DuelStats.period(ledger,"ALL"))
+	var lifetime := totals if period_key=="ALL" else RivalView.analysis(DuelStats.period(ledger,"ALL"))
 	var all: Array = totals.get("ALL",[0,0])
 	var duel_count := int(all[0])+int(all[1])
 	var lifetime_pair: Array = lifetime.get("ALL",[0,0])
@@ -145,6 +144,18 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	rival_heading.tooltip_text="Показаны доступные соперники. История без совпадающего публичного ника не привязывается к новому профилю."
 	var amount := Studio.copy(rival_heading,"Соперников: %d"%ids.size(),16,ICE,true)
 	Studio.copy(rival_box,"От двух встреч. Встреча — от %d дуэлей с одним игроком за тренировку. В личный счёт входят и более короткие сессии."%DuelStats.MIN_DUELS,14,MUTED,false,true)
+	if ids.is_empty():
+		# No candidate can become visible until the next page refresh.
+		# Avoid constructing the hidden comparison, portraits and search.
+		Studio.empty(rival_box,ui,"DMRivalEmpty","Нет повторных встреч","Здесь увидишь счёт личных встреч и последние результаты против одного игрока.",false)
+		Studio.copy(rival_box,"Где найти игроков",18,WHITE,true)
+		var entry := row(rival_box)
+		Studio.copy(entry,"Уже знаешь ник? В профилях DM можно посмотреть историю игрока до следующей встречи.",16,MUTED,false,true)
+		var directory := studio_button(entry,"Профили DM  ›",Callable(ui,"_dm_tab").bind("PROFILES"),"DMRivalDirectory")
+		directory.size_flags_horizontal=Control.SIZE_FILL
+		directory.custom_minimum_size.x=168
+		directory.disabled=ui.activity_busy or ui.match_busy
+		return
 	var search := studio_field(LineEdit.new())
 	search.name="DMRivalSearch"
 	search.text=str(saved.get("query",""))
@@ -189,23 +200,16 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	pages.tooltip_text="Страницы сохранённых противостояний"
 	pages.hide()
 	rival_box.add_child(pages)
-	var empty := Studio.empty(rival_box,ui,"DMRivalEmpty","Нет повторных встреч" if ids.is_empty() else "Соперник не найден","Здесь увидишь счёт личных встреч и последние результаты против одного игрока." if ids.is_empty() else "Проверь ник или очисти строку поиска.",false)
-	if ids.is_empty():
-		Studio.copy(rival_box,"Где найти игроков",18,WHITE,true)
-		var entry := row(rival_box)
-		Studio.copy(entry,"Уже знаешь ник? В профилях DM можно посмотреть историю игрока до следующей встречи.",16,MUTED,false,true)
-		var directory := studio_button(entry,"Профили DM  ›",Callable(ui,"_dm_tab").bind("PROFILES"),"DMRivalDirectory")
-		directory.size_flags_horizontal=Control.SIZE_FILL
-		directory.custom_minimum_size.x=168
-		directory.disabled=ui.activity_busy or ui.match_busy
+	var empty := Studio.empty(rival_box,ui,"DMRivalEmpty","Соперник не найден","Проверь ник или очисти строку поиска.",false)
 	var results := stack(rival_box,8)
 	var duel_card := studio_panel(results,ALT,EDGE,14)
 	var matchup := row(duel_card,10)
 	matchup.alignment=BoxContainer.ALIGNMENT_CENTER
 	var compact_matchup: bool = width<520
 	var avatar_dimension := 54 if compact_matchup else 112
-	var own_profile: Dictionary=World.player_profile(ui.career)
-	var own_elo := int(own_profile.get("elo",0))
+	# Only the active account's rating is displayed. Reading the full
+	# FACEIT profile here would also normalize social and training data.
+	var own_elo := int(ui.career.get("elo",650))
 	var own_side := stack(matchup,4)
 	own_side.alignment=BoxContainer.ALIGNMENT_CENTER
 	own_side.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -397,7 +401,7 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 			enemy_caption.tooltip_text=""
 			own_avatar.hide()
 			enemy.hide()
-			trend.text="Тренируйтесь с одними и теми же игроками." if ids.is_empty() else "Попробуйте другой никнейм."
+			trend.text="Попробуйте другой никнейм."
 			detail.text=""
 			share.value=0
 			recent_table.clear()

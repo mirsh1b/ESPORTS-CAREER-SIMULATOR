@@ -205,6 +205,8 @@ func _initialize()->void:
 	for p in c["faceit_players"]:
 		p["elo"]=1000
 		p["skill"]=40.0
+		# Low-rated workers only seek work below $250 of available funds.
+		c.skin_market.npc[p.id].reserve=751
 	for day in range(1,731,7):
 		for p in c["faceit_players"]:
 			if not Service.worker_allowed(c,p,day): continue
@@ -216,6 +218,10 @@ func _initialize()->void:
 			break
 		if not weak.is_empty(): break
 	assert(not weak.is_empty())
+	c.skin_market.npc[weak].reserve=750
+	assert(not Service.worker_allowed(c,Trade.person(c,weak),weak_day))
+	c.skin_market.npc[weak].reserve=751
+	assert(Service.worker_allowed(c,Trade.person(c,weak),weak_day))
 	c["day"]=weak_day
 	assert(Service.post_customer(c,uid,1650,weak_day))
 	var weak_offer:=Service.customer_order(c)

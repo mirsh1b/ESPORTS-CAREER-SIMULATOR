@@ -133,11 +133,11 @@ static func _score_hint(item: TreeItem,row: Dictionary,active: Dictionary) -> vo
 	item.set_tooltip_text(8,hint)
 	item.set_custom_color(8,MUTED if int(row.k)==0 else item.get_custom_color(5))
 
-static func refresh(ui) -> void:
+static func refresh(ui,ledger: Dictionary={}) -> void:
 	if ui.active_page!="CYBERSHOKE":
 		return
 	var c: Dictionary = ui.career
-	var s := DM.state(c)
+	var s := DM.state(c) if ledger.is_empty() else ledger
 	var root: Control = ui.page_container
 	var plan := _server_control(root,"DMPlan") as Label
 	# One synchronous pass, never retained across a tick, purchase or page change.

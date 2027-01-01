@@ -41,7 +41,7 @@ func _sections() -> void:
 				await _measure("ledger/first",pager.select_page.bind(0))
 				assert(pager.previous.disabled and not pager.next.disabled)
 
-func _run()->void:
+func _start_game()->void:
 	var path:="user://nav_%d.json"%Time.get_ticks_usec()
 	var saves:=root.get_node("SaveManager")
 	saves.set("save_path",path)
@@ -62,6 +62,10 @@ func _run()->void:
 	game.call("_set_ui_preferences","ru",1.0,false,false)
 	Engine.max_fps=0
 	for i in 4: await process_frame
+
+func _run()->void:
+	await _start_game()
+	if not is_instance_valid(game) or not game.startup_complete: return
 	var browser: Control=game.browser_shell
 	var args:=OS.get_cmdline_user_args()
 	var tag:=args[0] if not args.is_empty() else "cold"

@@ -334,6 +334,22 @@ class _ClockFrame:
 	# MAX can spend up to half a 60 Hz frame on an interruptible scan.
 	# Nested scans share the deadline instead of starting another slice.
 	const SCAN_US := 8000
+	const BUSY_US := 6500
+	const BUSY_ROOMS := 10
+	static var adaptive := OS.get_environment("NR_LEGACY_CLOCK_BUDGET")!="1"
+	var busy := false
+
+	func configure(career: Dictionary, maximum: bool) -> void:
+		# A small wave still fits the normal budget. Larger waves can close
+		# several maps in order. Don't renew the budget between services.
+		var live: Variant=career.get("live_faceit")
+		var rooms: Variant=live.get("active") if live is Dictionary else null
+		busy=maximum and adaptive and rooms is Array and rooms.size()>=BUSY_ROOMS
+		budget_us=BUSY_US if busy else (SCAN_US if maximum else 4000)
+
+	func needs_frame() -> bool:
+		return busy and Time.get_ticks_usec()>=scan_deadline()
+
 	var budget_us := SCAN_US
 
 	func begin() -> void:
@@ -645,7 +661,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var max_frame: _ClockFrame
 	if tree!=null and (idle_max or dispatch!=null):
 		max_frame = dispatch.frame if dispatch!=null else _ClockFrame.new()
-		max_frame.budget_us=_ClockFrame.SCAN_US if idle_max else 4000
+		max_frame.configure(c,idle_max)
 		max_frame.begin()
 		tree.process_frame.connect(max_frame.begin)
 		if dispatch!=null and dispatch.aim.rolls!=null and dispatch.prepare(c):
@@ -762,12 +778,14 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			if trace_max: phase_us=Time.get_ticks_usec()
 			live_prepare.call(at,step)
 			if trace_max: profile["live_prepare_us"]=int(profile.get("live_prepare_us",0))+Time.get_ticks_usec()-phase_us
+		if max_frame!=null and max_frame.needs_frame(): await tree.process_frame
 		var dm_started:=Time.get_ticks_usec()
 		var dm_occupied: Array=[]
 		if tree!=null: dm_occupied=await DM.advance_cooperative(c,at,step,excluded,tree,dispatch)
 		else: dm_occupied=DM.advance(c,at,step,excluded,dispatch)
 		if profile.has("dm_us"):
 			profile["dm_us"]=int(profile.get("dm_us",0))+Time.get_ticks_usec()-dm_started
+		if max_frame!=null and max_frame.needs_frame(): await tree.process_frame
 		var segment_excluded:=excluded.duplicate()
 		segment_excluded.append_array(dm_occupied)
 		if live_progress.is_valid():
@@ -777,6 +795,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			else:
 				live_progress.call(at,step,segment_excluded)
 			if trace_max: profile["faceit_us"]+=Time.get_ticks_usec()-faceit_started
+		if max_frame!=null and max_frame.needs_frame(): await tree.process_frame
 		# Keep the boundary separate: state() normalizes the public clock to 0..1439.
 		var next_minute := minute + step
 		s["minute"] = mini(next_minute, 1439)
@@ -1027,6 +1046,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		Aim.sync_cups(c)
 		# Evaluate real remaining free time only after higher-priority
 		# commitments, including midnight rollover and saved cup events.
+		if max_frame!=null and max_frame.needs_frame(): await tree.process_frame
 		var arrived:=int(s["minute"])
 		if arrived%Aim.RANKED_POLL_MINUTES==0 and c.get("faceit_players",[]).size()>=(2 if aim_search.is_empty() else 1):
 			var aim_started:=Time.get_ticks_usec() if trace_max else 0

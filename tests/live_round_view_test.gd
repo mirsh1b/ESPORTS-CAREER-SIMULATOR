@@ -63,7 +63,20 @@ func _run() -> void:
 			printerr("Mixed group released a pending view")
 			quit(1)
 			return
-		if step==1 and submitted==rooms.size():
+		if step==2 and submitted==rooms.size():
+			if not live._release_joined_group(rooms,0,rooms.size(),done,true):
+				quit(1)
+				return
+			for i in rooms.size():
+				await process_frame
+				for remaining in range(i,rooms.size()):
+					var next: Dictionary=rooms[remaining]
+					if live.match_result(next)!=expected[next.id]:
+						printerr("Premature publication during sliced settlement")
+						quit(1)
+						return
+				live._release_view(rooms[i].id)
+		elif step==1 and submitted==rooms.size():
 			if not live._release_joined_group(rooms,0,rooms.size(),done) or not live._round_views.is_empty():
 				printerr("Joined group did not release its views")
 				quit(1)

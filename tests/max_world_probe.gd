@@ -1,5 +1,5 @@
 extends "res://scripts/main.gd"
-# Synthetic, isolated MAX workload. No loading, saves or calendar shortcuts.
+# Synthetic, isolated MAX workload. Optional checkpoints only after settlement.
 const ProbeLife=preload("res://scripts/living_world.gd")
 const Report=preload("res://tests/daily_test_report.gd")
 const WorldDigest=preload("res://tests/world_json_digest.gd")
@@ -14,6 +14,17 @@ class AuditLive extends "res://scripts/live_faceit.gd":
 			var sim: Variant=simulators[id]
 			evicted[id]=[str(sim.rng.state),JSON.stringify(sim.result,"",true,true).sha256_text()]
 		super._forget_engine(id)
+
+var sample_last := 0
+var gaps: Array[int]=[] # process_frame intervals in microseconds, not rendered frames.
+var big: Array=[]
+func sample_gap() -> void:
+	var now:=Time.get_ticks_usec()
+	if sample_last>0:
+		var gap:=now-sample_last
+		gaps.append(gap)
+		if gap>=25000: big.append([_live_page_stamp(),gap])
+	sample_last=now
 
 var target_stamp := -1
 var midnight_stamp := -1
@@ -116,6 +127,10 @@ func _ready() -> void:
 		_show_page("CALENDAR")
 		await get_tree().process_frame
 	print("WORLD_BEGIN players=",career.faceit_players.size()," start=",start)
+	var timings:="--timings" in OS.get_cmdline_user_args()
+	if timings:
+		get_tree().process_frame.connect(sample_gap)
+		sample_gap()
 	var t:=Time.get_ticks_usec()
 	if sleep_probe:
 		midnight_stamp=date*1440
@@ -146,6 +161,11 @@ func _ready() -> void:
 				return
 	clock_running=false
 	var elapsed:=Time.get_ticks_usec()-t
+	if timings:
+		get_tree().process_frame.disconnect(sample_gap)
+		sample_gap()
+		print("ITER ",JSON.stringify(gaps))
+		print("BIG ",JSON.stringify(big))
 	var live:=live_world.state(career)
 	print("WORLD_CHECK players=",_player_check()," aim=",hash(career.aim_hub)," live=",hash(live)," queue=",hash(career.shared_faceit_queue)," life=",hash(career.living_world)," dm=",hash(career.cybershoke))
 	print("WORLD_MEMORY current=",OS.get_static_memory_usage()," peak=",OS.get_static_memory_peak_usage())
@@ -190,5 +210,16 @@ func _ready() -> void:
 			return
 		print("WORLD_DIGEST career=",career_digest," engines=",JSON.stringify(engines,"",true,true).sha256_text())
 		print("WORLD_DIGEST_MEMORY current=",OS.get_static_memory_usage()," peak=",OS.get_static_memory_peak_usage())
+	if "--checkpoint-test" in OS.get_cmdline_user_args():
+		# Isolated test directory. Both the cold and repeated snapshot use the same world.
+		for i in range(2):
+			var ts:=Time.get_ticks_usec()
+			var sent:=SaveManager.queue_autosave(career)
+			var capture_us:=Time.get_ticks_usec()-ts
+			var success:=await SaveManager.flush_queued_saves()
+			print("SAVE_TIMES ",i," ",capture_us," ",Time.get_ticks_usec()-ts," ",sent," ",success)
+			if not sent or not success:
+				get_tree().quit(4)
+				return
 	print("WORLD_PASS")
 	get_tree().quit()

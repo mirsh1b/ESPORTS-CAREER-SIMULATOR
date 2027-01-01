@@ -303,14 +303,15 @@ func _forget_engine(id: String) -> void:
 	_round_cost_us.erase(id)
 	simulators.erase(id)
 
-func _release_joined_group(games: Array,offset: int,last: int,played: Dictionary) -> bool:
+func _release_joined_group(games: Array,offset: int,last: int,played: Dictionary,retain_views: bool=false) -> bool:
 	# Validation rejected duplicate IDs and checked engine identity after join.
 	# Mixed and cold groups still need the regular restore/dispatch path.
 	if played.size()<last-offset: return false
 	for i in range(offset,last):
 		var id:=str(games[i]["id"])
 		if not played.has(id) or not simulators.has(id): return false
-	for i in range(offset,last): _release_view(str(games[i]["id"]))
+	if not retain_views:
+		for i in range(offset,last): _release_view(str(games[i]["id"]))
 	return true
 
 # These copies are UI-only; worker RNG, equipment and round state remain

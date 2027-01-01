@@ -825,7 +825,9 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 				slice_started = Time.get_ticks_usec()
 			var last := cursor
 			var engines: Array = []
-			if tree!=null and _release_joined_group(round_games,offset,last,already_played):
+			var sliced: bool=tree!=null and dispatch!=null and dispatch.frame.busy
+			var joined: bool=tree!=null and _release_joined_group(round_games,offset,last,already_played,sliced)
+			if joined:
 				# Publication below still visits every engine in the original order.
 				settlement_index.clear()
 			elif tree!=null and (parallel_rounds or last-offset==1):
@@ -846,6 +848,13 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 				if not engines.is_empty(): _play_round_group(engines,workers)
 			# No room slice or populated engine array is needed on the serial path.
 			for index in range(offset,last):
+				# Only yield inside fully joined waves with retained pre-round
+				# views. Never expose a later room's score before its publication.
+				if sliced and joined:
+					if dispatch.frame.needs_frame():
+						settlement_index.clear()
+						await tree.process_frame
+					_release_view(str(round_games[index]["id"]))
 				var game: Dictionary = round_games[index]
 				var match_engine: Simulator = engine(game) if engines.is_empty() else engines[index-offset]
 				if engines.is_empty() and not already_played.has(str(game["id"])) and not match_engine.finished: match_engine.play_round()
@@ -888,6 +897,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 			metrics["rounds_us"]=int(metrics.get("rounds_us",0))+Time.get_ticks_usec()-phase_us
 			phase_us=Time.get_ticks_usec()
 		already_played.clear()
+		if tree!=null and dispatch!=null and dispatch.frame.needs_frame(): await tree.process_frame
 		var now := start + elapsed
 		if tree != null:
 			await ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,tree,dispatch)

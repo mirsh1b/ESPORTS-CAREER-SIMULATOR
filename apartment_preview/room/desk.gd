@@ -1,5 +1,6 @@
 extends "res://apartment_preview/room/kit.gd"
 
+const TowerVisuals := preload("res://apartment_preview/modules/tower_realism/tower_visuals.gd")
 ## Local X is the user's right; Z is the depth from the wall toward the chair.
 ## A 17-inch, 5:4 LCD, veneered chipboard, mismatched second-hand PC parts.
 const Upgrades=preload("res://apartment_preview/room/setup_art.gd")
@@ -9,6 +10,7 @@ const Tower:=preload("res://apartment_preview/tiers/high/pc/tower.gd")
 var tower:Tower
 var top_case:=false
 const Keymap := preload("res://apartment_preview/room/keymap.gd")
+const InputAssets := preload("res://apartment_preview/room/input_assets.gd")
 const CHARCOAL := Color("292b2d")
 const WIRE := Color("272625")
 const CREAM := Color("ccc4a6")
@@ -25,6 +27,59 @@ var _button_pivot := Vector3.ZERO
 var _last_buttons := Vector4.ZERO
 var _last_click := 0.0
 
+const DeskArt := preload("res://apartment_preview/room/models/desk_realism.gd")
+var _desk_art_before: Dictionary = {}
+var _desk_art_scene: PackedScene
+var _desk_art_capture := false
+
+# Transaction boundaries wrap strictly the replaced static desk geometry. All
+# collision/marker creation, RNG draws and dynamic material code still execute.
+func _desk_art_begin(key: String) -> void:
+	assert(not _desk_art_capture and _desk_art_scene == null)
+	_desk_art_scene = DeskArt.asset(key)
+	_desk_art_resume()
+
+func _desk_art_resume() -> void:
+	if _desk_art_scene == null: return
+	assert(not _desk_art_capture)
+	_desk_art_before = _batches
+	_batches = {}
+	_desk_art_capture = true
+
+func _desk_art_pause() -> void:
+	if not _desk_art_capture: return
+	var shadow_batches := _batches
+	_batches = _desk_art_before
+	_desk_art_before = {}
+	_desk_art_capture = false
+	# The old mesh's AO cards remain valid because contact positions are exact.
+	for id in ["ao", "ao_round"]:
+		if not shadow_batches.has(id): continue
+		var src: Batch = shadow_batches[id]
+		var dst: Batch = _batch(id)
+		var first := dst.points.size()
+		dst.points.append_array(src.points)
+		dst.normals.append_array(src.normals)
+		dst.tangents.append_array(src.tangents)
+		dst.colors.append_array(src.colors)
+		dst.coords.append_array(src.coords)
+		for i in src.indices: dst.indices.append(first+i)
+
+func _desk_art_finish() -> void:
+	_desk_art_pause()
+	if _desk_art_scene == null: return
+	var art := _desk_art_scene.instantiate() as Node3D
+	assert(art != null)
+	art.name = "DeskRealism"
+	art.transform = _place
+	root.add_child(art)
+	if gear.get("desk")==4:
+		_desk_art_volt(art)
+	var cradle := art.find_child("PCCradle", true, false) as Node3D
+	if cradle != null: cradle.visible = not top_case and not moving_parts.has("Tower")
+	_desk_art_scene = null
+
+
 const LEAD_ANCHOR := Vector3(.470,.761,.756)
 const LEAD_PLUG := Vector3(.515,.771,.766)
 var moving_parts: Dictionary = {}
@@ -32,6 +87,35 @@ var desk_light: SpotLight3D
 var desk_bounce: OmniLight3D
 var _stationary: Node3D
 var _parts_before: Dictionary
+
+# Use the original independently powered Volt shader on the imported composite
+# surface, but feed it the new physical PBR maps. Do not replace the other
+# desk surfaces or mutate the globally cached GLB/StandardMaterial3D resource.
+func _desk_art_volt(art: Node3D) -> void:
+	var circuit := mats.finish_material("volt_carbon") as ShaderMaterial
+	for node in art.find_children("*", "MeshInstance3D", true, false):
+		var item := node as MeshInstance3D
+		if item.mesh == null: continue
+		for i in item.mesh.get_surface_count():
+			var source := item.mesh.surface_get_material(i) as StandardMaterial3D
+			if source == null: continue
+			var label := source.resource_name.to_lower()
+			if not label.contains("carbon") or not label.contains("composite"): continue
+			circuit.set_shader_parameter("use_surface_pbr", true)
+			circuit.set_shader_parameter("pbr_albedo", source.albedo_texture)
+			circuit.set_shader_parameter("pbr_color_factor", source.albedo_color)
+			circuit.set_shader_parameter("pbr_roughness_factor", source.roughness)
+			circuit.set_shader_parameter("use_roughness_map", source.roughness_texture != null)
+			circuit.set_shader_parameter("pbr_roughness", source.roughness_texture)
+			circuit.set_shader_parameter("roughness_channel", int(source.roughness_texture_channel))
+			circuit.set_shader_parameter("use_normal_map", source.normal_enabled and source.normal_texture != null)
+			circuit.set_shader_parameter("pbr_normal", source.normal_texture)
+			circuit.set_shader_parameter("normal_depth", source.normal_scale)
+			circuit.set_shader_parameter("pbr_metallic_factor", source.metallic)
+			circuit.set_shader_parameter("use_metallic_map", source.metallic_texture != null)
+			circuit.set_shader_parameter("pbr_metallic", source.metallic_texture)
+			circuit.set_shader_parameter("metallic_channel", int(source.metallic_texture_channel))
+			item.set_surface_override_material(i, circuit)
 
 # Keep all static furniture batched, splitting only the physical inputs and
 # the desktop cursor. Their vertices are already in the room coordinate frame.
@@ -141,17 +225,38 @@ func _fit_accessories() -> void:
 		_lamp()
 	_notes()
 
+func _input_base_profile() -> String:
+	return "starter"
+
 func _fit_inputs() -> void:
-	if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
-	else:_keyboard()
+	var keyboard_asset := InputAssets.read("keyboard", int(gear.get("keyboard", 0)), ["KeyboardStatic", "W", "A", "S", "D"], _input_base_profile())
+	if keyboard_asset.is_empty():
+		if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
+		else:_keyboard()
+	else:
+		# Separate only keyboard solids. Preserve existing animated cap nodes and their old geometry.
+		var previous_batches := _batches
+		_batches = {}
+		if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
+		else:_keyboard()
+		_flush("KeyboardStatic")
+		_batches = previous_batches
+		InputAssets.install(self, keyboard_asset, {"KeyboardStatic":root, "W":moving_parts.get("W"), "A":moving_parts.get("A"), "S":moving_parts.get("S"), "D":moving_parts.get("D")})
 	_mouse()
 	if gear.has("mouse"):Upgrades.mouse(self,gear.mouse)
+	var mouse_labels := ["Mouse", "LeftClick"]
+	if gear.has("mouse"):mouse_labels.append("MouseTrim")
+	var mouse_asset := InputAssets.read("mouse", int(gear.get("mouse", 0)), mouse_labels, _input_base_profile())
+	InputAssets.install(self, mouse_asset, {"Mouse":moving_parts.get("Mouse"), "LeftClick":moving_parts.get("LeftClick"), "MouseTrim":moving_parts.get("MouseTrim")})
 
 func populate() -> void:
 	gear=Upgrades.read(root)
 	push(DESK_POSE,Basis(UP,PI*.5))
 	if gear.has("desk"):Upgrades.desk(self,gear.desk)
-	else:_carcass()
+	else:
+		_desk_art_begin("00_high" if top_case else "00_low")
+		_carcass()
+		_desk_art_finish()
 	_fit_tower()
 	_fit_display()
 	_fit_inputs()
@@ -245,10 +350,11 @@ func _tower() -> void:
 	moving_parts["Tower"] = root
 	_batches = {}
 	push(Vector3(.566,.0645,.546))
-	for x in [-.073,.073]:
-		for z in [-.328,-.058]:
-			cylinder(Vector3(x,0,z),Vector3(x,.019,z),.014,"rubber",CHARCOAL,12)
-	box(Vector3(0,.211,-.001),Vector3(.19,.392,.034),"plastic",Color("c3baa0"),.008)
+	if not TowerVisuals.attach_legacy(root,"OldBezel",Vector3(.400,.0645,.509)):
+		for x in [-.073,.073]:
+			for z in [-.328,-.058]:
+				cylinder(Vector3(x,0,z),Vector3(x,.019,z),.014,"rubber",CHARCOAL,12)
+		box(Vector3(0,.211,-.001),Vector3(.19,.392,.034),"plastic",Color("c3baa0"),.008)
 	panel(Vector3(0,.211,.01624),RIGHT*.1736,-UP*.375,"hardware",WHITE,_casing(8,8,688,1484))
 	for i in range(2):
 		var y := .364-.047*i
@@ -411,60 +517,62 @@ func _louvres() -> void:
 		pop()
 
 func _lcd() -> void:
-	var fascia := Color("454849")
-	var rear := Color("272929")
-	# Ribbed rubber ring under the moulding. Four pressure pads protect
-	# the veneer and make the raised injection seam legible in side light.
-	ellipsoid(Vector3(0,.757,.174),Vector3(.108,.00187,.077), "rubber",Color("2d2b28"),36,8)
-	for s in [-1,1]:
-		var sign_x := float(s)
-		for z in [.135,.214]:
-			ellipsoid(Vector3(.066*sign_x,.75657,z),Vector3(.014,.00135,.010),"rubber",Color("4a4741"),14,6)
-	# Flat oval base and pivot.
-	ellipsoid(Vector3(0,.764,.174),Vector3(.121,.009,.085),"plastic",rear,40,9)
-	ellipsoid(Vector3(0,.771,.171),Vector3(.108,.009,.075),"plastic",fascia,32,8)
-	box(Vector3(0,.845,.142),Vector3(.086,.145,.05),"plastic",rear,.011)
-	box(Vector3(0,.806,.1167),Vector3(.055,.078,.00165),"plastic",Color("383a38"),.00065)
-	cylinder(Vector3(-.078,.943,.137),Vector3(.078,.943,.137),.026,"plastic",rear,22)
-	for s in [-1,1]:
-		var sign_x := float(s)
-		cylinder(Vector3(.077*sign_x,.943,.137),Vector3(.0795*sign_x,.943,.137),.018,
-			"rubber",Color("535654"),20,.0168)
-		cylinder(Vector3(.0795*sign_x,.943,.137),Vector3(.0811*sign_x,.943,.137),.0079,
-			"iron",Color("5c5b53"),14)
-		box(Vector3(.08118*sign_x,.943,.137),Vector3(.00016,.0112,.0014),"rubber",Color("2b2c29"))
-	box(Vector3(0,1.001,.148),Vector3(.329,.266,.080),"plastic",rear,.014)
-	# Two injection mouldings with a starter seam just behind the bezel.
-	# Vents are actual gaps above a recessed unlit baffle, not dark decals.
-	box(Vector3(0,.9857,.181),Vector3(.386,.3035,.047),"plastic",rear,.008)
-	# Black inner return encloses the badge side entirely. Only the
-	# upper vents are pierced; the left/right case seam cannot show wall.
-	box(Vector3(0,1.1386,.1741),Vector3(.378,.0089,.0319),"plastic",rear,.00139)
-	box(Vector3(0,1.1442,.1751),Vector3(.380,.0074,.0339),"rubber",Color("202223"),.00135)
-	for t in [-1,1]:
-		var f := float(t)
-		box(Vector3(.1851*f,1.14055,.1777),Vector3(.0148,.01261,.0307),"plastic",fascia,.0012)
-	box(Vector3(0,1.1515,.1901),Vector3(.381,.018,.0092),"plastic",fascia,.00136)
-	box(Vector3(0,1.1515,.1576),Vector3(.381,.018,.0088),"plastic",rear,.00136)
-	for s in [-1,1]:
-		var sign_x := float(s)
-		box(Vector3(sign_x*.1804,1.1516,.1732),Vector3(.0209,.0189,.028),"plastic",rear,.0024)
-		box(Vector3(sign_x*.19209,1.011,.16811),Vector3(.00126,.253,.0101),"plastic",fascia,.0005)
-	for i in 27:
-		var xx := (float(i)-13.)*.01249
-		var vent_tone := Color("3c3e3d").darkened(.035*cos(float(i)*.67))
-		box(Vector3(xx,1.1512,.1742),Vector3(.0078,.0189,.0307),"plastic",vent_tone,.00155)
-	# Four separate front mouldings sit proud of the LCD surface.
-	box(Vector3(0,1.1455,.204),Vector3(.386,.026,.027),"plastic",fascia,.004)
-	box(Vector3(0,.8515,.204),Vector3(.386,.036,.027),"plastic",fascia,.004)
-	for x in [-.1815,.1815]:
-		box(Vector3(x,1.001,.204),Vector3(.023,.278,.0265),"plastic",fascia,.0036)
-	panel(Vector3(0,.8515,.217635),RIGHT*.377,-UP*.0275,"hardware",WHITE,_casing(716,1230,1320,105))
-	panel(Vector3(0,1.1455,.217635),RIGHT*.377,-UP*.0175,"hardware",WHITE,_casing(716,1340,1320,76))
-	for i in 2:
-		var x := -.1815+.363*i
-		panel(Vector3(x,1.001,.217395),RIGHT*.0153,-UP*.270,"hardware",WHITE,_casing(1612+i*103,465,88,720))
-	box(Vector3(0,1.002,.207),Vector3(.35,.287,.009),"rubber",Color("15191c"),.001)
+	var real_monitor:=preload("res://apartment_preview/room/monitor_assets.gd").add(self,"primary_0",Vector3(0,1.002,.212))
+	if not real_monitor:
+		var fascia := Color("454849")
+		var rear := Color("272929")
+		# Ribbed rubber ring under the moulding. Four pressure pads protect
+		# the veneer and make the raised injection seam legible in side light.
+		ellipsoid(Vector3(0,.757,.174),Vector3(.108,.00187,.077), "rubber",Color("2d2b28"),36,8)
+		for s in [-1,1]:
+			var sign_x := float(s)
+			for z in [.135,.214]:
+				ellipsoid(Vector3(.066*sign_x,.75657,z),Vector3(.014,.00135,.010),"rubber",Color("4a4741"),14,6)
+		# Flat oval base and pivot.
+		ellipsoid(Vector3(0,.764,.174),Vector3(.121,.009,.085),"plastic",rear,40,9)
+		ellipsoid(Vector3(0,.771,.171),Vector3(.108,.009,.075),"plastic",fascia,32,8)
+		box(Vector3(0,.845,.142),Vector3(.086,.145,.05),"plastic",rear,.011)
+		box(Vector3(0,.806,.1167),Vector3(.055,.078,.00165),"plastic",Color("383a38"),.00065)
+		cylinder(Vector3(-.078,.943,.137),Vector3(.078,.943,.137),.026,"plastic",rear,22)
+		for s in [-1,1]:
+			var sign_x := float(s)
+			cylinder(Vector3(.077*sign_x,.943,.137),Vector3(.0795*sign_x,.943,.137),.018,
+				"rubber",Color("535654"),20,.0168)
+			cylinder(Vector3(.0795*sign_x,.943,.137),Vector3(.0811*sign_x,.943,.137),.0079,
+				"iron",Color("5c5b53"),14)
+			box(Vector3(.08118*sign_x,.943,.137),Vector3(.00016,.0112,.0014),"rubber",Color("2b2c29"))
+		box(Vector3(0,1.001,.148),Vector3(.329,.266,.080),"plastic",rear,.014)
+		# Two injection mouldings with a starter seam just behind the bezel.
+		# Vents are actual gaps above a recessed unlit baffle, not dark decals.
+		box(Vector3(0,.9857,.181),Vector3(.386,.3035,.047),"plastic",rear,.008)
+		# Black inner return encloses the badge side entirely. Only the
+		# upper vents are pierced; the left/right case seam cannot show wall.
+		box(Vector3(0,1.1386,.1741),Vector3(.378,.0089,.0319),"plastic",rear,.00139)
+		box(Vector3(0,1.1442,.1751),Vector3(.380,.0074,.0339),"rubber",Color("202223"),.00135)
+		for t in [-1,1]:
+			var f := float(t)
+			box(Vector3(.1851*f,1.14055,.1777),Vector3(.0148,.01261,.0307),"plastic",fascia,.0012)
+		box(Vector3(0,1.1515,.1901),Vector3(.381,.018,.0092),"plastic",fascia,.00136)
+		box(Vector3(0,1.1515,.1576),Vector3(.381,.018,.0088),"plastic",rear,.00136)
+		for s in [-1,1]:
+			var sign_x := float(s)
+			box(Vector3(sign_x*.1804,1.1516,.1732),Vector3(.0209,.0189,.028),"plastic",rear,.0024)
+			box(Vector3(sign_x*.19209,1.011,.16811),Vector3(.00126,.253,.0101),"plastic",fascia,.0005)
+		for i in 27:
+			var xx := (float(i)-13.)*.01249
+			var vent_tone := Color("3c3e3d").darkened(.035*cos(float(i)*.67))
+			box(Vector3(xx,1.1512,.1742),Vector3(.0078,.0189,.0307),"plastic",vent_tone,.00155)
+		# Four separate front mouldings sit proud of the LCD surface.
+		box(Vector3(0,1.1455,.204),Vector3(.386,.026,.027),"plastic",fascia,.004)
+		box(Vector3(0,.8515,.204),Vector3(.386,.036,.027),"plastic",fascia,.004)
+		for x in [-.1815,.1815]:
+			box(Vector3(x,1.001,.204),Vector3(.023,.278,.0265),"plastic",fascia,.0036)
+		panel(Vector3(0,.8515,.217635),RIGHT*.377,-UP*.0275,"hardware",WHITE,_casing(716,1230,1320,105))
+		panel(Vector3(0,1.1455,.217635),RIGHT*.377,-UP*.0175,"hardware",WHITE,_casing(716,1340,1320,76))
+		for i in 2:
+			var x := -.1815+.363*i
+			panel(Vector3(x,1.001,.217395),RIGHT*.0153,-UP*.270,"hardware",WHITE,_casing(1612+i*103,465,88,720))
+		box(Vector3(0,1.002,.207),Vector3(.35,.287,.009),"rubber",Color("15191c"),.001)
 	# A matte, slightly marked dark TN panel remains in place when off.
 	panel(Vector3(0,1.002,.21178),RIGHT*.337,-UP*.2696,"lcd_black")
 	for progress in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
@@ -480,16 +588,17 @@ func _lcd() -> void:
 	panel(Vector3(-.136,.853,.21787),RIGHT*.079,-UP*.021,"print",Color("c9cbc8"),_decal(4,700,386,144))
 	# Controls are seated beneath apertures, each with a bevel and a lip.
 	panel(Vector3(.112,.8507,.21799),RIGHT*.103,-UP*.01717,"workshop_ink",Color("e3e1d2"))
-	for i in 4:
-		var xx := .079+i*.0173
-		box(Vector3(xx,.8399,.2173),Vector3(.0143,.00485,.0032),"rubber",Color("171917"),.0007)
-		var switched := Color("656764").lerp(Color("909187"),.28+.17*cos(float(i)*2.1))
-		box(Vector3(xx,.84001,.219),Vector3(.0106,.0032,.0027),"plastic",switched,.00073)
-		panel(Vector3(xx,.84086,.22050),RIGHT*.0081,-UP*.00048,"plastic",Color("91918a"))
-	cylinder(Vector3(.166,.8445,.217),Vector3(.166,.8445,.2197),.0077,"plastic",CHARCOAL,22)
-	ring(Vector3(.166,.8445,.21939),FRONT,.0069,.00045,"metal",Color("77796c"),20,5)
+	if not real_monitor:
+		for i in 4:
+			var xx := .079+i*.0173
+			box(Vector3(xx,.8399,.2173),Vector3(.0143,.00485,.0032),"rubber",Color("171917"),.0007)
+			var switched := Color("656764").lerp(Color("909187"),.28+.17*cos(float(i)*2.1))
+			box(Vector3(xx,.84001,.219),Vector3(.0106,.0032,.0027),"plastic",switched,.00073)
+			panel(Vector3(xx,.84086,.22050),RIGHT*.0081,-UP*.00048,"plastic",Color("91918a"))
+		cylinder(Vector3(.166,.8445,.217),Vector3(.166,.8445,.2197),.0077,"plastic",CHARCOAL,22)
+		ring(Vector3(.166,.8445,.21939),FRONT,.0069,.00045,"metal",Color("77796c"),20,5)
 	cylinder(Vector3(.166,.8445,.21975),Vector3(.166,.8445,.22031),.00202,"lcd_led",Color("334c35"),16)
-	_lcd_back()
+	if not real_monitor:_lcd_back()
 	# A bent sticky note on the left corner of the casing.
 	push(Vector3(-.149,.851,.219),Basis(FRONT,.068))
 	var notes := PackedVector3Array()
@@ -649,8 +758,7 @@ func _mouse_skin(left: bool, shell: Color) -> void:
 
 func _mouse() -> void:
 	if gear.get("desk") not in [1,2,3,4]:
-		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
-		panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
+		_base_mousepad()
 	_moving_begin("Mouse")
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
 	var dark := Color("191b22") if gear.get("mouse")==1 else Color("4a473f")
@@ -695,6 +803,14 @@ func _mouse() -> void:
 	pop()
 
 func _speakers() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	var specs: Array = []
+	for side: int in [-1,1]:
+		var suffix := "_L" if side < 0 else "_R"
+		specs.append(remodel.specification("speaker_vintage"+suffix,Vector3(side*0.303,TABLE,0.166),Basis(UP,-0.13*side)))
+	remodel.replace(self,specs,Callable(self,"_native_speakers"),["case_led","print"])
+
+func _native_speakers() -> void:
 	for side in [-1,1]:
 		var origin := Vector3(float(side)*.303,TABLE,.166)
 		var face:=Color("a39f8e")
@@ -756,6 +872,10 @@ func _speaker_voice(y: float,r: float,side: int) -> void:
 			.00058,"speaker_cone",Color("4a4b43"),6,4)
 
 func _lamp() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(self,[remodel.specification("lamp_low",Vector3(-.609,TABLE,0.166))],Callable(self,"_native_lamp"),["bulb","lamp_lining"])
+
+func _native_lamp() -> void:
 	# Weighted metal base, ageing enamel, a flex neck and a rolled/rimmed reflector.
 	var green := Color("33534a")
 	var grey := Color("8c8778")
@@ -977,18 +1097,34 @@ func _wires() -> void:
 	tube([Vector3(.393,.13,.06),Vector3(.413,.186,.018),Vector3(.450,.338,-.011),
 		Vector3(.476,.547,-.007),Vector3(.531,.693,-.003),Vector3(.63,.691,-.012),
 		Vector3(.651,.665,-.012)],.00356,"rubber",WIRE,7,4)
-	# Floor power strip and a loop beside the desk leg.
+	_floor_strip()
+	# Existing plugs and their cable routes remain on their exact contacts.
+	for i in 3:
+		var x := .14+i*.053
+		cylinder(Vector3(x,.047,.172),Vector3(x,.08,.172),.016,"rubber",WIRE,12,.013)
+		tube([Vector3(x,.068,.172),Vector3(x,.084,.144),Vector3(x+.05,.054,.107),
+			Vector3(.315,.034,.045),Vector3(.393,.13,.06)],.0037,"rubber",WIRE,6,4)
+
+func _base_mousepad() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(self,[remodel.specification("mat_base",Vector3(.308,.757,.529))],Callable(self,"_native_base_mousepad"),["print"])
+
+func _native_base_mousepad() -> void:
+	box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
+	panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
+
+func _floor_strip() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(self,[remodel.specification("floor_strip_vintage",Vector3.ZERO)],Callable(self,"_native_floor_strip"),["amber"])
+
+func _native_floor_strip() -> void:
 	box(Vector3(.227,.026,.172),Vector3(.267,.043,.067),"plastic",Color("a99d85"),.004)
 	shade(Vector3(.227,.0017,.172),.317,.107,.38)
 	for i in 4:
 		var x := .14+i*.053
 		cylinder(Vector3(x,.045,.172),Vector3(x,.048,.172),.02,"rubber",Color("6e6555"),16)
 		cylinder(Vector3(x,.048,.172),Vector3(x,.0488,.172),.018,"plastic",Color("a39a88"),16)
-		if i<3:
-			cylinder(Vector3(x,.047,.172),Vector3(x,.08,.172),.016,"rubber",WIRE,12,.013)
-			tube([Vector3(x,.068,.172),Vector3(x,.084,.144),Vector3(x+.05,.054,.107),
-				Vector3(.315,.034,.045),Vector3(.393,.13,.06)],.0037,"rubber",WIRE,6,4)
-		else:
+		if i==3:
 			for dx in [-.006,.006]:
 				cylinder(Vector3(x+dx,.048,.172),Vector3(x+dx,.049,.172),.0025,"rubber",WIRE,8)
 	box(Vector3(.329,.048,.172),Vector3(.019,.005,.028),"amber",Color("8b3c23"),.001)

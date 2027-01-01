@@ -1,5 +1,6 @@
 extends "res://apartment_preview/room/tower_parts.gd"
 
+const TowerVisuals := preload("res://apartment_preview/modules/tower_realism/tower_visuals.gd")
 ## Original second-hand micro-ATX build. X is longitudinal (front at +X),
 ## Y points up from the feet, Z points through the removable left side.
 const Mainboard := preload("res://apartment_preview/room/motherboard.gd")
@@ -14,14 +15,16 @@ var innards: Node3D
 
 func populate() -> void:
 	var cradle := root
-	_shell()
+	var realistic_shell:=TowerVisuals.attach_legacy(root,"OldCasework")
+	_shell(realistic_shell)
 	_flush("Casework")
 	cover_node = Node3D.new()
 	cover_node.name = "LeftCover"
 	cradle.add_child(cover_node)
 	root = cover_node
-	_cover()
-	_flush("LeftCover")
+	if not TowerVisuals.attach_legacy(root,"OldLeftCover"):
+		_cover()
+		_flush("LeftCover")
 	innards = Node3D.new()
 	innards.name="Machine"
 	cradle.add_child(innards)
@@ -29,7 +32,7 @@ func populate() -> void:
 	motherboard.assemble(root,mats,"PCB",711)
 	_psu()
 	_rear_slots()
-	_rack()
+	_rack(TowerVisuals.attach_legacy(root,"OldMachine"))
 	_plugs()
 	_harness()
 	_front_headers()
@@ -45,41 +48,44 @@ func set_cover_pose(body: Transform3D,cover: Transform3D,time: float) -> void:
 func advance_fans(dt: float) -> void:
 	if innards.visible: motherboard.advance_fan(dt)
 
-func _shell() -> void:
-	# Doubled-over perimeter flange, rolled channels and threaded rivets.
-	block(0,211,-91.5,364.,387.,3.,ZINC,"zinc",1.)
-	block(0,403,0.,365.,3.,184.,ALLOY,"zinc",1.)
-	block(0,20,0.,365.,4.,184.,ZINC,"zinc",1.)
-	block(-181,211,0.,3.,386.,184.,DARK_PLATE,"zinc",.8)
-	block(171,211,0.,2.2,386.,184.,STEEL,"zinc",.8)
-	# The stamped rails and folded lip catch a narrow daylight reflection.
-	for side in [-1,1]:
-		block(side*124.,22.35,-4.,11.5,.76,125.,DARK_PLATE,"zinc",.34)
-		for edge in [-1,1]:
-			block(side*124.+edge*5.2,22.94,-4.,.93,.55,124.,ALLOY,"zinc",.25)
-	for x in [-142.,128.]:
-		for z in [-73.,73.]:
-			cylinder(mm(x,22.,z),mm(x,22.77,z),.008,"zinc",DARK_PLATE,14,.0077)
-			bolt(x,22.93,z,3.8,UP,STEEL)
-	for s in [-1,1]:
-		var y:float=211.+s*187.5
-		block(0,y,89.,364.,10.4,2.,ZINC,"zinc",.58)
-		block(0,y-s*4.83,84.5,361.,1.26,9.3,DARK_PLATE,"zinc",.35)
-		block(0,y+s*4.88,90.23,362.,.91,.73,WARM,"iron")
-		for x in [-168,-134,-47,53,162]:
-			bolt(x,y,90.,2.51,FRONT,Color("d4d0c2"))
-		for j in 4:
-			var x:=float(j)*79.-124.
-			block(x,y,90.32,14.7,3.8,.72,SLOT,"iron")
-			block(x-.4,y+s*1.77,90.79,14.2,.92,.6,ALLOY,"zinc")
-		var x := 175.*float(s)-4.
-		block(x,211,89.3,9.,369.,2.4,ZINC,"zinc",.55)
-		for y0 in [56.,109.,218.,314.,372.]:
-			bolt(x,y0,90.5,2.4,FRONT,DARK_PLATE)
-	# Top panel has two rolled channels and broad pressed ridges.
-	for s in [-1,1]:
-		block(-5,404.76,75.*s,322.,.72,3.71,Color("acaa9d"),"zinc",.31)
-		block(-4,22.58,67.*s,292.,1.36,6.4,DARK_PLATE,"zinc",.62)
+func _shell(realistic_shell:=false) -> void:
+	if realistic_shell:
+		block(-181,211,0.,3.,386.,184.,DARK_PLATE,"zinc",.8)
+	else:
+		# Doubled-over perimeter flange, rolled channels and threaded rivets.
+		block(0,211,-91.5,364.,387.,3.,ZINC,"zinc",1.)
+		block(0,403,0.,365.,3.,184.,ALLOY,"zinc",1.)
+		block(0,20,0.,365.,4.,184.,ZINC,"zinc",1.)
+		block(-181,211,0.,3.,386.,184.,DARK_PLATE,"zinc",.8)
+		block(171,211,0.,2.2,386.,184.,STEEL,"zinc",.8)
+		# The stamped rails and folded lip catch a narrow daylight reflection.
+		for side in [-1,1]:
+			block(side*124.,22.35,-4.,11.5,.76,125.,DARK_PLATE,"zinc",.34)
+			for edge in [-1,1]:
+				block(side*124.+edge*5.2,22.94,-4.,.93,.55,124.,ALLOY,"zinc",.25)
+		for x in [-142.,128.]:
+			for z in [-73.,73.]:
+				cylinder(mm(x,22.,z),mm(x,22.77,z),.008,"zinc",DARK_PLATE,14,.0077)
+				bolt(x,22.93,z,3.8,UP,STEEL)
+		for s in [-1,1]:
+			var y:float=211.+s*187.5
+			block(0,y,89.,364.,10.4,2.,ZINC,"zinc",.58)
+			block(0,y-s*4.83,84.5,361.,1.26,9.3,DARK_PLATE,"zinc",.35)
+			block(0,y+s*4.88,90.23,362.,.91,.73,WARM,"iron")
+			for x in [-168,-134,-47,53,162]:
+				bolt(x,y,90.,2.51,FRONT,Color("d4d0c2"))
+			for j in 4:
+				var x:=float(j)*79.-124.
+				block(x,y,90.32,14.7,3.8,.72,SLOT,"iron")
+				block(x-.4,y+s*1.77,90.79,14.2,.92,.6,ALLOY,"zinc")
+			var x := 175.*float(s)-4.
+			block(x,211,89.3,9.,369.,2.4,ZINC,"zinc",.55)
+			for y0 in [56.,109.,218.,314.,372.]:
+				bolt(x,y0,90.5,2.4,FRONT,DARK_PLATE)
+		# Top panel has two rolled channels and broad pressed ridges.
+		for s in [-1,1]:
+			block(-5,404.76,75.*s,322.,.72,3.71,Color("acaa9d"),"zinc",.31)
+			block(-4,22.58,67.*s,292.,1.36,6.4,DARK_PLATE,"zinc",.62)
 	# Rear surface: I/O border, PCI slots, power switch and plug. These
 	# components remain visible from outside when the rear turns toward us.
 	for y in [52.,78.,105.]:
@@ -395,7 +401,7 @@ func _rear_slots() -> void:
 		block(-164.,y,77.54,8.2,12.41,.84,DARK_PLATE,"iron")
 		bolt(-164.,y,78.,2.15)
 
-func _rack() -> void:
+func _rack(realistic_cage:=false) -> void:
 	# Front optical cage, its unsupported lip, control ribbon and label.
 	block(97.,363.,0.,148.,42.,146.,Color("d7d4cb"),"zinc",1.53)
 	sticker(Vector3(94.,384.22,2.),118.,62.,DVD,RIGHT,FRONT)
@@ -404,11 +410,12 @@ func _rack() -> void:
 	# A folded keeper lines up with the odd silver drive rescued from the
 	# previous tower. The bay below really is empty, with daylight between
 	# its screw slots instead of a line of extra floating fasteners.
-	for side: int in [-1,1]:
-		push(Vector3.ZERO,Basis(UP,PI if side<0 else 0.))
-		_optical_plate(float(side))
-		_disk_plate(float(side))
-		pop()
+	if not realistic_cage:
+		for side: int in [-1,1]:
+			push(Vector3.ZERO,Basis(UP,PI if side<0 else 0.))
+			_optical_plate(float(side))
+			_disk_plate(float(side))
+			pop()
 	block(131.,268.,0.,80.,2.65,150.,DARK_PLATE,"zinc",.51)
 	block(131.,72.,0.,80.,2.38,112.,ALLOY,"zinc",.59)
 	# The side plates frame the label; motherboard video-board end x16.

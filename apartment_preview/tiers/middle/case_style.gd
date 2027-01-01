@@ -1,5 +1,5 @@
 extends "res://apartment_preview/room/tower_hardware.gd"
-## Separate conventional 2018–2021 midrange hardware, not the old
+## Separate conventional 2018тАУ2021 midrange hardware, not the old
 ## beige case painted charcoal; original pull and place motion preserved.
 const SHEET := Color("555954")
 const TRIM := Color("737874")
@@ -13,14 +13,16 @@ var _fan_angle:=0.
 
 func populate() -> void:
 	var cradle:=root
-	_modern_chassis()
+	var realistic_shell:=TowerVisuals.attach_legacy(root,"MiddleCasework")
+	_modern_chassis(realistic_shell)
 	_flush("MiddleChassis")
 	cover_node=Node3D.new()
 	cover_node.name="LeftCover"
 	cradle.add_child(cover_node)
 	root=cover_node
-	_modern_panel()
-	_flush("MiddleSide")
+	if not TowerVisuals.attach_legacy(root,"MiddleLeftCover"):
+		_modern_panel()
+		_flush("MiddleSide")
 	innards=Node3D.new()
 	innards.name="Machine"
 	cradle.add_child(innards)
@@ -40,22 +42,25 @@ func advance_fans(dt:float) -> void:
 		var axis:Vector3=a.get_meta("axis",Vector3.BACK)
 		a.basis=Basis(axis,_fan_angle*(.92+.19*i))
 
-func _modern_chassis() -> void:
-	# Two folded rails, top grille plate and no decorative RGB.
-	block(0,211,-91.5,364.,387.,3.,SHEET,"middle_shaft",1.04)
-	block(0,403,0.,365.,3.,184.,TRIM,"middle_shaft",.81)
-	block(0,20,0.,365.,4.,184.,SHEET,"middle_shaft",.93)
-	block(-181,211,0.,3.,386.,184.,TRIM,"middle_shaft",.91)
-	for x in [-175.,172.]:
-		block(x,214,89.3,9.3,368.,2.8,SHEET,"middle_shaft",.62)
-	for f in [-1,1]:
-		var y:=211.+187.4*float(f)
-		block(0,y,89.,364.,10.4,2.1,TRIM,"middle_shaft",.62)
-		block(0,y-.8*float(f),83.5,361.,2.,9.1,SHEET,"middle_shaft",.46)
-		for j in 7:
-			var x:=-145.+float(j)*47.
-			block(x,y,90.13,13.2,3.8,.65,INK_DARK,"middle_abs",.25)
-			block(x+.8,y+1.68*float(f),90.64,11.4,.74,.57,TRIM,"middle_shaft",.25)
+func _modern_chassis(realistic_shell:=false) -> void:
+	if realistic_shell:
+		block(-181,211,0.,3.,386.,184.,TRIM,"middle_shaft",.91)
+	else:
+		# Two folded rails, top grille plate and no decorative RGB.
+		block(0,211,-91.5,364.,387.,3.,SHEET,"middle_shaft",1.04)
+		block(0,403,0.,365.,3.,184.,TRIM,"middle_shaft",.81)
+		block(0,20,0.,365.,4.,184.,SHEET,"middle_shaft",.93)
+		block(-181,211,0.,3.,386.,184.,TRIM,"middle_shaft",.91)
+		for x in [-175.,172.]:
+			block(x,214,89.3,9.3,368.,2.8,SHEET,"middle_shaft",.62)
+		for f in [-1,1]:
+			var y:=211.+187.4*float(f)
+			block(0,y,89.,364.,10.4,2.1,TRIM,"middle_shaft",.62)
+			block(0,y-.8*float(f),83.5,361.,2.,9.1,SHEET,"middle_shaft",.46)
+			for j in 7:
+				var x:=-145.+float(j)*47.
+				block(x,y,90.13,13.2,3.8,.65,INK_DARK,"middle_abs",.25)
+				block(x+.8,y+1.68*float(f),90.64,11.4,.74,.57,TRIM,"middle_shaft",.25)
 	for y in [68.,97.,127.,153.]:
 		block(-182.65,y,18.3,.82,17.4,105.5,TRIM,"middle_shaft",.44)
 		for i in 8:
@@ -74,10 +79,11 @@ func _modern_chassis() -> void:
 		panel(mm(-183.81,317.73+50.*v,5.0),FRONT*span,-UP*.0011,"middle_ink",INK_DARK)
 	for y in [50.,365.]:
 		bolt(-183.19,y,78.2,2.12,-RIGHT,TRIM)
-	for i in 11:
-		var x:=-125.+float(i)*18.9
-		block(x,404.72,17.,10.0,.75,87.0,INK_DARK,"middle_abs",.25)
-		block(x+3.1,405.22,17.,.98,.49,87.,SHEET,"middle_shaft",.21)
+	if not realistic_shell:
+		for i in 11:
+			var x:=-125.+float(i)*18.9
+			block(x,404.72,17.,10.0,.75,87.0,INK_DARK,"middle_abs",.25)
+			block(x+3.1,405.22,17.,.98,.49,87.,SHEET,"middle_shaft",.21)
 
 func _modern_panel() -> void:
 	# Removable matte steel lid with pressed perimeter and actual slots.

@@ -40,22 +40,24 @@ func _strip(d,material:String,width:float,offset:float) -> void:
 		d.panel((a+b)*.5+F*offset,b-a,-U*size.y,material,Color.WHITE,Rect2(u,0,1./STEPS,1))
 
 func screen(d) -> void:
+	var real_visual:=preload("res://apartment_preview/room/monitor_assets.gd").add(d,"primary_%d"%(2 if mono else 3),center)
 	# A constant arc across the bezel, boot logo and live LCD.
-	for i in STEPS:
-		var a:=_curve((float(i)/STEPS-.5)*size.x)
-		var b:=_curve((float(i+1)/STEPS-.5)*size.x)
-		var mid:=(a+b)*.5
-		d.push(mid,Basis(U,-atan2(b.z-a.z,b.x-a.x)))
-		d.box(-F*.011,Vector3(a.distance_to(b)+.0006,size.y+.019,.020),"plastic",BLACK)
-		for s:float in [-1.,1.]:
-			d.box(U*s*(size.y*.5+.0045),Vector3(a.distance_to(b)+.0005,.009,.006),"metal",DARK)
-		d.pop()
+	if not real_visual:
+		for i in STEPS:
+			var a:=_curve((float(i)/STEPS-.5)*size.x)
+			var b:=_curve((float(i+1)/STEPS-.5)*size.x)
+			var mid:=(a+b)*.5
+			d.push(mid,Basis(U,-atan2(b.z-a.z,b.x-a.x)))
+			d.box(-F*.011,Vector3(a.distance_to(b)+.0006,size.y+.019,.020),"plastic",BLACK)
+			for s:float in [-1.,1.]:
+				d.box(U*s*(size.y*.5+.0045),Vector3(a.distance_to(b)+.0005,.009,.006),"metal",DARK)
+			d.pop()
 	for s:float in [-1.,1.]:
 		var edge:=_curve(s*size.x*.5)
-		d.box(edge+Vector3(s*.0045,0,-.008),Vector3(.010,size.y+.019,.023),"metal",DARK,.002)
+		if not real_visual:d.box(edge+Vector3(s*.0045,0,-.008),Vector3(.010,size.y+.019,.023),"metal",DARK,.002)
 		d.collider("CurvedLCD",center+Vector3(s*size.x*.25,0,.009),Vector3(size.x*.5,.36,.065))
 	d.box(_curve(size.x*.5-.020)-U*(size.y*.5+.008)+F*.003,Vector3(.01,.001,.002),"lcd_led",Color("36a2ff"))
-	if mono:
+	if mono and not real_visual:
 		for i in [-1,0,1]:
 			var mark:=center+Vector3(i*.005,-size.y*.5-.0045,.0031)
 			d.panel(mark,R*.0027,-U*.0048-R*.002,"metal",Color("b6bac1"))
@@ -70,14 +72,17 @@ func screen(d) -> void:
 			d.cylinder(end-U*.005,end,.009,"rubber",DARK,12)
 			d.shade(end-U*.0043,.049,.043,.6,true)
 		d.tube([hub,hub+Vector3(0,-.026,-.074)],.008,"metal",DARK,10)
-	else:
+	elif not real_visual:
 		# The wide base bridges the cable channel and the front mat.
 		for x:float in [-.069,.061]:
 			for z:float in [.068,.139]:
 				d.cylinder(Vector3(x,.755,z),Vector3(x,.765,z),.009,"rubber",DARK,14)
 		d.box(Vector3(-.004,.771,.101),Vector3(.172,.017,.106),"metal",Color("383444"),.007)
 		d.cylinder(Vector3(0,.777,.094),Vector3(0,1.108,.094),.015,"metal",BLACK,26)
-	d.box(center-F*.050,Vector3(.18,.115,.063),"plastic",BLACK,.010)
+	if not real_visual:d.box(center-F*.050,Vector3(.18,.115,.063),"plastic",BLACK,.010)
+	else:
+		var foot:=Vector3(center.x,.772,.100 if not mono else .122)
+		d.tube([center+Vector3(-.071,-size.y*.31,-.052),center+Vector3(-.070,-size.y*.31-.022,-.075),foot+U*.067+R*.021,foot+U*.012-F*.046],.003,"rubber",BLACK,9,5)
 	_strip(d,"lcd_black",size.x,.0001)
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])

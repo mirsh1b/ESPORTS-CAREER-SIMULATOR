@@ -12,14 +12,14 @@ const LIT:="tournament_light"
 const BLUE:=Color("36a2ff")
 const RED:=Color("ff2d78")
 static func desk(d) -> void:
+	d._desk_art_begin("03")
 	var top:=Vector3(0,.739,.348)
 	d.box(top,Vector3(1.74,.032,.696),"case_powder",BLACK,.004)
 	d.collider("SteelDesk",top,Vector3(1.74,.032,.696))
-	d.box(Vector3(-.016,.7564,.389),Vector3(1.039,.0026,.557),"rubber",Color("21202b"),.001)
-	for x:float in [-.534,.502]:
-		d.box(Vector3(x,.7578,.389),Vector3(.002,.0006,.556),"plastic",STEEL)
-	d.box(Vector3(-.016,.7578,.666),Vector3(1.036,.0007,.002),"rubber",STEEL)
+	d._desk_art_pause()
+	_mat(d)
 	_speed_lines(d)
+	d._desk_art_resume()
 	d.box(Vector3(.0,.756,.068),Vector3(1.5,.008,.083),"metal",STEEL,.003)
 	for j in 5:
 		for i in 151:
@@ -40,6 +40,7 @@ static func desk(d) -> void:
 	if not d.top_case:
 		d.box(Vector3(.566,.05,.334),Vector3(.25,.029,.525),"case_powder",BLACK,.004)
 		d.collider("PCCradle",Vector3(.566,.05,.334),Vector3(.25,.029,.525))
+	d._desk_art_finish()
 	var host:Node=d.root
 	while host and not host.has_meta("tier_id"):host=host.get_parent()
 	if not host or host.get_meta("tier_id")!=&"middle":_wall(d)
@@ -118,31 +119,17 @@ static func _wall(d) -> void:
 	d.box(Vector3(0,.048,.045),Vector3(1.80,.092,.057),"plastic",Color("b1aac1"),.005)
 
 static func accessories(d) -> void:
-	for x:float in [-.424,.367]:
-		var p:=Vector3(x,.819,.325)
-		d.cylinder(p-U*.062,p-U*.049,.043,"rubber",BLACK,34)
-		d.ring(p-U*.048,U,.041,.002,LIT,BLUE,32,6)
-		d.ellipsoid(p,Vector3(.058,.058,.052),"plastic",Color("232231"),28,15)
-		d.push(p+U*.015,Basis(R,-.26))
-		d.cylinder(F*.041,F*.049,.032,"rubber",DARK,32)
-		d.ring(F*.049,F,.026,.004,"speaker_cone",BLACK,32,6)
-		d.ellipsoid(F*.049,Vector3(.017,.017,.009),"metal",Color("695261"),24,9)
-		d.pop()
-		d.ellipsoid(p+Vector3(-.009,-.018,.049),Vector3.ONE*.0014,LIT,Color.WHITE)
+	_orb_speakers(d)
 	_gamepad(d)
 	_lava(d)
-	d.push(Vector3(-.47,.7622,.567),Basis(U,-.26))
-	d.box(Vector3.ZERO,Vector3(.044,.009,.076),"plastic",Color("7e1939"),.004)
-	for j in 5:
-		for i in 3:
-			d.cylinder(Vector3((i-1)*.011,.004,(j-2)*.012),Vector3((i-1)*.011,.006,(j-2)*.012),.003,"rubber",Color("ce8c98"),9)
-	d.pop()
-	var dial:=Vector3(.249,.769,.288)
-	d.box(dial,Vector3(.062,.025,.066),"metal",BLACK,.006)
-	d.cylinder(dial+U*.011,dial+U*.028,.023,"metal",STEEL,28)
-	d.box(dial+U*.029-F*.016,Vector3(.002,.001,.008),LIT,BLUE)
+	_small_remote(d)
+	_volume_dial(d)
 
 static func _gamepad(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("gamepad_tournament",Vector3(-.276,.816,.319),Basis(R,.78)),remodel.specification("gamepad_stand",Vector3(-.276,.771,.311))],Callable(_native_gamepad).bind(d),[])
+
+static func _native_gamepad(d) -> void:
 	d.push(Vector3(-.276,.816,.319),Basis(R,.78))
 	d.box(Vector3.ZERO,Vector3(.135,.046,.068),"plastic",BLACK,.021)
 	for s:float in [-1.,1.]:
@@ -160,6 +147,10 @@ static func _gamepad(d) -> void:
 	d.box(Vector3(-.276,.771,.311),Vector3(.12,.026,.066),"rubber",DARK,.004)
 
 static func _lava(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("lava_tournament",Vector3(-.65,.755,.151),Basis.IDENTITY)],Callable(_native_lava).bind(d),["lava_glass","bulb","plastic"])
+
+static func _native_lava(d) -> void:
 	var o:=Vector3(-.65,.755,.151)
 	d.lathe(o,[Vector2(.055,0),Vector2(.052,.031),Vector2(.032,.077),Vector2(.045,.15)],"metal",BLACK,40)
 	d.lathe(o,[Vector2(.044,.15),Vector2(.048,.19),Vector2(.026,.327)],"lava_glass",Color("ffa235"),40)
@@ -189,3 +180,55 @@ static func _lava(d) -> void:
 	d.desk_bounce.omni_range=.58
 	d.root.add_child(d.desk_bounce)
 	d.set_lamp(true)
+
+static func _orb_speakers(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	var specs: Array = []
+	for x:float in [-.424,.367]:
+		specs.append(remodel.specification("speaker_orb",Vector3(x,.819,.325)))
+	remodel.replace(d,specs,Callable(_native_orb_speakers).bind(d),[LIT])
+
+static func _native_orb_speakers(d) -> void:
+	for x:float in [-.424,.367]:
+		var p:=Vector3(x,.819,.325)
+		d.cylinder(p-U*.062,p-U*.049,.043,"rubber",BLACK,34)
+		d.ring(p-U*.048,U,.041,.002,LIT,BLUE,32,6)
+		d.ellipsoid(p,Vector3(.058,.058,.052),"plastic",Color("232231"),28,15)
+		d.push(p+U*.015,Basis(R,-.26))
+		d.cylinder(F*.041,F*.049,.032,"rubber",DARK,32)
+		d.ring(F*.049,F,.026,.004,"speaker_cone",BLACK,32,6)
+		d.ellipsoid(F*.049,Vector3(.017,.017,.009),"metal",Color("695261"),24,9)
+		d.pop()
+		d.ellipsoid(p+Vector3(-.009,-.018,.049),Vector3.ONE*.0014,LIT,Color.WHITE)
+
+static func _mat(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("mat_tournament",Vector3(-.016,.7564,.389))],Callable(_native_mat).bind(d))
+
+static func _native_mat(d) -> void:
+	d.box(Vector3(-.016,.7564,.389),Vector3(1.039,.0026,.557),"rubber",Color("21202b"),.001)
+	for x:float in [-.534,.502]:
+		d.box(Vector3(x,.7578,.389),Vector3(.002,.0006,.556),"plastic",STEEL)
+	d.box(Vector3(-.016,.7578,.666),Vector3(1.036,.0007,.002),"rubber",STEEL)
+
+static func _small_remote(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("remote_tournament",Vector3(-.47,.7622,.567),Basis(U,-.26))],Callable(_native_remote).bind(d))
+
+static func _native_remote(d) -> void:
+	d.push(Vector3(-.47,.7622,.567),Basis(U,-.26))
+	d.box(Vector3.ZERO,Vector3(.044,.009,.076),"plastic",Color("7e1939"),.004)
+	for j in 5:
+		for i in 3:
+			d.cylinder(Vector3((i-1)*.011,.004,(j-2)*.012),Vector3((i-1)*.011,.006,(j-2)*.012),.003,"rubber",Color("ce8c98"),9)
+	d.pop()
+
+static func _volume_dial(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("dial_tournament",Vector3(.249,.769,.288))],Callable(_native_dial).bind(d),[LIT])
+
+static func _native_dial(d) -> void:
+	var dial:=Vector3(.249,.769,.288)
+	d.box(dial,Vector3(.062,.025,.066),"metal",BLACK,.006)
+	d.cylinder(dial+U*.011,dial+U*.028,.023,"metal",STEEL,28)
+	d.box(dial+U*.029-F*.016,Vector3(.002,.001,.008),LIT,BLUE)

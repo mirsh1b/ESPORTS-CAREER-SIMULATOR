@@ -72,6 +72,7 @@ static func desk(d,lv:int) -> void:
 	if lv==4:
 		Volt.desk(d)
 		return
+	if lv==1:d._desk_art_begin("01")
 	var accent:=BLACK
 	var top:=Vector3(0,.736,.3475)
 	var width:=1.65 if lv==1 else 1.50
@@ -96,6 +97,7 @@ static func desk(d,lv:int) -> void:
 		d.collider("PCCradle",Vector3(.566,.05,.334),Vector3(.25,.029,.525))
 	d.box(Vector3(0,.671,.087),Vector3(1.235,.086,.091),"metal",BLACK,.005)
 	for i in 192:d.rng.randf()
+	if lv==1:d._desk_art_finish()
 
 static func keyboard(d,lv:int,rows:Array) -> void:
 	if lv in [2,4]:

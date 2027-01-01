@@ -12,6 +12,12 @@ const HIDE:="starter_leather"
 const SATIN:="starter_satin"
 
 static func speaker(d,p:Vector3,angle:float,outlet:Vector3) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	var suffix := "_L" if p.x<0. else "_R"
+	remodel.replace(d,[remodel.specification("speaker_starter"+suffix,p,Basis(Y,angle))],Callable(_native_speaker).bind(d,p,angle))
+	d.tube([p-Z*.05+Y*.048,p-Z*.092+Y*.012,Vector3(p.x,.759,.044),Vector3(p.x*.62,.759,.036),outlet],.0018,"rubber",DARK,7,5)
+
+static func _native_speaker(d,p:Vector3,angle:float) -> void:
 	d.push(p,Basis(Y,angle))
 	d.shade(Y*.00062,.208,.226,.59)
 	d.shade(Y*.00071,.145,.165,.77)
@@ -31,7 +37,7 @@ static func speaker(d,p:Vector3,angle:float,outlet:Vector3) -> void:
 	_driver(d,Y*.133+Z*.063,.018)
 	d.pop()
 	d.pop()
-	d.tube([p-Z*.05+Y*.048,p-Z*.092+Y*.012,Vector3(p.x,.759,.044),Vector3(p.x*.62,.759,.036),outlet],.0018,"rubber",DARK,7,5)
+
 
 static func _driver(d,c:Vector3,r:float) -> void:
 	# Positive local Y points out of the baffle. Keep the entire cone in

@@ -18,7 +18,10 @@ func populate() -> void:
 	gear=Upgrades.read(root)
 	push(DESK_POSE,Basis(UP,PI*.5))
 	if gear.has("desk"):Upgrades.desk(self,gear.desk)
-	else:_carcass()
+	else:
+		_desk_art_begin("00_middle")
+		_carcass()
+		_desk_art_finish()
 	_fit_tower()
 	_fit_display()
 	# Pin canonical keycap die before independent furniture changes.
@@ -138,6 +141,8 @@ func _tower() -> void:
 	box(Vector3(-.076,.204,.016),Vector3(.0044,.018,.0027),"case_led",Color("5c7770"),.0012)
 	box(Vector3(.076,.204,.016),Vector3(.0044,.014,.0027),"hdd",Color("705d46"),.0012)
 	pop()
+	if TowerVisuals.attach_legacy(root,"MiddleBezel",Vector3(.400,.0645,.509)):
+		TowerVisuals.keep_circuits(_batches)
 	_flush("MiddleBezel")
 	root=desk_root
 	_batches=desktop_batches
@@ -151,16 +156,18 @@ func _lcd() -> void:
 	var fas:=Color("3b403d")
 	var s:=SCREEN_W
 	var h:=SCREEN_H
-	box(Vector3(0,.765,.166),Vector3(.214,.018,.175),"middle_abs",fas,.0088)
-	box(Vector3(0,.852,.155),Vector3(.032,.169,.054),"middle_shaft",Color("6b7169"),.0066)
-	box(Vector3(0,.933,.147),Vector3(.118,.065,.028),"middle_shaft",DARK,.0056)
-	box(Vector3(0,1.002,.162),Vector3(.522,.282,.048),"middle_abs",m,.0078)
-	box(Vector3(0,1.002,.192),Vector3(s+.022,h+.030,.0347),"middle_abs",LCD_FRAME,.0040)
-	for x in [-.251,.251]:
-		box(Vector3(x,1.001,.162),Vector3(.0081,.276,.028),"rubber",m,.0028)
-	for i in 35:
-		var x:=-.246+.0145*float(i)
-		box(Vector3(x,1.1549,.170),Vector3(.0085,.0029,.020),"middle_ink",CHAR,.0009)
+	var real_monitor:=preload("res://apartment_preview/room/monitor_assets.gd").add(self,"base_middle",Vector3(0,1.002,.212))
+	if not real_monitor:
+		box(Vector3(0,.765,.166),Vector3(.214,.018,.175),"middle_abs",fas,.0088)
+		box(Vector3(0,.852,.155),Vector3(.032,.169,.054),"middle_shaft",Color("6b7169"),.0066)
+		box(Vector3(0,.933,.147),Vector3(.118,.065,.028),"middle_shaft",DARK,.0056)
+		box(Vector3(0,1.002,.162),Vector3(.522,.282,.048),"middle_abs",m,.0078)
+		box(Vector3(0,1.002,.192),Vector3(s+.022,h+.030,.0347),"middle_abs",LCD_FRAME,.0040)
+		for x in [-.251,.251]:
+			box(Vector3(x,1.001,.162),Vector3(.0081,.276,.028),"rubber",m,.0028)
+		for i in 35:
+			var x:=-.246+.0145*float(i)
+			box(Vector3(x,1.1549,.170),Vector3(.0085,.0029,.020),"middle_ink",CHAR,.0009)
 	panel(Vector3(0,1.002,.21179),RIGHT*s,-UP*h,"lcd_black")
 	for data in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		_moving_begin(data[0])
@@ -171,16 +178,19 @@ func _lcd() -> void:
 	for i in 5:
 		panel(Vector3((i-2)*.0053,y_meter,.21227),RIGHT*.0046,-UP*.0028,"meter_ink",Color("c5d6d3"))
 	_moving_end()
-	for i in 4:
-		var x:=.183+.0172*float(i)
-		box(Vector3(x,.8419,.210),Vector3(.0112,.0044,.0068),"middle_abs",fas,.0012)
-	cylinder(Vector3(.254,.846,.210),Vector3(.254,.846,.212),.00195,"lcd_led",Color("8da5a2"),13)
-	panel(Vector3(-.218,.8441,.2108),RIGHT*.039,-UP*.0045,"middle_shaft",Color("7c8175"))
+	if not real_monitor:
+		for i in 4:
+			var x:=.183+.0172*float(i)
+			box(Vector3(x,.8419,.210),Vector3(.0112,.0044,.0068),"middle_abs",fas,.0012)
+	var led_z:=.2146 if real_monitor else .212
+	cylinder(Vector3(.254,.846,led_z-.002),Vector3(.254,.846,led_z),.00195,"lcd_led",Color("8da5a2"),13)
+	panel(Vector3(-.218,.8441,.2150 if real_monitor else .2108),RIGHT*.039,-UP*.0045,"middle_shaft",Color("7c8175"))
 	# Ports actually terminate the cable behind the stand.
 	for i in 2:
 		var x:=-.074+.128*float(i)
-		box(Vector3(x,.953,.136),Vector3(.029,.011,.020),"middle_shaft",Color("656b64"),.0021)
-		box(Vector3(x,.948,.127),Vector3(.021,.012,.014),"rubber",CHAR,.0024)
+		if not real_monitor:
+			box(Vector3(x,.953,.136),Vector3(.029,.011,.020),"middle_shaft",Color("656b64"),.0021)
+			box(Vector3(x,.948,.127),Vector3(.021,.012,.014),"rubber",CHAR,.0024)
 		tube([Vector3(x,.946,.124),Vector3(x-.011,.873,.098),Vector3(x+.079,.788,.056),
 			Vector3(x+.302,.759,.044),Vector3(.414,.759,.055)],.0021,"rubber",DARK,8,5)
 	shade(Vector3(0,.75562,.169),.254,.202,.322)
@@ -208,6 +218,14 @@ func set_pointer_uv(uv:Vector2) -> void:
 	moving_parts.Cursor.position=Vector3(0,(.5-p.y)*SCREEN_H,(.5-p.x)*SCREEN_W)
 
 func _speakers() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	var specs: Array = []
+	for side: int in [-1,1]:
+		var suffix := "_L" if side < 0 else "_R"
+		specs.append(remodel.specification("speaker_middle"+suffix,Vector3(side*0.319,TABLE,0.142),Basis(UP,-0.13*side)))
+	remodel.replace(self,specs,Callable(self,"_native_speakers"),["case_led","print"])
+
+func _native_speakers() -> void:
 	# Small textile speakers tucked immediately beside the monitor.
 	for s in [-1,1]:
 		var p:=Vector3(.319*float(s),TABLE,.142)
@@ -223,6 +241,10 @@ func _speakers() -> void:
 		pop()
 
 func _lamp() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(self,[remodel.specification("lamp_middle",Vector3(-.609,TABLE,0.166))],Callable(self,"_native_lamp"),["bulb","lamp_lining"])
+
+func _native_lamp() -> void:
 	# Small brass lamp with the existing physical rocker location.
 	var o:=Vector3(-.609,TABLE,.166)
 	var brass:=Color("9e896b")
@@ -304,11 +326,10 @@ func _wires() -> void:
 			Vector3(.371,.761,.121),g],.00211,"rubber",CHAR,8,6)
 	tube([g-UP*.036,Vector3(.402,.623,.037),Vector3(.38,.518,.026),
 		Vector3(.506,.327,.024),Vector3(.561,.121,.043)],.00328,"rubber",DARK,8,7)
-	box(Vector3(.257,.024,.180),Vector3(.238,.038,.057),"middle_abs",Color("a8a695"),.0043)
-	for i in 4:
-		var x:=.177+.0503*float(i)
-		cylinder(Vector3(x,.043,.180),Vector3(x,.047,.180),.019,"rubber",Color("696b60"),15)
-	shade(Vector3(.257,.00137,.18),.306,.118,.31)
+	_middle_floor_strip()
+
+func _input_base_profile() -> String:
+	return "middle"
 
 func _keyboard() -> void:
 	push(Vector3(-.035,.7685,.528),Basis(RIGHT,.049))
@@ -349,8 +370,7 @@ func _keyboard() -> void:
 
 func _mouse() -> void:
 	if gear.get("desk") not in [1,2,3,4]:
-		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
-		panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
+		_base_mousepad()
 	_moving_begin("Mouse")
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
 	var dark := Color("454a46")
@@ -393,3 +413,14 @@ func _mouse() -> void:
 	# child of the sliding shell so that a click and a drag can overlap.
 	moving_parts["LeftClick"].reparent(moving_parts["Mouse"],false)
 	pop()
+
+func _middle_floor_strip() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(self,[remodel.specification("floor_strip_middle",Vector3.ZERO)],Callable(self,"_native_middle_floor_strip"))
+
+func _native_middle_floor_strip() -> void:
+	box(Vector3(.257,.024,.180),Vector3(.238,.038,.057),"middle_abs",Color("a8a695"),.0043)
+	for i in 4:
+		var x:=.177+.0503*float(i)
+		cylinder(Vector3(x,.043,.180),Vector3(x,.047,.180),.019,"rubber",Color("696b60"),15)
+	shade(Vector3(.257,.00137,.18),.306,.118,.31)

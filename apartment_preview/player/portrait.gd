@@ -38,6 +38,7 @@ func _ready() -> void:
 				face.material_override=skin_mat
 		if part.name=="Headset":
 			headset=part
+			preload("res://apartment_preview/room/accessory_remodel.gd").headset(headset)
 			headset.top_level=true
 			headset.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if part.name.begins_with("Eye") or part.name.begins_with("Iris"):

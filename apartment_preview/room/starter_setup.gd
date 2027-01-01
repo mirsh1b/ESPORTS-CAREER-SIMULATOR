@@ -165,7 +165,7 @@ static func wall(d,gear:Dictionary) -> void:
 			colors.append(tint.darkened(minf(.64,dark)))
 	d.drape(pts,49,"starter_plaster",tint,Rect2(0,0,3.8,4.4),false,colors)
 
-static func mount(d,p:Vector3,turn:=Basis.IDENTITY,secondary:=false) -> void:
+static func mount(d,p:Vector3,turn:=Basis.IDENTITY,secondary:=false,real_visual:=false) -> void:
 	var depth:=.101 if secondary else .081
 	var foot:=Vector3(p.x,.755,p.z)-turn.z*depth
 	# A compact, straight foot leaves the switch to its left accessible.
@@ -178,18 +178,30 @@ static func mount(d,p:Vector3,turn:=Basis.IDENTITY,secondary:=false) -> void:
 	var width:=.126 if secondary else .197
 	var length:=.094 if secondary else .115
 	d.shade(Y*.00054,width+.048,length+.029,.62)
-	d.box(Y*.005,Vector3(width,.010,length),"rubber",BLACK,.004)
-	d.box(Y*.011,Vector3(width-.006,.008,length-.006),"starter_satin",RUBBER,.004)
-	var rise:=p.y-foot.y
-	d.box(Y*rise*.5,Vector3(.047,rise,.031),"starter_satin",RUBBER,.004)
-	d.box(Y*.021,Vector3(.059,.021,.042),"rubber",BLACK,.003)
-	if secondary:
+	var real:=preload("res://apartment_preview/room/monitor_assets.gd")
+	if secondary and real.side_base_available():
+		real.add(d,"side_stand_base",Vector3.ZERO)
+		var rise:=p.y-foot.y
+		real.span(d,"side_stand_post",Vector3.ZERO,Y*rise)
 		var joint:=p-foot-turn.z*.075
-		d.cylinder(Y*rise,joint,.016,"metal",BLACK,18)
-		d.cylinder(joint,p-foot-turn.z*.05,.021,"plastic",BLACK,20)
-	else:d.cylinder(Y*rise-Z*.011,Y*rise+Z*(depth-.05),.021,"plastic",BLACK,20)
+		real.span(d,"side_joint",Y*rise,joint)
+		real.span(d,"side_joint",joint,p-foot-turn.z*.05)
+	elif not real_visual:
+		d.box(Y*.005,Vector3(width,.010,length),"rubber",BLACK,.004)
+		d.box(Y*.011,Vector3(width-.006,.008,length-.006),"starter_satin",RUBBER,.004)
+		var rise:=p.y-foot.y
+		d.box(Y*rise*.5,Vector3(.047,rise,.031),"starter_satin",RUBBER,.004)
+		d.box(Y*.021,Vector3(.059,.021,.042),"rubber",BLACK,.003)
+		if secondary:
+			var joint:=p-foot-turn.z*.075
+			d.cylinder(Y*rise,joint,.016,"metal",BLACK,18)
+			d.cylinder(joint,p-foot-turn.z*.05,.021,"plastic",BLACK,20)
+		else:d.cylinder(Y*rise-Z*.011,Y*rise+Z*(depth-.05),.021,"plastic",BLACK,20)
 	d.pop()
-	d.tube([p-turn.z*.037+turn.x*.067,foot+Y*.114-Z*.023,foot+Y*.012-Z*.048,
+	var cable_start:=p-turn.z*.037+turn.x*.067
+	if real_visual:cable_start=p-turn.z*.050+turn.x*.031-Y*.0919
+	elif secondary and real.side_base_available():cable_start=p-turn.z*.046-turn.x*(.464*9./16.*.31)-Y*.050
+	d.tube([cable_start,foot+Y*.114-Z*.023,foot+Y*.012-Z*.048,
 			Vector3(foot.x,.758,foot.z-.063),Vector3(foot.x+.017,.758,.098),
 			Vector3(foot.x+.086,.758,.073),CORD],.0024,"rubber",BLACK,8,4)
 
@@ -205,6 +217,10 @@ static func accessories(d) -> void:
 
 # Cork noticeboard and taped panorama sit behind the portrait monitor.
 static func _pinboard(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("cork_board_starter",Vector3(-.169,1.576,.012))],Callable(_native_pinboard).bind(d),["metal","rubber","ridge_print","plastic"])
+
+static func _native_pinboard(d) -> void:
 	var oak:=Color("98684b")
 	var ivory:=Color("fff1cd")
 	var origin:=Vector3(-.169,1.576,.012)
@@ -266,6 +282,10 @@ static func mouse(d) -> void:
 		d.tube(stripe,.00088,"tournament_light",Color("d72932"),6)
 
 static func _mat(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("mat_starter",Vector3(.008,.757,.494))],Callable(_native_mat).bind(d),["starter_thread"])
+
+static func _native_mat(d) -> void:
 	var p:=Vector3(.008,.757,.494)
 	d.shade(p-Y*.0014,.856,.404,.58)
 	# These contacts sit above the fabric instead of disappearing into the wood.
@@ -307,6 +327,11 @@ static func _mat(d) -> void:
 
 # Keep the real switch by the back-left corner, independent of PC power.
 static func _lamp(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("lamp_starter",Vector3.ZERO)],Callable(_native_lamp).bind(d),["bulb","lamp_lining"])
+	d.tube([Vector3(.544,1.483,.012),Vector3(.661,1.32,.014),Vector3(.633,.758,.013),CORD],.002,"rubber",RUBBER,7,5)
+
+static func _native_lamp(d) -> void:
 	var p:=Vector3(-.609,.755,.214)
 	d.cylinder(p,p+Y*.026,.026,"metal",BLACK,24)
 	d._moving_begin("Rocker")
@@ -322,7 +347,7 @@ static func _lamp(d) -> void:
 	d.ring(head+Z*.008,Z,.044,.002,"metal",STEEL,36,6)
 	d.ring(end,Y,.055,.0018,"metal",STEEL,36,6)
 	d.cylinder(end,end+Y*.001,.050,"lamp_lining",Color("ffefdd"),28)
-	d.tube([head,Vector3(.661,1.32,.014),Vector3(.633,.758,.013),CORD],.002,"rubber",RUBBER,7,5)
+
 	var spot:=SpotLight3D.new()
 	d.root.add_child(spot)
 	d.desk_light=spot
@@ -349,6 +374,14 @@ static func _lamp(d) -> void:
 	bounce.light_energy=.43
 
 static func _microphone(d,crowded:bool) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	var foot:=Vector3(-.49,.7552,.536) if crowded else Vector3(-.342,.759,.401)
+	remodel.replace(d,[remodel.specification("microphone_starter",foot)],Callable(_native_microphone).bind(d,crowded))
+	d.tube([foot+Y*.007-Z*.028,foot-Z*.061+Y*.002,foot-Z*.087-X*.014+Y*.001,
+			Vector3(foot.x-.047,.757,.223),Vector3(foot.x-.038,.757,.143),
+			Vector3(-.343,.757,.085),Vector3(-.175,.757,.071),CORD],.0017,"rubber",BLACK,7,6)
+
+static func _native_microphone(d,crowded:bool) -> void:
 	var foot:=Vector3(-.49,.7552,.536) if crowded else Vector3(-.342,.759,.401)
 	d.moving_parts.DeskMicrophone=d.marker("DeskMicrophone",foot)
 	d.shade(foot+Y*.00028,.094,.093,.65,true)
@@ -363,6 +396,3 @@ static func _microphone(d,crowded:bool) -> void:
 	d.cylinder(head-axis*.026,head,.009,"plastic",BLACK,18,.013)
 	d.ring(head-axis*.015,axis,.011,.001,"metal",STEEL,18,6)
 	d.ellipsoid(head,Vector3(.018,.021,.019),"rubber",Color("303037"),20,14)
-	d.tube([foot+Y*.007-Z*.028,foot-Z*.061+Y*.002,foot-Z*.087-X*.014+Y*.001,
-			Vector3(foot.x-.047,.757,.223),Vector3(foot.x-.038,.757,.143),
-			Vector3(-.343,.757,.085),Vector3(-.175,.757,.071),CORD],.0017,"rubber",BLACK,7,6)

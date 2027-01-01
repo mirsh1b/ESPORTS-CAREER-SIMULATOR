@@ -11,9 +11,11 @@ const PEARL:=Color("eff0f8")
 const LED:="setup_rgb"
 
 static func desk(d) -> void:
+	d._desk_art_begin("04")
 	var top:=Vector3(0,.733,.348)
 	d.box(top,Vector3(1.72,.044,.696),"volt_carbon",Color.WHITE,.006)
 	d.collider("BattleDesk",top,Vector3(1.72,.044,.696))
+	d._desk_art_pause()
 	var badge:=Vector3(.0,.733,.696)
 	d.box(badge,Vector3(.213,.030,.003),"eclipse_alloy",Color("a7a5b1"),.0014)
 	d.box(badge+F*.0016,Vector3(.207,.026,.0015),"eclipse_alloy",Color("33343c"),.00065)
@@ -21,6 +23,7 @@ static func desk(d) -> void:
 		d.box(badge+Vector3(s*.091,0,.0025),Vector3(.011,.001,.001),"metal",PEARL)
 	var signature:Marker3D=d.marker("EclipseDeskName",badge+F*.0028)
 	signature.basis=d._place.basis
+	d._desk_art_resume()
 	for s:float in [-1.,1.]:
 		var x:=s*.716
 		for z:float in [.115,.608]:
@@ -32,12 +35,13 @@ static func desk(d) -> void:
 		d.box(Vector3(.566,.05,.334),Vector3(.25,.029,.525),"case_powder",BLACK,.004)
 		d.collider("PCCradle",Vector3(.566,.05,.334),Vector3(.25,.029,.525))
 	d.box(Vector3(0,.657,.09),Vector3(1.34,.107,.116),"metal",BLACK,.005)
-	var mat:=Vector3(-.065,.757,.441)
-	d.box(mat,Vector3(1.012,.0036,.476),"rubber",Color("9593a1"),.0016)
-	d.panel(mat+U*.00192,R*1.012,F*.476,"volt_mat")
+	d._desk_art_pause()
+	_mat(d)
 	d.shade(Vector3(.303,.7591,.531),.113,.155,.54,true)
 	d.shade(Vector3(0,.7556,.128),.25,.182,.55)
+	d._desk_art_resume()
 	d.box(Vector3(0,1.24,.013),Vector3(1.84,2.48,.025),"case_powder",PEARL,.005)
+	d._desk_art_finish()
 	d.panel(Vector3(0,1.24,.027),R*1.84,-U*2.48,"volt_wall")
 	_inlay(d)
 	_lighting(d)
@@ -161,19 +165,14 @@ static func _gallery(d) -> void:
 		d.cylinder(pin-F*.105,pin+F*.026,.009,"metal",EDGE,16)
 		d.cylinder(pin+F*.022,pin+F*.032,.017,"metal",Color("adb0bc"),20)
 		d.cylinder(pin+F*.032,pin+F*.033,.008,"rubber",EDGE,16)
-		var arc:=PackedVector3Array()
-		for j in 25:
-			var a:=PI*j/24.
-			arc.append(p+R*cos(a)*.078+U*sin(a)*.13)
-		d.tube(arc,.012,"rubber",BLACK,10)
-		for side:float in [-1.,1.]:
-			var cup:=p+R*side*.072
-			d.ellipsoid(cup,Vector3(.025,.056,.046),"seat_nappa",BLACK,18,12)
-			d.cylinder(cup+R*side*.018,cup+R*side*.031,.037,"metal",EDGE,24)
-			d.ring(cup+R*side*.032,R,.029,.0016,"metal",Color("9292a4"),20,5)
+		_gallery_headset(d,p)
 	d._moving_end()
 
 static func _vine(d,p:Vector3,length:float) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("vine_long" if length>.6 else "vine_short",p)],Callable(_native_vine).bind(d,p,length))
+
+static func _native_vine(d,p:Vector3,length:float) -> void:
 	d.cylinder(p,p+U*.089,.047,"case_powder",PEARL,18)
 	for i in 3:
 		var stem:=PackedVector3Array([p+U*.09,p+U*.115+F*.076])
@@ -186,6 +185,10 @@ static func _vine(d,p:Vector3,length:float) -> void:
 		d.tube(stem,.0026,"rubber",Color("293f2d"),5,2)
 
 static func accessories(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("remote_volt",Vector3(-.406,.759,.523),Basis(U,-.19))],Callable(_native_accessories).bind(d),[LED])
+
+static func _native_accessories(d) -> void:
 	# Handheld remote, sitting on the mat to the left of the keyboard.
 	var base:=Vector3(-.406,.759,.523)
 	d.shade(base+U*.0004,.099,.156,.66,true)
@@ -218,3 +221,29 @@ static func accessories(d) -> void:
 	d.root.add_child(remote)
 	d.moving_parts.RGBRemote=remote
 	d.pop()
+
+static func _mat(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("mat_volt",Vector3(-.065,.757,.441))],Callable(_native_mat).bind(d),["volt_mat"])
+
+static func _native_mat(d) -> void:
+	var mat:=Vector3(-.065,.757,.441)
+	d.box(mat,Vector3(1.012,.0036,.476),"rubber",Color("9593a1"),.0016)
+	d.panel(mat+U*.00192,R*1.012,F*.476,"volt_mat")
+
+
+static func _gallery_headset(d,p:Vector3) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("headset_gallery",p)],Callable(_native_gallery_headset).bind(d,p))
+
+static func _native_gallery_headset(d,p:Vector3) -> void:
+	var arc:=PackedVector3Array()
+	for j in 25:
+		var a:=PI*j/24.
+		arc.append(p+R*cos(a)*.078+U*sin(a)*.13)
+	d.tube(arc,.012,"rubber",BLACK,10)
+	for side:float in [-1.,1.]:
+		var cup:=p+R*side*.072
+		d.ellipsoid(cup,Vector3(.025,.056,.046),"seat_nappa",BLACK,18,12)
+		d.cylinder(cup+R*side*.018,cup+R*side*.031,.037,"metal",EDGE,24)
+		d.ring(cup+R*side*.032,R,.029,.0016,"metal",Color("9292a4"),20,5)

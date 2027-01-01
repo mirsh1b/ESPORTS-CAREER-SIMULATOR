@@ -46,20 +46,22 @@ func _carcass() -> void:
 func _lcd() -> void:
 	var y := LCD.y
 	var z := LCD.x-.04
-	box(Vector3(0,.763,.156),Vector3(.251,.014,.194),"pc_alloy",PANEL_COAT,.0083)
-	box(Vector3(0,.7565,.156),Vector3(.227,.004,.166),"rubber",CORD,.0056)
-	box(Vector3(0,.892,.126),Vector3(.043,.250,.034),"pc_powder",PANEL_COAT,.0045)
-	box(Vector3(0,.894,.145),Vector3(.036,.220,.008),"pc_alloy",COOL_GREY,.0024)
-	ring(Vector3(0,.824,.107),FRONT,.013,.0026,"pc_alloy",PANEL_COAT,18,6)
-	box(Vector3(0,1.017,.157),Vector3(.107,.108,.049),"pc_powder",PANEL_COAT,.0051)
-	box(Vector3(0,y,z-.0135),Vector3(.510,.296,.0265),"pc_powder",Color("2d3539"),.0043)
-	box(Vector3(0,y-.025,z-.032),Vector3(.488,.221,.024),"pc_powder",PANEL_COAT,.0057)
-	for i in 22:
-		box(Vector3((i-10.5)*.0196,y+.128,z-.027),Vector3(.0112,.0027,.0048),"rubber",CORD,.0010)
-	for x in [-.250,.250]:
-		box(Vector3(x,y,z),Vector3(.0078,.292,.007),"pc_alloy",PANEL_COAT,.0016)
-	for edge in [-1.,1.]:
-		box(Vector3(0,y+edge*.143,z+.0008),Vector3(.496,.0096,.0086),"pc_alloy",PANEL_COAT,.0017)
+	var real_monitor:=preload("res://apartment_preview/room/monitor_assets.gd").add(self,"base_high",Vector3(0,y,z))
+	if not real_monitor:
+		box(Vector3(0,.763,.156),Vector3(.251,.014,.194),"pc_alloy",PANEL_COAT,.0083)
+		box(Vector3(0,.7565,.156),Vector3(.227,.004,.166),"rubber",CORD,.0056)
+		box(Vector3(0,.892,.126),Vector3(.043,.250,.034),"pc_powder",PANEL_COAT,.0045)
+		box(Vector3(0,.894,.145),Vector3(.036,.220,.008),"pc_alloy",COOL_GREY,.0024)
+		ring(Vector3(0,.824,.107),FRONT,.013,.0026,"pc_alloy",PANEL_COAT,18,6)
+		box(Vector3(0,1.017,.157),Vector3(.107,.108,.049),"pc_powder",PANEL_COAT,.0051)
+		box(Vector3(0,y,z-.0135),Vector3(.510,.296,.0265),"pc_powder",Color("2d3539"),.0043)
+		box(Vector3(0,y-.025,z-.032),Vector3(.488,.221,.024),"pc_powder",PANEL_COAT,.0057)
+		for i in 22:
+			box(Vector3((i-10.5)*.0196,y+.128,z-.027),Vector3(.0112,.0027,.0048),"rubber",CORD,.0010)
+		for x in [-.250,.250]:
+			box(Vector3(x,y,z),Vector3(.0078,.292,.007),"pc_alloy",PANEL_COAT,.0016)
+		for edge in [-1.,1.]:
+			box(Vector3(0,y+edge*.143,z+.0008),Vector3(.496,.0096,.0086),"pc_alloy",PANEL_COAT,.0017)
 	panel(Vector3(0,y,z-.00033),RIGHT*DISPLAY.x,-UP*DISPLAY.y,"lcd_black",Color("293235"))
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		_moving_begin(layer[0])
@@ -73,11 +75,12 @@ func _lcd() -> void:
 		panel(Vector3((i-2)*.0036,y-.0309,z+.00022),RIGHT*.00298,-UP*.00271,"meter_ink",Color("85a9af").lerp(WHITE,float(i)/4.))
 	_moving_end()
 	box(Vector3(.209,y-.140,z+.0034),Vector3(.008,.0029,.0017),"lcd_led",Color("aab6ab"),.00055)
-	for i in 4:
-		box(Vector3(.180+i*.017,y-.149,z-.006),Vector3(.009,.0028,.010),"pc_alloy",TRIM,.00045)
-	box(Vector3(-.026,y-.111,z-.040),Vector3(.117,.025,.010),"pc_frit",CORD,.0012)
+	if not real_monitor:
+		for i in 4:
+			box(Vector3(.180+i*.017,y-.149,z-.006),Vector3(.009,.0028,.010),"pc_alloy",TRIM,.00045)
+		box(Vector3(-.026,y-.111,z-.040),Vector3(.117,.025,.010),"pc_frit",CORD,.0012)
 	for x in [-.062,-.023,.024]:
-		box(Vector3(x,y-.111,z-.043),Vector3(.014,.007,.006),"pc_alloy",TRIM,.0010)
+		if not real_monitor:box(Vector3(x,y-.111,z-.043),Vector3(.014,.007,.006),"pc_alloy",TRIM,.0010)
 		shade(Vector3(x,.7557,.153),.100,.158,.15,true)
 	collider("WideMonitor",Vector3(0,y,z-.020),Vector3(.506,.294,.046))
 
@@ -97,6 +100,9 @@ func set_pointer_uv(uv:Vector2) -> void:
 	if moving_parts.has("Cursor"):
 		var st := uv.clamp(Vector2(.04,.04),Vector2(.94,.94))
 		moving_parts.Cursor.position=Vector3(0,(.5-st.y)*DISPLAY.y,(.5-st.x)*DISPLAY.x)
+
+func _input_base_profile() -> String:
+	return "high"
 
 func _keyboard() -> void:
 	push(Vector3(-.035,.7685,.528),Basis(RIGHT,.049))
@@ -142,6 +148,14 @@ func _mouse() -> void:
 						child.set_surface_override_material(i,mats.get_surface("mouse_graphite"))
 
 func _speakers() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	var specs: Array = []
+	for side: int in [-1,1]:
+		var suffix := "_L" if side < 0 else "_R"
+		specs.append(remodel.specification("speaker_high"+suffix,Vector3(side*0.325,TABLE,0.17),Basis(UP,-0.15*side)))
+	remodel.replace(self,specs,Callable(self,"_native_speakers"),["case_led","print"])
+
+func _native_speakers() -> void:
 	for s in [-1,1]:
 		push(Vector3(float(s)*.325,TABLE,.170),Basis(UP,-.15*float(s)))
 		box(Vector3(0,.113,0),Vector3(.100,.214,.109),"pc_powder",Color("474d4d"),.014)
@@ -155,6 +169,10 @@ func _speakers() -> void:
 		pop()
 
 func _lamp() -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(self,[remodel.specification("lamp_high",Vector3(-.609,TABLE,0.239))],Callable(self,"_native_lamp"),["bulb","lamp_lining"])
+
+func _native_lamp() -> void:
 	var base := Vector3(-.609,TABLE,.239)
 	box(base+UP*.010,Vector3(.124,.019,.084),"pc_alloy",Color("6b6962"),.0072)
 	var pivot := base+Vector3(-.019,.025,-.019)

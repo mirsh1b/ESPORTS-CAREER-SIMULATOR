@@ -1,5 +1,6 @@
 extends "res://apartment_preview/room/kit.gd"
 
+const TowerVisuals := preload("res://apartment_preview/modules/tower_realism/tower_visuals.gd")
 ## Original horizontal-flow workstation: front +X, tempered-glass side +Z.
 ## Canonical apartment metres. Physical switch and moving side stay modular.
 const HINGE := Vector3(.326,.802,.608)
@@ -24,6 +25,7 @@ const Fixtures=preload("res://apartment_preview/modules/fixtures.gd")
 const Impeller=preload("res://apartment_preview/modules/impeller.glb")
 var _blade_data:Array=[]
 var equipment:Dictionary
+var _realistic:=false
 var panel_hinge:Node3D
 var power_switch:Node3D
 var case_light:OmniLight3D
@@ -35,16 +37,42 @@ var panel_collider:AnimatableBody3D
 func populate() -> void:
 	equipment=Gear.read(root)
 	var level:int=equipment.get("case",0)
-	if level>0:root.add_child(Fixtures.intake(level))
+	_realistic=TowerVisuals.attach_modern(root,equipment)
+	var realistic:=_realistic
+	if level>0:
+		var legacy_intake:=Fixtures.intake(level)
+		root.add_child(legacy_intake)
+		legacy_intake.visible=not realistic
 	_chassis()
+	if realistic:
+		TowerVisuals.keep_circuits(_batches)
+		_flush("CaseContact")
 	_headset_hook()
+	if realistic:_flush("HeadsetHook")
 	if equipment.get("case")==4:_volt_front()
 	elif equipment.get("case")==3:_tournament_front()
 	elif equipment.get("case")==2:_mono_front()
 	elif equipment.get("case")==1:_starter_front()
 	else:_front()
+	if realistic:
+		TowerVisuals.keep_circuits(_batches)
+		_flush("FrontCircuits")
 	_build_core()
+	if realistic:
+		TowerVisuals.keep_circuits(_batches)
+		_flush("CoreCircuits")
 	_upgrades()
+	if realistic:
+		TowerVisuals.keep_circuits(_batches)
+		_flush("UpgradeCircuits")
+		# Three AIO roof fans are actual native rotors and follow power state.
+		if equipment.get("cooling")==4:
+			for x:float in [.421,.549,.677]:
+				_fan(Vector3(x,1.208,.48),-UP,.051,false)
+		else:
+			for x:float in [.433,.569]:
+				_fan(Vector3(x,1.235,.477),UP,.059,false)
+		_batches.clear()
 	_moving_panel()
 	marker("TowerCentre",CENTRE)
 	marker("PowerContact",BUTTON)
@@ -481,7 +509,7 @@ func _build_core() -> void:
 		box(Vector3(.363+i*.0141,.989,.556),Vector3(.0087,.021,.0055),EDGE,STEEL,.0011)
 	var gpu_sign := Label3D.new()
 	gpu_sign.name="ColdplateEtch"
-	gpu_sign.text=["A  •  17    |    STUDIO","G8   •   8 ГБ","G12   •   12 ГБ","G16   •   16 ГБ","G24   •   24 ГБ"][equipment.get("gpu",0)]
+	gpu_sign.text=["A  тАв  17    |    STUDIO","G8   тАв   8 ╨У╨С","G12   тАв   12 ╨У╨С","G16   тАв   16 ╨У╨С","G24   тАв   24 ╨У╨С"][equipment.get("gpu",0)]
 	gpu_sign.font_size=42
 	gpu_sign.pixel_size=.00021
 	gpu_sign.position=Vector3(.524,1.004,.558)
@@ -489,8 +517,9 @@ func _build_core() -> void:
 	gpu_sign.outline_size=0
 	gpu_sign.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(gpu_sign)
-	for x in [.421,.557]:
-		_fan(Vector3(x,.951,.478),-UP,.048,false)
+	if not (_realistic and equipment.get("gpu",0)==4):
+		for x in [.421,.557]:
+			_fan(Vector3(x,.951,.478),-UP,.048,false)
 	_fan(Vector3(.686,1.085,.468),-RIGHT,.065,false)
 	_fan(Vector3(.686,.948,.464),-RIGHT,.063,false)
 	var lit:bool=equipment.get("case")==3
@@ -652,9 +681,9 @@ func _upgrades() -> void:
 			"cpu":
 				cylinder(Vector3(.464,1.109,.518),Vector3(.464,1.109,.526),.018,EDGE,BLACK,20)
 				for i in count:
-					box(Vector3(.458+i*.006,1.109,.527),Vector3(.003,.016,.002),finish,accent)
+					box(Vector3(.458+i*.006,1.095 if _realistic and equipment.get("cooling",0)==4 else 1.109,.481 if _realistic and equipment.get("cooling",0)==4 else .527),Vector3(.003,.008 if _realistic and equipment.get("cooling",0)==4 else .016,.002),finish,accent)
 			"cooling":
-				var origin:=Vector3(.464,1.109,.518)
+				var origin:=Vector3(.464,1.109,.461 if _realistic and lv==4 else .518)
 				ring(origin,FRONT,.048,.004,finish,accent,36,7)
 				if lv==1:ring(origin+FRONT*.0038,FRONT,.048,.0011,"tournament_light",Color("9d1416"),44,6)
 				if lv>1:ring(origin,FRONT,.055,.002,finish,accent,36,7)
@@ -703,7 +732,7 @@ func _upgrades() -> void:
 				for i in count:
 					box(Vector3(.376+i*.018,1.001,.562),Vector3(.009,.021,.005),finish,accent)
 			"ram":
-				for i in (4 if lv==4 else 2):
+				for i in (4 if lv==4 and (not _realistic or equipment.get("board",0)>=3) else 2):
 					var p:=Vector3(.559+i*.019,1.103,.46)
 					box(p,Vector3(.011,.131,.014),FRAMES,COAL,.002)
 					if lv==4:

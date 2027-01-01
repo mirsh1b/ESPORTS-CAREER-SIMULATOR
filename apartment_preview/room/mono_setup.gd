@@ -10,6 +10,7 @@ const DARK:=Color("0e0f14")
 const SNOW:=Color("eff0f3")
 
 static func desk(d) -> void:
+	d._desk_art_begin("02")
 	var top:=Vector3(0,.742,.353)
 	var size:=Vector3(1.69,.026,.706)
 	d.box(top,size,"mono_satin",Color("dedfe4"),.005)
@@ -41,6 +42,7 @@ static func desk(d) -> void:
 			var p:=Vector3((.632+.022*i)*side,1.51,.024)
 			d.box(p,Vector3(.016,1.51,.016),"mono_satin",Color("878991"),.002)
 	d.box(Vector3(0,.723,.013),Vector3(1.655,.02,.026),"metal",EDGE,.004)
+	d._desk_art_finish()
 	_mat(d)
 	for i in 192:d.rng.randf()
 
@@ -48,12 +50,7 @@ static func cable_box(d) -> void:
 	# Keep the existing wall plug and strip inlet. Hide the plugs behind a
 	# vented cover and route their leads together up to the rear crossbar.
 	var p:=Vector3(.248,.05,.172)
-	d.shade(p-U*.048,.394,.179,.49)
-	d.box(p,Vector3(.31,.094,.135),"case_powder",BLACK,.009)
-	d.box(p+U*.047,Vector3(.313,.008,.138),"mono_satin",EDGE,.003)
-	for i in 14:
-		d.panel(p+Vector3(-.106+i*.014,.0512,0),R*.005,F*.067,"rubber",DARK)
-	d.box(p+Vector3(.124,.051,.041),Vector3(.014,.002,.003),"tournament_light",Color("708394"))
+	_cable_box_housing(d,p)
 	# Keep the loom in front of the T3 skirting and acoustic tile peaks.
 	var depth:=.105 if d.gear.get("desk")==3 else .049
 	d.tube([p+R*.132,Vector3(.405,.058,depth+.035),Vector3(.418,.116,depth),
@@ -62,6 +59,11 @@ static func cable_box(d) -> void:
 		d.cylinder(Vector3(.418,y,depth),Vector3(.418,y+.015,depth),.011,"rubber",EDGE,16)
 
 static func _mat(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("mat_mono",Vector3(-.005,.7569,.494))],Callable(_native_mat).bind(d),["starter_thread"])
+	_mark(d,Vector3(-.005,.7569,.494)+Vector3(.408,.00235,.171),.014,BLACK)
+
+static func _native_mat(d) -> void:
 	var p:=Vector3(-.005,.7569,.494)
 	d.shade(p-U*.0014,.934,.428,.52)
 	d.box(p,Vector3(.900,.0037,.400),"rubber",Color("c6c6ca"),.0018)
@@ -76,7 +78,7 @@ static func _mat(d) -> void:
 			seam.append(c+.009*Vector3(cos(a),0,sin(a)))
 	seam.append(seam[0])
 	d.tube(seam,.00114,"starter_thread",Color("9899a4"),8)
-	_mark(d,p+Vector3(.408,.00235,.171),.014,BLACK)
+
 
 static func _mark(d,p:Vector3,r:float,tint:Color) -> void:
 	d.ring(p,U,r*.63,r*.15,"rubber",tint,32,8)
@@ -85,6 +87,12 @@ static func _mark(d,p:Vector3,r:float,tint:Color) -> void:
 	d.cylinder(stem-F*r*1.13,stem-F*r*1.13+U*.00032,r*.19,"rubber",tint,14)
 
 static func _tile(d,p:Vector3,up:bool) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	# A 180-degree turn about local Z creates the inverted triangle.
+	var basis := Basis.IDENTITY if up else Basis(F,PI)
+	remodel.replace(d,[remodel.specification("rgb_triangle_mono",p,basis)],Callable(_native_tile).bind(d,p,up),["mono_frost"])
+
+static func _native_tile(d,p:Vector3,up:bool) -> void:
 	# Two nested clockwise faces leave a narrow metal lip around each diffuser.
 	var a:=Vector3(-.10,0,0)
 	var b:=Vector3(.10,0,0)
@@ -122,8 +130,7 @@ static func _panels(d) -> void:
 		_tile(d,peak+R*s*.20,true)
 	d.tube([base+R*.2-U*.17-F*.012,Vector3(.155,.759,.018)],.0016,"rubber",Color("a6a6ae"))
 	var puck:=Vector3(-.565,.76,.216)
-	d.cylinder(puck-U*.005,puck+U*.016,.038,"case_powder",BLACK,40)
-	d.ring(puck+U*.01,U,.038,.0009,"metal",EDGE,32,6)
+	_puck_housing(d,puck)
 	d._moving_begin("Rocker")
 	d.cylinder(puck+U*.016,puck+U*.020,.034,"rubber",Color("323338"),36)
 	d.ring(puck+U*.0201,U,.030,.00068,"mono_led",SNOW,42,6)
@@ -178,6 +185,11 @@ static func _panels(d) -> void:
 	d.set_lamp(true)
 
 static func _speaker(d,x:float,turn:float) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	var suffix := "_L" if x<0. else "_R"
+	remodel.replace(d,[remodel.specification("speaker_mono"+suffix,Vector3(x,.755,.148),Basis(U,turn))],Callable(_native_speaker).bind(d,x,turn),["edge_rgb","tournament_light"])
+
+static func _native_speaker(d,x:float,turn:float) -> void:
 	d.push(Vector3(x,.755,.148),Basis(U,turn))
 	d.shade(U*.0006,.229,.285,.74)
 	d.box(U*.018,Vector3(.183,.036,.218),"rubber",BLACK,.004)
@@ -223,25 +235,18 @@ static func accessories(d) -> void:
 		for x:float in [-.193 if side_stand else -.345,.282]:
 			var z:=.341 if x<0. and side_stand else .217
 			var y:=.788 if z>.3 else .7845
-			d.box(Vector3(x,y,z),Vector3(.18,.059,.071),"rubber",BLACK,.008)
-			for s:float in [-1.,1.]:
-				var c:=Vector3(x+.053*s,y,z+.035)
-				d.cylinder(c,c+F*.004,.023,"speaker_cone",EDGE,24)
-				d.ring(c+F*.004,F,.021,.002,"rubber",DARK,24,6)
+			_compact_speaker(d,Vector3(x,y,z))
 		return
 	_speaker(d,-.715,.10)
 	_succulent(d)
 	_speaker(d,.362,-.16)
-	var dock:=Vector3(.217,.7655,.197)
-	d.box(dock,Vector3(.101,.021,.082),"rubber",BLACK,.004)
-	d.shade(dock-U*.0104,.15,.13,.43)
-	for s:float in [-1.,1.]:
-		d.push(dock+Vector3(.03*s,.036,0),Basis(F,-s*.59))
-		d.box(Vector3.ZERO,Vector3(.012,.077,.055),"plastic",BLACK,.006)
-		d.ellipsoid(-R*.009*s,Vector3(.01,.033,.024),"rubber",EDGE,20,10)
-		d.pop()
+	_headset_dock(d)
 
 static func _succulent(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("succulent_mono",Vector3(-.462,.755,.145))],Callable(_native_succulent).bind(d))
+
+static func _native_succulent(d) -> void:
 	var p:=Vector3(-.462,.755,.145)
 	d.shade(p+U*.00065,.159,.148,.49,true)
 	d.cylinder(p,p+U*.104,.049,"mono_satin",SNOW,36,.069)
@@ -336,3 +341,50 @@ static func mouse(d) -> void:
 	d.push(p+U*.00045,Basis(R,-atan2(slope.y,slope.z)))
 	_mark(d,Vector3.ZERO,.004,Color("87878c"))
 	d.pop()
+
+static func _compact_speaker(d,p:Vector3) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("speaker_horizontal",p)],Callable(_native_compact_speaker).bind(d,p))
+
+static func _native_compact_speaker(d,p:Vector3) -> void:
+	d.box(p,Vector3(.18,.059,.071),"rubber",BLACK,.008)
+	for s:float in [-1.,1.]:
+		var c:=p+Vector3(.053*s,0,.035)
+		d.cylinder(c,c+F*.004,.023,"speaker_cone",EDGE,24)
+		d.ring(c+F*.004,F,.021,.002,"rubber",DARK,24,6)
+
+static func _headset_dock(d) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("headset_dock_mono",Vector3(.217,.7655,.197))],Callable(_native_dock).bind(d))
+
+static func _native_dock(d) -> void:
+	var dock:=Vector3(.217,.7655,.197)
+	d.box(dock,Vector3(.101,.021,.082),"rubber",BLACK,.004)
+	d.shade(dock-U*.0104,.15,.13,.43)
+	for s:float in [-1.,1.]:
+		d.push(dock+Vector3(.03*s,.036,0),Basis(F,-s*.59))
+		d.box(Vector3.ZERO,Vector3(.012,.077,.055),"plastic",BLACK,.006)
+		d.ellipsoid(-R*.009*s,Vector3(.01,.033,.024),"rubber",EDGE,20,10)
+		d.pop()
+
+
+static func _cable_box_housing(d,p:Vector3) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("cable_box",p)],Callable(_native_cable_box_housing).bind(d,p),["tournament_light"])
+
+static func _native_cable_box_housing(d,p:Vector3) -> void:
+	d.shade(p-U*.048,.394,.179,.49)
+	d.box(p,Vector3(.31,.094,.135),"case_powder",BLACK,.009)
+	d.box(p+U*.047,Vector3(.313,.008,.138),"mono_satin",EDGE,.003)
+	for i in 14:
+		d.panel(p+Vector3(-.106+i*.014,.0512,0),R*.005,F*.067,"rubber",DARK)
+	d.box(p+Vector3(.124,.051,.041),Vector3(.014,.002,.003),"tournament_light",Color("708394"))
+
+
+static func _puck_housing(d,puck:Vector3) -> void:
+	var remodel := preload("res://apartment_preview/room/accessory_remodel.gd")
+	remodel.replace(d,[remodel.specification("puck_mono",puck)],Callable(_native_puck_housing).bind(d,puck))
+
+static func _native_puck_housing(d,puck:Vector3) -> void:
+	d.cylinder(puck-U*.005,puck+U*.016,.038,"case_powder",BLACK,40)
+	d.ring(puck+U*.01,U,.038,.0009,"metal",EDGE,32,6)

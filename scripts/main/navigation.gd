@@ -524,6 +524,10 @@ func _cyber_band() -> int:
 	for boundary in [620.0,720.0,760.0,800.0,820.0,850.0,900.0,910.0,950.0,1000.0,1050.0,1100.0,1150.0,1200.0]:
 		if viewport.y>=boundary: height_band+=1
 	signature=signature*16+height_band
+	if scene.active_page=="TRAINING":
+		# After a session the calendar header disappears on the next layout pass.
+		# The workspace can cross the compact threshold without a window resize.
+		signature=signature*2+int(workspace.y>=State.Views.TrainingView.FULL_HEIGHT)
 	if scene.active_page=="AIM":
 		var monthly: Script=load("res://scripts/aim_monthly_ui.gd")
 		signature=signature*16+int(monthly.visible_rows(scene,false))+int(workspace.y>=850.0)*2

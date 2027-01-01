@@ -10,6 +10,7 @@ const ViewportFit = preload("res://scripts/ui_viewport_fit.gd")
 const AimTrainingBoard = preload("res://scripts/aim_training_board.gd")
 const AimSkillsBoard = preload("res://scripts/aim_skills_board.gd")
 const Roles = preload("res://scripts/role_system.gd")
+const FULL_HEIGHT := 928.0
 
 
 static func skill_details(ui: Control, details: VBoxContainer) -> void:
@@ -29,7 +30,7 @@ static func skill_details(ui: Control, details: VBoxContainer) -> void:
 static func build_training_analytics(ui: Control, skills: Control,development: Dictionary,rows: Array,reason: String) -> void:
 	var analytics:=AimSkillsBoard.new()
 	analytics.name="AimSkillsAnalytics"
-	analytics.compact=InterfaceUI.workspace_size(ui).y<928.0
+	analytics.compact=InterfaceUI.workspace_size(ui).y<FULL_HEIGHT
 	skills.add_child(analytics)
 	analytics.view_changed.connect(Callable(ui, "_training_skill_view_changed"))
 	analytics.configure(development,int(ui.career.get("day",1)),rows,reason,Callable(ui,"_open_analysis_training"),int(ui.get_meta("training_skill_period",7)),str(ui.get_meta("training_skill_metric","ovr")))
@@ -64,7 +65,7 @@ static func build_section(ui: Control, id: String,section: Control) -> void:
 	if id=="CONDITION":
 		AimDevelopmentUI.condition(ui,section,development,Attributes.progress_state(development),Calendar.reason(ui.career,"TRAINING",false,-1,true))
 		# Compare readiness with the actual base skills without opening history.
-		if InterfaceUI.workspace_size(ui).y>=928:
+		if InterfaceUI.workspace_size(ui).y>=FULL_HEIGHT:
 			AimSkillsBoard.skill_groups(ui,section,development,true,true)
 		return
 	# The two consumers share one projection for this page only. Neither
@@ -80,7 +81,7 @@ static func build_section(ui: Control, id: String,section: Control) -> void:
 		return
 	var board:=AimTrainingBoard.new()
 	board.name="AimTrainingBoard"
-	board.compact=InterfaceUI.workspace_size(ui).y<928.0
+	board.compact=InterfaceUI.workspace_size(ui).y<FULL_HEIGHT
 	board.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sessions.add_child(board)
 	board.drill_selected.connect(Callable(ui, "_training_board_selected"))

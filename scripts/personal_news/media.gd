@@ -1,5 +1,7 @@
 extends "res://scripts/personal_news/kit.gd"
 
+const Decision = preload("res://scripts/decision_ui.gd")
+
 static func _post_entry(row: Dictionary) -> Dictionary:
 	var data := _dict(row.get("data"))
 	var entry := {"profile_match_id":str(data.get("profile_match_id","")),"prehistory_id":str(data.get("prehistory_id",""))}
@@ -46,26 +48,62 @@ static func _persist(ui) -> void:
 	var ok := saves != null and bool(saves.call("stage_career",ui.career))
 	ui.set_meta("news_notice","" if ok else _t(ui,"Не удалось обновить настройки новостей.","Could not update news preferences."))
 
-static func _event_line(ui,parent: Control,value: String,size: int=14) -> void:
+static func _event_line(_ui,parent: Control,value: String,size: int=14) -> void:
+	if value.strip_edges().is_empty(): return
 	var label := Label.new()
 	label.text=value
 	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size",size)
+	label.add_theme_font_size_override("font_size",maxi(17,size))
+	label.add_theme_font_override("font",UI.TextReadability.overlay_font(size>=22))
+	label.add_theme_color_override("font_color",Decision.SUB if size<15 else Decision.TEXT)
 	parent.add_child(label)
 
-static func _event_table(parent: Control,headers: Array,rows: Array,height: int) -> void:
+static func _reader_header(ui,content:Control,row:Dictionary) -> void:
+	var meta:=Desk.h(content,12)
+	var section:=Desk.line(meta,"LINK   /   "+_category(ui,str(row.get("category","SCENE"))),17,Desk.ACCENT)
+	section.add_theme_font_override("font",UI.TextReadability.overlay_font(true))
+	if int(row.get("day",0))>0:
+		Desk.line(meta,_t(ui,"День %d","Day %d")%int(row["day"]),17,Decision.SUB,false)
+	_event_line(ui,content,_title(ui,row),27)
+	if row["source"] in ["NPC_POST","STREAM_POST"]: _audience_label(ui,content,str(row.get("id","")))
+	var rule:=ColorRect.new()
+	rule.color=Desk.LINE
+	rule.custom_minimum_size.y=1
+	content.add_child(rule)
+	_event_line(ui,content,_detail(ui,row),20)
+
+static func _event_table(parent: Control,headers: Array,rows: Array) -> void:
 	var tree := Tree.new()
 	tree.name="NewsEventTable"
 	tree.columns=headers.size()
 	tree.hide_root=true
 	tree.column_titles_visible=true
-	var row_height := ceili(tree.get_theme_font("font").get_height(14))+10
-	tree.custom_minimum_size.y=minf(height,36.0+maxi(1,rows.size())*row_height)
+	tree.hide_folding=true
+	tree.add_theme_constant_override("v_separation",7)
+	tree.add_theme_font_override("font",UI.TextReadability.overlay_font())
+	tree.add_theme_font_override("title_button_font",UI.TextReadability.overlay_font(true))
+	tree.add_theme_font_size_override("font_size",18)
+	tree.add_theme_font_size_override("title_button_font_size",17)
+	tree.add_theme_color_override("font_color",Decision.TEXT)
+	tree.add_theme_color_override("title_button_color",Desk.ACCENT)
+	tree.add_theme_stylebox_override("panel",Desk.box(Desk.WELL,Desk.LINE,9,7,8))
+	var header:=Desk.box(Desk.LIFT,Desk.LINE,6,6,4)
+	for state in ["title_button_normal","title_button_hover","title_button_pressed"]:
+		tree.add_theme_stylebox_override(state,header)
+	# Keep short tables visible in full, even with the larger small-screen type.
+	var row_height := ceili(tree.get_theme_font("font").get_height(19))+15
+	tree.custom_minimum_size.y=60.0+maxi(1,rows.size())*row_height
 	tree.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for i in range(headers.size()):
 		tree.set_column_title(i,str(headers[i]))
 		tree.set_column_expand(i,i==0)
-		tree.set_column_custom_minimum_width(i,150 if i==0 else 52)
+		var width:=150 if i==0 else 108
+		if i>0:
+			var face:=tree.get_theme_font("font")
+			for values in rows:
+				if values.size()>i:
+					width=maxi(width,ceili(face.get_string_size(str(values[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,19).x)+28)
+		tree.set_column_custom_minimum_width(i,width)
 	var head := tree.create_item()
 	for values in rows:
 		var item := tree.create_item(head)
@@ -209,7 +247,19 @@ static func _read_story(ui,row: Dictionary) -> void:
 	var pro_event := str(row["source"])=="PRO_RECORD"
 	if cup_event: dialog.title=_t(ui,"Результаты турнира","Tournament results")
 	var viewport: Vector2=ui.get_viewport_rect().size
-	var content_width := maxf(280.0,minf(1120.0 if match_event or cup_event or pro_event else 680.0,viewport.x-96.0))
+	var pro_board:=Data._pro_board(_array(row["data"].get("pro_board"))) if pro_event else []
+	var m: Dictionary=row["data"]
+	var source := str(row["source"])
+	var focus := str(row.get("id","you")) if source=="NPC_MATCH" else "you"
+	var card: Dictionary={}
+	if match_event:
+		var entry:=_post_entry(row)
+		card=MatchArchive.resolve(ui.career,focus,entry) if not entry["profile_match_id"].is_empty() or not entry["prehistory_id"].is_empty() else {}
+		if card.is_empty(): card=Event.match_card(_dict(m.get("news_match")))
+		if card.is_empty() and Data.can_review_match(ui.career,row): card=Event.match_card(_dict(ui.career.get("last_match")))
+		if card.is_empty() and source=="NPC_MATCH": card=Event.legacy_match(ui.career,row)
+	var article:=card.is_empty() and not cup_event and pro_board.is_empty()
+	var content_width := maxf(280.0,minf(740.0 if article else 1120.0,viewport.x-96.0))
 	var scroll := ScrollContainer.new()
 	scroll.name="NewsEventScroll"
 	scroll.custom_minimum_size=Vector2(content_width,minf(410.0 if match_event and content_width>=800.0 else (720.0 if pro_event else (560.0 if match_event else 490.0)),maxf(220.0,viewport.y-120.0)))
@@ -219,20 +269,14 @@ static func _read_story(ui,row: Dictionary) -> void:
 	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation",6 if match_event else 7)
 	scroll.add_child(content)
-	if not cup_event:
+	if article:
+		content.add_theme_constant_override("separation",14)
+		_reader_header(ui,content,row)
+	elif not cup_event:
 		_event_line(ui,content,_title(ui,row),22)
-		if row["source"] in ["NPC_POST","STREAM_POST"]: _audience_label(ui,content,str(row.get("id","")))
 		if int(row.get("day",0))>0: _event_line(ui,content,_t(ui,"День %d","Day %d")%int(row["day"]),12)
 		_event_line(ui,content,_detail(ui,row),15)
-	var m: Dictionary=row["data"]
-	var source := str(row["source"])
-	if source in ["MATCH","NPC_MATCH","RIVAL"]:
-		var focus := str(row.get("id","you")) if source=="NPC_MATCH" else "you"
-		var entry:=_post_entry(row)
-		var card := MatchArchive.resolve(ui.career,focus,entry) if not entry["profile_match_id"].is_empty() or not entry["prehistory_id"].is_empty() else {}
-		if card.is_empty(): card=Event.match_card(_dict(m.get("news_match")))
-		if card.is_empty() and Data.can_review_match(ui.career,row): card=Event.match_card(_dict(ui.career.get("last_match")))
-		if card.is_empty() and source=="NPC_MATCH": card=Event.legacy_match(ui.career,row)
+	if match_event:
 		if not card.is_empty():
 			dialog.theme=_match_dialog_theme()
 			has_match_room=true
@@ -251,20 +295,19 @@ static func _read_story(ui,row: Dictionary) -> void:
 			var names := {"kills":_t(ui,"Убийства","Kills"),"deaths":_t(ui,"Смерти","Deaths"),"assists":_t(ui,"Помощь","Assists"),"rating":_t(ui,"Рейтинг","Rating"),"rounds":_t(ui,"Раунды","Rounds"),"adr":"ADR","headshots":_t(ui,"Хедшоты","Headshots"),"elo_delta":"ELO"}
 			for key in names:
 				if m.has(key): stats.append([names[key],m[key]])
-			if not stats.is_empty(): _event_table(content,[_t(ui,"Показатель","Stat"),_t(ui,"Значение","Value")],stats,mini(220,35+stats.size()*24))
+			if not stats.is_empty(): _event_table(content,[_t(ui,"Показатель","Stat"),_t(ui,"Значение","Value")],stats)
 			_event_line(ui,content,_t(ui,"Старое событие: сохранён только индивидуальный результат. Полная таблица недоступна.","Legacy event: only the individual result was retained. Full scoreboard unavailable."),12)
 	elif source=="PRO_RECORD":
-		var board := Data._pro_board(_array(m.get("pro_board")))
-		if board.is_empty():
+		if pro_board.is_empty():
 			_event_line(ui,content,_t(ui,"Полная таблица недоступна для этой записи.","Full scoreboard unavailable for this entry."),12)
 		else:
-			_pro_scoreboard(ui,dialog,content,m,board,str(row.get("id","")),content_width)
+			_pro_scoreboard(ui,dialog,content,m,pro_board,str(row.get("id","")),content_width)
 	elif source=="AIM_MONTH":
 		var podium: Array = []
 		for p in _array(m.get("podium")):
 			if p is Dictionary:
 				podium.append(["#%d  %s"%[podium.size()+1,p.get("name","")],p.get("elo",0),p.get("played",0),p.get("wins",0),"$%d"%int(p.get("prize",0))])
-		if not podium.is_empty(): _event_table(content,[_t(ui,"Игрок","Player"),"ELO",_t(ui,"Матчи","Maps"),"W",_t(ui,"Приз","Prize")],podium,166)
+		if not podium.is_empty(): _event_table(content,[_t(ui,"Игрок","Player"),"ELO",_t(ui,"Матчи","Maps"),"Победы",_t(ui,"Приз","Prize")],podium)
 	elif source=="CUP":
 		var series := Event.cup_card({"matches":m.get("series",[])})
 		if series.is_empty():
@@ -281,7 +324,7 @@ static func _read_story(ui,row: Dictionary) -> void:
 				if raw is Dictionary and int(raw.get("year",-1))==int(m["year"]): top=Event.year_card(raw.get("top",[])); break
 		var rows := []
 		for p in top: rows.append(["#%d  %s"%[p["rank"],p["name"]],"%.2f"%float(p["rating"]) if p.has("rating") else "—"])
-		if not rows.is_empty(): _event_table(content,[_t(ui,"Игрок","Player"),"RTG"],rows,350)
+		if not rows.is_empty(): _event_table(content,[_t(ui,"Игрок","Player"),"RTG"],rows)
 	elif source=="TRANSFER" and str(m.get("kind",""))=="TRANSFER" and int(m.get("fee",0))>0:
 		_event_line(ui,content,_t(ui,"Сумма трансфера: $%d","Transfer fee: $%d")%int(m["fee"]))
 	if source in ["NPC_POST","STREAM_POST"]:
@@ -291,8 +334,7 @@ static func _read_story(ui,row: Dictionary) -> void:
 		_event_line(ui,content,_t(ui,"Вымышленная публикация NPC, не реальная цитата.","Fictional NPC publication, not a real-world quote."),12)
 	else:
 		_event_line(ui,content,_t(ui,"Источник: сохранённое событие игрового мира.","Source: recorded simulation event."),12)
-	var actions := HFlowContainer.new()
-	content.add_child(actions)
+	var actions := _flow(content,"NewsArticleActions",10,8)
 	if not has_match_room and Data.can_review_match(ui.career,row):
 		actions.add_child(ui._button(_t(ui,"Разбор раундов →","Round review →"),func(): dialog.hide(); dialog.queue_free(); _open_match_review(ui,row),true))
 	if source=="MAIL" and not bool(row.get("mail_missing",false)):
@@ -303,6 +345,12 @@ static func _read_story(ui,row: Dictionary) -> void:
 		actions.add_child(ui._button(_t(ui,"Профиль LINK →","LINK profile →"),_open_news_profile.bind(ui,str(row["id"]),dialog),false))
 	if source in ["NPC_POST","STREAM_POST"]:
 		actions.add_child(ui._button(_t(ui,"Все публикации автора","All author posts"),_show_author.bind(ui,str(row["id"]),dialog),false))
+	actions.visible=actions.get_child_count()>0
+	for button:Button in actions.get_children():
+		Decision.action(button,Desk.ACCENT,false)
+		button.clip_text=false
+		button.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		button.add_theme_font_size_override("font_size",18)
 	var close := func():
 		dialog.hide()
 		dialog.queue_free()
@@ -311,17 +359,16 @@ static func _read_story(ui,row: Dictionary) -> void:
 	dialog.close_requested.connect(close)
 	ui.add_child(dialog)
 	var back := dialog.get_ok_button()
-	back.custom_minimum_size=Vector2(154,34)
+	if article:
+		Decision._shell(dialog,Desk.ACCENT)
+	else:
+		Decision.action(back,Color("#ff641d") if match_event else Design.CYAN,false)
+	back.custom_minimum_size=Vector2(236,48)
+	back.add_theme_font_size_override("font_size",18)
 	back.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	var footer_accent := Color("#ff641d") if match_event else Design.CYAN
-	back.add_theme_stylebox_override("normal",UI.surface(Color("#15263a"),Color("#365878"),6))
-	back.add_theme_stylebox_override("hover",UI.surface(Color("#223c57"),footer_accent,6))
-	back.add_theme_stylebox_override("pressed",UI.surface(Color("#1b3048"),footer_accent,6))
-	back.add_theme_color_override("font_color",Color("#edf3fa"))
-	back.add_theme_color_override("font_hover_color",Color("#edf3fa"))
+	scroll.follow_focus=true
 	dialog.popup_centered()
-	if match_event or cup_event or source in ["NPC_POST","STREAM_POST"]:
-		_fit_match_dialog(dialog,scroll,content,maxf(200.0,viewport.y-120.0))
+	_fit_match_dialog(dialog,scroll,content,maxf(200.0,viewport.y-170.0))
 	ui._show_page("NEWS")
 
 static func _save_story(ui,row: Dictionary) -> void:
@@ -466,6 +513,9 @@ static func _audience_card(ui,parent: Control,row: Dictionary,dialog: Window,pro
 	if profiles.has(id) and _has_public_profile(ui,id):
 		var profile: Button=ui._button(_t(ui,"Профиль LINK ↗","LINK profile ↗"),_open_news_profile.bind(ui,id,dialog),false)
 		_compact_action(profile)
+		profile.clip_text=false
+		profile.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		profile.custom_minimum_size.y=37
 		line.add_child(profile)
 	var note_text: String=_t(ui,"Не подтверждено вне игры","Not verified outside game") if bool(row["estimated"]) else _t(ui,"Публичная аудитория","Public audience")
 	var note: Label=ui._label(note_text,11,Design.MUTED,false)
@@ -473,6 +523,7 @@ static func _audience_card(ui,parent: Control,row: Dictionary,dialog: Window,pro
 	card.add_child(note)
 	var posts: Button=ui._button(_t(ui,"Публикации →","Posts →"),_show_author.bind(ui,id,dialog),false)
 	_compact_action(posts)
+	posts.custom_minimum_size.y=39
 	card.add_child(posts)
 
 static func _open_audience(ui) -> void:
@@ -484,15 +535,12 @@ static func _open_audience(ui) -> void:
 	dialog.theme=Design.page_theme()
 	dialog.ok_button_text=_t(ui,"Назад","Back")
 	var viewport: Vector2=ui.get_viewport_rect().size
-	var extent := clampf(viewport.x-100.0,280.0,1020.0)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size=Vector2(extent,clampf(viewport.y-160.0,200.0,660.0))
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	dialog.add_child(scroll)
+	var extent := clampf(viewport.x-100.0,280.0,1640.0)
 	var body := VBoxContainer.new()
-	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation",7)
-	scroll.add_child(body)
+	body.custom_minimum_size.x=extent
+	body.size.x=extent
+	body.add_theme_constant_override("separation",10)
+	dialog.add_child(body)
 	var all := Audience.rows()
 	var profiles := {}
 	for raw in _array(ui.career.get("faceit_players")):
@@ -500,26 +548,29 @@ static func _open_audience(ui) -> void:
 	for id in _dict(_dict(ui.career.get("npc_generations")).get("retired")): profiles[str(id)]=true
 	var known := 0
 	for row in all: known+=int(not bool(row["estimated"]))
-	body.add_child(ui._label(_t(ui,"МЕДИЙНАЯ СЦЕНА · %d АВТОРА","MEDIA SCENE · %d CREATORS")%all.size(),21,ui.TEXT,true))
+	Desk.line(body,"LINK   /   "+dialog.title.to_upper(),21,Desk.ACCENT).add_theme_font_override("font",UI.TextReadability.overlay_font(true))
 	var intro: Label=ui._label(_t(ui,"%d публичных ориентиров · %d игровых оценок. Числа фиксированы; площадки не суммируются.","%d public references · %d game estimates. Counts are fixed; platforms are not combined.")%[known,all.size()-known],12,Design.MUTED,false)
+	intro.size.x=extent
 	intro.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(intro)
 	var bar := HFlowContainer.new()
 	body.add_child(bar)
 	var search := LineEdit.new()
 	search.placeholder_text=_t(ui,"Найти стримера…","Find a streamer…")
-	search.custom_minimum_size.x=170
+	search.custom_minimum_size=Vector2(170,44)
+	search.clear_button_enabled=true
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	bar.add_child(search)
 	var filter := OptionButton.new()
 	var keys := ["ALL","Twitch","Kick","YouTube","Telegram","GAME"]
 	for key in keys:
 		filter.add_item(_t(ui,"Все площадки","All platforms") if key=="ALL" else (_t(ui,"Игровые оценки","Game estimates") if key=="GAME" else key))
+	filter.custom_minimum_size=Vector2(238,44)
 	bar.add_child(filter)
 	var nav := HBoxContainer.new()
 	body.add_child(nav)
 	var prev := Button.new()
-	prev.text="‹"
+	prev.text="‹ Назад"
 	_compact_action(prev)
 	nav.add_child(prev)
 	var status: Label=ui._label("",12,Design.MUTED,true)
@@ -527,16 +578,26 @@ static func _open_audience(ui) -> void:
 	status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	nav.add_child(status)
 	var next := Button.new()
-	next.text="›"
+	next.text="Далее ›"
 	_compact_action(next)
 	nav.add_child(next)
+	for arrow in [prev,next]:
+		arrow.custom_minimum_size=Vector2(128,39)
+	# Search and paging remain reachable while the list scrolls.
+	var scroll:=ScrollContainer.new()
+	scroll.follow_focus=true
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y=clampf(viewport.y-356.0,180.0,648.0)
+	body.add_child(scroll)
 	var grid := GridContainer.new()
-	grid.columns=3 if extent>=820.0 else (2 if extent>=550.0 else 1)
+	grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var columns:=clampi(floori(extent/390.0),1,4)
 	grid.add_theme_constant_override("h_separation",6)
 	grid.add_theme_constant_override("v_separation",6)
-	body.add_child(grid)
+	scroll.add_child(grid)
 	var page := {"index":0}
 	var render := func():
+		scroll.scroll_vertical=0
 		for child in grid.get_children():
 			grid.remove_child(child)
 			child.queue_free()
@@ -552,9 +613,31 @@ static func _open_audience(ui) -> void:
 		status.text=_t(ui,"%d авторов · %d / %d","%d creators · %d / %d")%[matches.size(),int(page["index"])+1,pages]
 		prev.disabled=int(page["index"])==0
 		next.disabled=int(page["index"])>=pages-1
+		grid.columns=1 if matches.is_empty() else columns
+		grid.size_flags_vertical=Control.SIZE_EXPAND_FILL if matches.is_empty() else Control.SIZE_SHRINK_BEGIN
 		for row in matches.slice(int(page["index"])*12,(int(page["index"])+1)*12):
 			_audience_card(ui,grid,row,dialog,profiles)
-		if matches.is_empty(): grid.add_child(ui._label(_t(ui,"Ничего не найдено","No matches"),14,Design.MUTED,false))
+		if matches.is_empty():
+			var center:=CenterContainer.new()
+			center.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			center.size_flags_vertical=Control.SIZE_EXPAND_FILL
+			grid.add_child(center)
+			var empty:=_compact_card(center)
+			empty.custom_minimum_size.x=minf(extent-24,440)
+			empty.add_theme_constant_override("separation",14)
+			var message:Label=ui._label("Ничего не найдено",20,Desk.TEXT,true)
+			message.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			empty.add_child(message)
+			var reset:=Button.new()
+			reset.text="Сбросить фильтры"
+			_compact_action(reset,true)
+			reset.custom_minimum_size.y=42
+			reset.pressed.connect(func():
+				search.clear()
+				filter.select(0)
+				filter.item_selected.emit(0)
+				search.grab_focus())
+			empty.add_child(reset)
 	search.text_changed.connect(func(_value: String): page["index"]=0; render.call())
 	filter.item_selected.connect(func(_index: int): page["index"]=0; render.call())
 	prev.pressed.connect(func(): page["index"]=int(page["index"])-1; render.call())
@@ -567,6 +650,8 @@ static func _open_audience(ui) -> void:
 	dialog.canceled.connect(close)
 	dialog.close_requested.connect(close)
 	ui.add_child(dialog)
+	Decision._shell(dialog,Desk.ACCENT)
+	dialog.get_ok_button().custom_minimum_size=Vector2(208,46)
 	dialog.popup_centered()
 
 # Attachment previews use recorded final scores only, never inferred teams,

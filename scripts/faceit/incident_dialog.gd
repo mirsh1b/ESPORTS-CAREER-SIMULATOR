@@ -1,14 +1,51 @@
 extends RefCounted
 
-const CareerColors = preload("res://scripts/career_ui/colors.gd")
+const S = preload("res://scripts/faceit_ui/report_style.gd")
+const Text = preload("res://scripts/ui_text_readability.gd")
 const MatchIncidents = preload("res://scripts/match_incidents.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const VisualAssets = preload("res://scripts/visual_assets.gd")
-const TEXT := InterfaceUI.TEXT
-const MUTED := InterfaceUI.MUTED
-const BLUE := CareerColors.BLUE
-const FACEIT_ORANGE := CareerColors.FACEIT_ORANGE
 
+static func _line(parent:Control, value:String, size:int, tint:Color, strong:=false, wrap:=false) -> Label:
+	var item:=S.label(parent,value,size,tint,strong,wrap)
+	item.add_theme_font_override("font",Text.overlay_font(strong))
+	item.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	item.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	return item
+
+static func _choice(ui:Control, body:Control, index:int, key:String, reply:String, details:Array) -> void:
+	var choice:=Button.new()
+	choice.name="ConflictChoice_"+key
+	choice.accessibility_name="%d. %s. %s"%[index+1,reply,details[1]]
+	choice.tooltip_text=str(details[0])+" · "+str(details[1])
+	choice.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	choice.custom_minimum_size.y=78
+	for state in ["normal","hover","pressed","focus"]:
+		var fill:=S.RAISED if state=="normal" else Color("#30343d")
+		var style:=S.D.skin(fill,S.EDGE if state=="normal" else S.ORANGE,9)
+		if state=="focus":
+			style.draw_center=false
+			style.set_border_width_all(2)
+		choice.add_theme_stylebox_override(state,style)
+	body.add_child(choice)
+	var pad:=MarginContainer.new()
+	pad.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	choice.add_child(pad)
+	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for edge in ["left","right"]: pad.add_theme_constant_override("margin_"+edge,16)
+	for edge in ["top","bottom"]: pad.add_theme_constant_override("margin_"+edge,10)
+	var row:=S.box(pad,true,16)
+	var number:=S.panel(row,Color("#15171c"),7,8,4)
+	number.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	number.custom_minimum_size.x=38
+	_line(number,str(index+1),20,S.ORANGE,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var copy:=S.box(row,false,4)
+	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	copy.alignment=BoxContainer.ALIGNMENT_CENTER
+	_line(copy,reply,20,S.WHITE,true,true)
+	_line(copy,details[1],17,S.MUTED,false,true)
+	InterfaceUI.fit_anchored_button(choice,pad)
+	choice.pressed.connect(Callable(ui,"_choose_incident").bind(key))
 
 static func open(ui: Control) -> void:
 	if not ui.incident_waiting or ui.incident_event.is_empty(): return
@@ -25,31 +62,31 @@ static func open(ui: Control) -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(center)
-	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(620,0)
-	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	frame.add_theme_stylebox_override("panel",ui._make_style(Color("#161b26"),Color("#e47143"),14))
-	center.add_child(frame)
-	var pad := MarginContainer.new()
-	for edge in ["left","right","top","bottom"]: pad.add_theme_constant_override("margin_"+edge,18)
-	frame.add_child(pad)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(610, minf(610.0,maxf(240.0,ui.get_viewport_rect().size.y-90.0)))
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pad.add_child(scroll)
-	var body := VBoxContainer.new()
-	body.custom_minimum_size.x = 570
-	body.add_theme_constant_override("separation",10)
-	scroll.add_child(body)
-	var ru: bool = ui.ui_language=="ru"
-	var map_name := str(ui.room_result.get("map","MIRAGE"))
-	body.add_child(ui._label("FACEIT  /  "+map_name.to_upper()+"  /  "+(("РАУНД %d" if ru else "ROUND %d")%int(ui.incident_event["round"])),13,FACEIT_ORANGE,true))
-	var score_line := HBoxContainer.new()
-	body.add_child(score_line)
-	score_line.add_child(ui._label("%d" % int(ui.room_result.get("our_score",0)),35,FACEIT_ORANGE,true))
-	score_line.add_child(ui._label("  :  ",31,MUTED,true))
-	score_line.add_child(ui._label("%d" % int(ui.room_result.get("enemy_score",0)),35,BLUE,true))
+	var frame:=S.panel(center,S.PANEL,14,24,22,Color("#4c403b"))
+	frame.name="ConflictPanel"
+	var scroll:=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	frame.add_child(scroll)
+	var body:=S.box(scroll,false,10)
+	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var fit:=func():
+		var bounds:=center.size-Vector2(88,86)
+		scroll.custom_minimum_size=Vector2(clampf(bounds.x,280,860),clampf(body.get_combined_minimum_size().y,1,maxf(1,bounds.y)))
+	body.minimum_size_changed.connect(fit)
+	center.resized.connect(fit)
+	fit.call()
+	var ru:bool=ui.ui_language=="ru"
+	var header:=S.box(body,true,16)
+	var titles:=S.box(header,false,5)
+	titles.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var map_name:=str(ui.room_result.get("map","MIRAGE"))
+	_line(titles,"FACEIT  /  "+map_name.to_upper()+"  /  "+(("РАУНД %d" if ru else "ROUND %d")%int(ui.incident_event["round"])),17,S.ORANGE,true)
+	_line(titles,"Конфликт в матче" if ru else "Match conflict",32,S.WHITE,true)
+	var score:=S.box(S.panel(header,Color("#111318"),9,18,6),true,10)
+	_line(score,str(int(ui.room_result.get("our_score",0))),32,S.ORANGE,true)
+	_line(score,":",27,S.MUTED,true)
+	_line(score,str(int(ui.room_result.get("enemy_score",0))),32,Color("#80baff"),true)
 	var board: Array = ui.room_result.get("scoreboard",[])
 	var speaker_index := int(ui.incident_event.get("speaker_index",-1))
 	var target_index := int(ui.incident_event.get("target_index",-1))
@@ -58,20 +95,21 @@ static func open(ui: Control) -> void:
 		return
 	var npc: Dictionary = board[speaker_index]
 	var victim: Dictionary = board[target_index]
-	var speaker_row := HBoxContainer.new()
-	speaker_row.add_theme_constant_override("separation",12)
-	body.add_child(speaker_row)
-	speaker_row.add_child(VisualAssets.view(VisualAssets.portrait(str(npc["id"])),Vector2(62,62)))
-	var identity := VBoxContainer.new()
-	speaker_row.add_child(identity)
-	identity.add_child(ui._label(str(npc["name"]),19,TEXT,true))
-	identity.add_child(ui._label(("%s · %s" if ru else "%s · %s")%[str(ui.incident_event["speaker_kd"]),("Тиммейт" if ru else "Teammate")],12,MUTED,false))
-	var title: Label = ui._label("КОНФЛИКТ В МАТЧЕ" if ru else "MATCH CONFLICT",22,TEXT,true)
-	body.add_child(title)
-	var quote: Label = ui._label("«"+MatchIncidents.accusation(int(ui.incident_event["variant"]),victim,npc,ui.ui_language)+"»",17,TEXT,false)
-	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(quote)
-	body.add_child(ui._label("Твой ответ" if ru else "Your response",12,FACEIT_ORANGE,true))
+	var speaker_row:=S.box(S.panel(body,Color("#101216"),10,16,14,S.EDGE),true,16)
+	var portrait:=VisualAssets.view(VisualAssets.portrait(str(npc["id"])),Vector2(76,76))
+	portrait.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	speaker_row.add_child(portrait)
+	var copy:=S.box(speaker_row,false,6)
+	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var identity:=S.box(copy,true,12)
+	_line(identity,str(npc["name"]),21,S.WHITE,true,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	_line(identity,("%s · %s")%[str(ui.incident_event["speaker_kd"]),("Тиммейт" if ru else "Teammate")],17,S.MUTED)
+	_line(copy,"«"+MatchIncidents.accusation(int(ui.incident_event["variant"]),victim,npc,ui.ui_language)+"»",20,S.WHITE,false,true)
+	var prompt:=S.box(body,true,12)
+	_line(prompt,"Твой ответ" if ru else "Your response",19,S.ORANGE,true)
+	var paused:=_line(prompt,"Матч остановлен до выбора ответа." if ru else "Match paused until you choose.",17,S.MUTED,false,true)
+	paused.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	paused.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var actions: Array = MatchIncidents.choices(ui.incident_event,int(ui.room_result.get("our_score",0))*353+int(ui.room_result.get("enemy_score",0))*17)
 	for needed in ["FOCUS","RUDE","DUEL","GRIEF","CALM"]:
 		if needed=="GRIEF" and bool(ui.incident_event.get("grief_forbidden",false)): continue
@@ -93,17 +131,5 @@ static func open(ui: Control) -> void:
 	for i in range(actions.size()):
 		var key := str(actions[i])
 		var details: Array = descriptors[key] if ru else english[key]
-		var choice := Button.new()
-		choice.custom_minimum_size = Vector2(550,64)
-		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		choice.clip_text = true
-		choice.text = "%d   %s\n%s" % [i+1,MatchIncidents.answer(key,int(ui.incident_event["variant"])+i*31,ui.ui_language),str(details[1])]
-		choice.tooltip_text = str(details[0])+" · "+str(details[1])
-		choice.add_theme_font_size_override("font_size",13)
-		choice.add_theme_color_override("font_color",TEXT)
-		choice.add_theme_color_override("font_hover_color",FACEIT_ORANGE)
-		choice.add_theme_stylebox_override("normal",ui._make_style(Color("#222937"),Color("#343e50"),9))
-		choice.add_theme_stylebox_override("hover",ui._make_style(Color("#303849"),FACEIT_ORANGE,9))
-		choice.pressed.connect(Callable(ui,"_choose_incident").bind(key))
-		body.add_child(choice)
-	body.add_child(ui._label("Матч остановлен до выбора ответа." if ru else "Match paused until you choose.",12,MUTED,false))
+		var reply:=MatchIncidents.answer(key,int(ui.incident_event["variant"])+i*31,ui.ui_language)
+		_choice(ui,body,i,key,reply,details)

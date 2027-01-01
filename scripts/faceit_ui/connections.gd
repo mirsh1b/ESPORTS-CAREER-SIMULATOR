@@ -114,7 +114,11 @@ static func _connection_button(ui,b: Button,tint: Color,active: bool=false) -> v
 	b.add_theme_color_override("font_color",WHITE)
 	b.add_theme_color_override("font_hover_color",WHITE)
 	b.add_theme_color_override("font_pressed_color",WHITE)
-	b.custom_minimum_size.y=34
+	b.custom_minimum_size.y=42
+	b.clip_text=false
+	b.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	b.add_theme_font_size_override("font_size",18)
+	b.add_theme_font_override("font",preload("res://scripts/ui_text_readability.gd").overlay_font(true))
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 
 static func _connection_snapshot(ui,id: String,kind: String) -> Dictionary:
@@ -227,7 +231,9 @@ static func _connection_row(ui,parent: Control,entry: Dictionary,kind: String,cl
 		details.append(("С " if ui.ui_language=="ru" else "Since ")+BanCalendar.date_text(int(entry["since"])))
 	if not details.is_empty():
 		var detail: Label=ui._label(" · ".join(details),11,MUTED,false)
-		detail.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		detail.clip_text=false
+		detail.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		info.add_child(detail)
 	var score := VBoxContainer.new()
 	score.add_theme_constant_override("separation",1)
@@ -247,17 +253,18 @@ static func _connection_row(ui,parent: Control,entry: Dictionary,kind: String,cl
 		ui.set_meta("ProfileFACEITView",0)
 		ui._open_profile(id),false)
 	_connection_button(ui,open,tint)
+	open.custom_minimum_size.x=136
 	open.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	line.add_child(open)
 
-static func _connection_render(ui,body: VBoxContainer,scroll: ScrollContainer,entries: Array,query: String,page: int,count: Label,previous: Button,next: Button,kind: String,close: Callable,tint: Color,sort_mode: int=0,known_only: bool=false) -> void:
+static func _connection_render(ui,body: VBoxContainer,scroll: ScrollContainer,entries: Array,search: LineEdit,page: int,count: Label,previous: Button,next: Button,kind: String,close: Callable,tint: Color,sort_mode: int,known: CheckButton) -> void:
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
 	var matches: Array=[]
-	var needle := query.strip_edges().to_lower()
+	var needle := search.text.strip_edges().to_lower()
 	for entry in entries:
-		if known_only and not bool(entry.get("known",false)): continue
+		if known.button_pressed and not bool(entry.get("known",false)): continue
 		if needle.is_empty() or str(entry["name"]).to_lower().contains(needle): matches.append(entry)
 	if sort_mode==1:
 		matches.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
@@ -274,15 +281,34 @@ static func _connection_render(ui,body: VBoxContainer,scroll: ScrollContainer,en
 	next.disabled=current>=pages-1
 	previous.visible=pages>1
 	next.visible=pages>1
-	count.text="%d–%d из %d"%[current*12+1,mini(matches.size(),(current+1)*12),matches.size()] if not matches.is_empty() else "0 / 0"
+	count.text="%d–%d из %d"%[current*12+1,mini(matches.size(),(current+1)*12),matches.size()] if not matches.is_empty() else "Нет результатов"
 	scroll.scroll_vertical=0
+	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	body.alignment=BoxContainer.ALIGNMENT_CENTER if matches.is_empty() else BoxContainer.ALIGNMENT_BEGIN
 	if matches.is_empty():
 		var empty := PanelContainer.new()
 		empty.add_theme_stylebox_override("panel",_connection_style(ui,Color("#142330"),Color("#2b3c4b"),9,18))
 		body.add_child(empty)
-		var msg: Label=ui._label("Никого не найдено" if not needle.is_empty() else ("Пока нет доступных подписчиков" if kind=="FOLLOWERS" else "Пока нет доступных друзей"),15,MUTED,true)
+		var filtered:=known.button_pressed and not entries.is_empty()
+		var msg: Label=ui._label("Никого не найдено" if filtered or not needle.is_empty() else ("Пока нет доступных подписчиков" if kind=="FOLLOWERS" else "Пока нет доступных друзей"),15,MUTED,true)
 		msg.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		empty.add_child(msg)
+		msg.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		var copy:=VBoxContainer.new()
+		copy.add_theme_constant_override("separation",12)
+		empty.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+		empty.custom_minimum_size.x=minf(445,ui.get_viewport_rect().size.x*0.8)
+		empty.add_child(copy)
+		copy.add_child(msg)
+		if filtered or not needle.is_empty():
+			var clear:=Button.new()
+			clear.text="Сбросить фильтры" if filtered else "Очистить поиск"
+			_connection_button(ui,clear,tint)
+			clear.pressed.connect(func():
+				search.clear()
+				if filtered: known.set_pressed_no_signal(false)
+				search.text_changed.emit("")
+				search.grab_focus())
+			copy.add_child(clear)
 		return
 	for entry in matches.slice(current*12,(current+1)*12):
 		_connection_row(ui,body,entry,kind,close,tint)
@@ -297,6 +323,9 @@ static func _open_connections(ui,id: String,kind: String) -> void:
 	var window := Window.new()
 	window.name="ProfileConnections"
 	window.title="Социальные связи"
+	window.borderless=true
+	window.transparent_bg=true
+	window.set_meta(&"decision_surface",true)
 	window.transient=true
 	window.exclusive=true
 	window.visible=false
@@ -353,7 +382,7 @@ static func _open_connections(ui,id: String,kind: String) -> void:
 	search.name="ConnectionSearch"
 	search.placeholder_text="Поиск по никнейму…"
 	search.clear_button_enabled=true
-	search.custom_minimum_size.y=38
+	search.custom_minimum_size.y=42
 	search.add_theme_stylebox_override("normal",_connection_style(ui,Color("#142432"),Color("#365061"),7,9))
 	search.add_theme_stylebox_override("focus",_connection_style(ui,Color("#182c3b"),tint,7,9))
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -364,7 +393,7 @@ static func _open_connections(ui,id: String,kind: String) -> void:
 	sorting.add_item("По умолчанию",0)
 	sorting.add_item("По ELO",1)
 	sorting.add_item("По имени",2)
-	sorting.custom_minimum_size=Vector2(130,38)
+	sorting.custom_minimum_size=Vector2(196,42)
 	sorting.add_theme_stylebox_override("normal",_connection_style(ui,Color("#142432"),Color("#365061"),7,8))
 	filters.add_child(sorting)
 	var known := CheckButton.new()
@@ -377,6 +406,7 @@ static func _open_connections(ui,id: String,kind: String) -> void:
 	outer.add_child(note)
 	var scroll := ScrollContainer.new()
 	scroll.name="ConnectionListScroll"
+	scroll.follow_focus=true
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
@@ -392,16 +422,24 @@ static func _open_connections(ui,id: String,kind: String) -> void:
 	count.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	footer.add_child(count)
 	var previous := Button.new()
-	previous.text="‹"
+	previous.text="‹ Назад"
+	previous.custom_minimum_size.x=110
 	_connection_button(ui,previous,tint)
 	footer.add_child(previous)
 	var next := Button.new()
-	next.text="›"
+	next.text="Далее ›"
+	next.custom_minimum_size.x=110
 	_connection_button(ui,next,tint)
 	footer.add_child(next)
 	var done: Button=ui._button("Закрыть",close,false)
-	_connection_button(ui,done,tint)
+	_connection_button(ui,done,tint,true)
+	done.custom_minimum_size.x=142
 	footer.add_child(done)
+	var fit_tab:=func():
+		var viewport:Vector2=ui.get_viewport_rect().size
+		var rows:int=snapshots[state["kind"]]["rows"].size()
+		var height:=clampi(320+rows*115,470,800)
+		window.popup_centered(Vector2i(mini(875,int(viewport.x*0.94)),mini(height,int(viewport.y*0.91))))
 	var render := func(page: int):
 		var current_kind := str(state["kind"])
 		var snapshot: Dictionary=snapshots[current_kind]
@@ -409,16 +447,16 @@ static func _open_connections(ui,id: String,kind: String) -> void:
 		note.visible=int(snapshot["hidden"])>0
 		note.text="%d аккаунтов недоступны для просмотра."%int(snapshot["hidden"])
 		for tab in tabs: _connection_button(ui,tabs[tab],tint,tab==current_kind)
-		_connection_render(ui,body,scroll,snapshot["rows"],search.text,page,count,previous,next,current_kind,close,tint,sorting.get_selected_id(),known.button_pressed)
+		_connection_render(ui,body,scroll,snapshot["rows"],search,page,count,previous,next,current_kind,close,tint,sorting.get_selected_id(),known)
 	for tab in tabs:
 		tabs[tab].pressed.connect(func():
 			state["kind"]=tab
-			render.call(0))
+			render.call(0)
+			fit_tab.call())
 	search.text_changed.connect(func(_value: String): render.call(0))
 	sorting.item_selected.connect(func(_index: int): render.call(0))
 	known.toggled.connect(func(_pressed: bool): render.call(0))
 	previous.pressed.connect(func(): render.call(int(body.get_meta("connection_page",0))-1))
 	next.pressed.connect(func(): render.call(int(body.get_meta("connection_page",0))+1))
 	render.call(0)
-	var viewport: Vector2=ui.get_viewport_rect().size
-	window.popup_centered(Vector2i(mini(710,int(viewport.x*0.94)),mini(440 if snapshots[kind]["rows"].is_empty() else 720,int(viewport.y*0.91))))
+	fit_tab.call()

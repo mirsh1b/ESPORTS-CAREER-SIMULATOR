@@ -2,7 +2,42 @@ extends SceneTree
 ## Only synthetic controls. No career, network, player account or save required.
 const UI = preload("res://scripts/decision_ui.gd")
 const MatchOffer = preload("res://scripts/faceit/match_offer.gd")
+const Conflict = preload("res://scripts/faceit/incident_dialog.gd")
 var failures := 0
+
+class ConflictHost extends Control:
+	var ui_language := "ru"
+	var incident_window:Control
+	var incident_waiting:=true
+	var incident_event:={"round":15,"speaker_index":1,"target_index":0,"variant":72,"speaker_kd":"17/5"}
+	var room_result:={"map":"MIRAGE","our_score":6,"enemy_score":9,"scoreboard":[
+		{"id":"you","name":"Falcon","kills":4,"deaths":12},
+		{"id":"npc_9001","name":"Player","kills":17,"deaths":5}]}
+	var selected: String
+	func _choose_incident(key:String) -> void:
+		selected=key
+
+func _check_conflict() -> void:
+	var host:=ConflictHost.new()
+	root.add_child(host)
+	host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for restricted in [false,true]:
+		host.incident_event["grief_forbidden"]=restricted
+		Conflict.open(host)
+		for frame in 8: await process_frame
+		var overlay:=host.incident_window
+		var actions:=overlay.find_children("ConflictChoice_*","Button",true,false)
+		_check(actions.size()==(4 if restricted else 5),"Missing conflict response")
+		_check((overlay.find_child("ConflictChoice_GRIEF",true,false)==null)==restricted,"Grief restriction ignored")
+		var scroll:=overlay.find_children("*","ScrollContainer",true,false)[0] as ScrollContainer
+		for action:Button in actions:
+			_check(scroll.get_global_rect().grow(1).encloses(action.get_global_rect()),"Response outside visible list")
+			for line:Label in action.find_children("*","Label",true,false):
+				_check(action.get_global_rect().grow(1).encloses(line.get_global_rect()),"Response text outside button")
+			action.pressed.emit()
+			_check("ConflictChoice_"+host.selected==action.name,"Wrong response selected")
+	host.queue_free()
+	await process_frame
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -80,5 +115,6 @@ func _run() -> void:
 		_check(offer.frame.get_global_rect().end.y<=match_dialog.get_ok_button().get_global_rect().position.y,"Map overlaps actions")
 		match_dialog.hide()
 		match_dialog.queue_free()
+		await _check_conflict()
 		print("Decision surfaces ",resolution," failures: ",failures)
 	quit(1 if failures else 0)

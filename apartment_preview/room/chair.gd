@@ -4,6 +4,7 @@ extends "res://apartment_preview/room/kit.gd"
 ## together when sitting down. Local +Z points towards the backrest.
 const Setup=preload("res://apartment_preview/room/setup_art.gd")
 const SportSeat=preload("res://apartment_preview/room/sport_seat.gd")
+const Remodel=preload("res://apartment_preview/room/chair_remodel.gd")
 const DARK := Color("292b29")
 const SHELL := Color("353734")
 const CLOTH := Color("506475")
@@ -52,6 +53,7 @@ func populate() -> void:
 		_neck=cushions.build(self,true)
 		_lumbar=cushions.build(self,false)
 	root = undercarriage
+	Remodel.attach(root,level)
 	pose(0.0)
 
 # Keep the standing player clear of the parked chair on the left.

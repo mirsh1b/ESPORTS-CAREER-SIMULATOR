@@ -423,7 +423,23 @@ static func _clock_complete(c: Dictionary,s: Dictionary,job: Dictionary,event: D
 	_record(s,event,match_data)
 	if bool(job["final"]): _finish(c,s,event,match_data)
 
-static func _clock_map_start(c: Dictionary,s: Dictionary,job: Dictionary,event: Dictionary,at: int,tree: SceneTree=null) -> bool:
+static func _live_session(job: Dictionary,event: Dictionary,sim: Sim,map_name: String) -> Dictionary:
+	var stage:="Официальный матч"
+	if job.has("qualifier_id"): stage="Квалификация"
+	elif not job.regular:
+		stage=Circuit.STAGES.get(job.get("stage",""),"Финал" if job.final else "Турнир")
+	var teams:={}
+	for side in 2:
+		var tag:=str(job.a if side==0 else job.b)
+		teams[str(side)]={"tag":tag,"name":Data.scene_club(tag).get("name",tag)}
+	return {
+		"simulator":sim,"map":map_name,"official":true,"human_side":0,"team_meta":teams,
+		"tier":job.tier if job.regular else event.name,"stage":stage,
+		"best_of":2*int(job.target)-1,"map_number":job.maps.size()+1,
+		"wins_a":job.wins_a,"wins_b":job.wins_b
+	}
+
+static func _clock_map_start(c: Dictionary,s: Dictionary,job: Dictionary,event: Dictionary,at: int,tree: SceneTree=null,broadcast: Callable=Callable()) -> bool:
 	var a:=str(job["a"])
 	var b:=str(job["b"])
 	var day:=floori(float(at)/1440.0)+1
@@ -459,7 +475,13 @@ static func _clock_map_start(c: Dictionary,s: Dictionary,job: Dictionary,event: 
 	# the thread boundary. Keep this experimental until UI/save parity.
 	var sim:=Sim.new()
 	var map_seed:=int(rng.randi())
-	if tree!=null and OS.get_environment("NR_ENABLE_OFFICIAL_WORKER")=="1":
+	if human and broadcast.is_valid():
+		# Only the simulator is shared with the view. Keep the callback out of
+		# saved jobs and settle this same map at its normal calendar boundary.
+		sim.start_match(c,map_name,map_seed,lobby)
+		await broadcast.call(_live_session(job,event,sim,map_name))
+		while not sim.finished: sim.play_round()
+	elif tree!=null and OS.get_environment("NR_ENABLE_OFFICIAL_WORKER")=="1":
 		sim.start_match(c if human else {},map_name,map_seed,lobby)
 		var compute: Script=load("res://scripts/match_compute_group.gd")
 		await compute.finish_one_cooperative(sim,tree,0 if human else 1)
@@ -487,7 +509,7 @@ static func _clock_map_start(c: Dictionary,s: Dictionary,job: Dictionary,event: 
 		s["pending_people"][str(row["id"])]={"end":at+duration,"kind":kind}
 	return true
 
-static func _clock_series(c: Dictionary,s: Dictionary,event: Dictionary,a: String,b: String,day: int,is_final: bool,allow_player: bool,tree: SceneTree=null,box: Dictionary={}) -> void:
+static func _clock_series(c: Dictionary,s: Dictionary,event: Dictionary,a: String,b: String,day: int,is_final: bool,allow_player: bool,tree: SceneTree=null,box: Dictionary={},broadcast: Callable=Callable()) -> void:
 	var player_tag:=_starter(c,a,b,day) if allow_player else ""
 	if player_tag==b:
 		var swap:=a
@@ -502,10 +524,10 @@ static func _clock_series(c: Dictionary,s: Dictionary,event: Dictionary,a: Strin
 		job["slot_id"] = box.id
 		job["stage"] = box.stage
 		job["slot"] = box.slot
-	if await _clock_map_start(c,s,job,event,Activity.LifeTime.stamp(day,Schedule.club_time(c,day)),tree):
+	if await _clock_map_start(c,s,job,event,Activity.LifeTime.stamp(day,Schedule.club_time(c,day)),tree,broadcast):
 		s["pending_series"].append(job)
 
-static func finish_due(c: Dictionary,at: int,tree: SceneTree=null) -> void:
+static func finish_due(c: Dictionary,at: int,tree: SceneTree=null,broadcast: Callable=Callable()) -> void:
 	var s: Dictionary=c.get("tournaments",{})
 	var jobs: Array=s.get("pending_series",[])
 	if jobs.is_empty(): return
@@ -548,7 +570,7 @@ static func finish_due(c: Dictionary,at: int,tree: SceneTree=null) -> void:
 			calendar.record(c,"OFFICIAL" if bool(job["regular"]) else "CLUB TOURNAMENT",start,"%s · %d:%d"%[str(result["map"]),a_score,b_score],int(job["end"]))
 		if maxi(int(job["wins_a"]),int(job["wins_b"]))>=int(job["target"]):
 			_clock_complete(c,s,job,event)
-		elif await _clock_map_start(c,s,job,event,maxi(at,int(job["end"])),tree):
+		elif await _clock_map_start(c,s,job,event,maxi(at,int(job["end"])),tree,broadcast):
 			jobs.append(job)
 			jobs.sort_custom(func(x,y):return int(x["end"])<int(y["end"]))
 		if tree!=null and Time.get_ticks_usec()-slice_started>=8000:
@@ -717,7 +739,7 @@ static func _has_open_event_jobs(s: Dictionary,e: Dictionary) -> bool:
 		if not bool(job.get("regular",false)) and int(job.get("edition",-1))==int(e["edition"]) and str(job.get("tier",""))==str(e["tier"]): return true
 	return false
 
-static func _advance_playoff(c: Dictionary,s: Dictionary,e: Dictionary,day: int,allow_player: bool,tree: SceneTree,clocked: bool) -> void:
+static func _advance_playoff(c: Dictionary,s: Dictionary,e: Dictionary,day: int,allow_player: bool,tree: SceneTree,clocked: bool,broadcast: Callable=Callable()) -> void:
 	var phase := Schedule.phase_on(e,day)
 	if phase<0: return
 	# Normal matches settle before the following day. If a saved result is
@@ -751,7 +773,7 @@ static func _advance_playoff(c: Dictionary,s: Dictionary,e: Dictionary,day: int,
 			await tree.process_frame
 			slice_started = Time.get_ticks_usec()
 		if clocked:
-			await _clock_series(c,s,e,str(box.a),str(box.b),day,final_round,allow_player,tree,box)
+			await _clock_series(c,s,e,str(box.a),str(box.b),day,final_round,allow_player,tree,box,broadcast)
 		else:
 			var result := _series(c,e,str(box.a),str(box.b),day,final_round,allow_player,int(box.best_of))
 			result["id"] = box.id
@@ -803,7 +825,7 @@ static func prepare_draw(c:Dictionary,day:int)->void:
 		if not e.get("finished",false): return
 	_open_qualifiers(c,state(c),day)
 
-static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = null, clocked: bool=false) -> void:
+static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = null, clocked: bool=false,broadcast: Callable=Callable()) -> void:
 	var s := state(c)
 	var today := int(c["day"])
 	Schedule.activate(s,today)
@@ -817,17 +839,17 @@ static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = 
 			if bool(event["finished"]) or bool(event.get("recovery_blocked",false)):
 				continue
 			if Schedule.is_playoff(event):
-				await _advance_playoff(c,s,event,day,allow_player,tree,clocked and day==today)
+				await _advance_playoff(c,s,event,day,allow_player,tree,clocked and day==today,broadcast)
 				continue
 			var stage: int = int(day) - int(event["start"])
 			if stage >= 0 and stage < PAIRS.size():
 				var pair: Array = PAIRS[stage]
-				if clocked and day==today: await _clock_series(c,s,event,event["teams"][pair[0]],event["teams"][pair[1]],day,false,allow_player,tree)
+				if clocked and day==today: await _clock_series(c,s,event,event["teams"][pair[0]],event["teams"][pair[1]],day,false,allow_player,tree,{},broadcast)
 				else: _record(s,event,_series(c,event,event["teams"][pair[0]],event["teams"][pair[1]],day,false,allow_player))
 			elif stage == 3:
 				var ordered := standings(event)
 				event["finalists"] = ordered.slice(0, 2)
-				if clocked and day==today: await _clock_series(c,s,event,ordered[0],ordered[1],day,true,allow_player,tree)
+				if clocked and day==today: await _clock_series(c,s,event,ordered[0],ordered[1],day,true,allow_player,tree,{},broadcast)
 				else:
 					var result := _series(c,event,ordered[0],ordered[1],day,true,allow_player)
 					_record(s,event,result)
@@ -847,7 +869,7 @@ static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = 
 			if tree!=null and Time.get_ticks_usec()-slice_started>=8000:
 				await tree.process_frame
 				slice_started=Time.get_ticks_usec()
-			if clocked and day==today: await _clock_series(c,s,regular,a,b,day,false,allow_player,tree)
+			if clocked and day==today: await _clock_series(c,s,regular,a,b,day,false,allow_player,tree,{},broadcast)
 			else:
 				var result := _series(c,regular,a,b,day,false,allow_player)
 				if Schedule.settle_qualifier(s,regular,result,int(c.get("pro_stats",{}).get("serial",0))):

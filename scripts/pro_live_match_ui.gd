@@ -112,7 +112,7 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 		"FINAL":
 			var won: bool=bool(result.won)==(own==0)
 			phase="ПОБЕДА" if won else "ПОРАЖЕНИЕ"
-			if session.get("mix_cup",false) and int(session.best_of)>1: phase+=" НА КАРТЕ"
+			if int(session.get("best_of",1))>1: phase+=" НА КАРТЕ"
 			ink=K.LIME if won else RED
 		_:
 			if stage.begins_with("HALFTIME"): phase="СМЕНА СТОРОН"
@@ -444,7 +444,7 @@ static func _mvp(ui,parent: Control,result: Dictionary,session: Dictionary) -> v
 	wrap.name="ProLiveMVP"
 	var line:=K.row(wrap,16)
 	K.icon(line,"star",26,K.GOLD)
-	K.txt(line,"ИГРОК КАРТЫ" if session.get("mix_cup",false) and int(session.best_of)>1 else "ИГРОК МАТЧА",16,K.GOLD,true)
+	K.txt(line,"ИГРОК КАРТЫ" if int(session.get("best_of",1))>1 else "ИГРОК МАТЧА",16,K.GOLD,true)
 	_player(ui,line,p,"ProLiveMVPProfile",21,42,K.FG).name="ProLiveMVPProfile"
 	_team_title(ui,line,team,int(p.get("team",0)),17)
 	if parent.get_viewport_rect().size.x<1500: line=K.row(wrap,16)

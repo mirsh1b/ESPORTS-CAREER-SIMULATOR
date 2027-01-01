@@ -635,6 +635,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			load("res://scripts/scrim_captain.gd").tick(c)
 	var remaining := maxi(0, minutes)
 	var clock_driven := live_progress.is_valid()
+	var clocked_clubs := clock_driven or cup_live.is_valid()
 	var trace_max:=profile.has("trace_max")
 	var phase_us:=0
 	if clock_driven: c["clock_faceit_v2"] = true
@@ -663,8 +664,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var forced_until:=LifeTime.latest_end(c)
 	var initial_at:=LifeTime.stamp(int(c["day"]),int(s["minute"]))
 	if trace_max: phase_us=Time.get_ticks_usec()
-	if tree!=null: await Cups.finish_due(c,initial_at,tree)
-	else: Cups.finish_due(c,initial_at)
+	await Cups.finish_due(c,initial_at,tree,cup_live)
 	if remaining>0:
 		Cups.prepare_draw(c,int(c.day))
 		if not npc_only: Battle.prepare(c,int(c.day))
@@ -791,8 +791,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		if tree!=null: await TeamLife.finish_due(c,at+step,tree)
 		else: TeamLife.finish_due(c,at+step)
 		if next_minute<1440:
-			if tree!=null: await Cups.finish_due(c,at+step,tree)
-			else: Cups.finish_due(c,at+step)
+			await Cups.finish_due(c,at+step,tree,cup_live)
 			forced_until=maxi(forced_until,LifeTime.latest_end(c))
 			# Registration arrivals, closing times and unattended bracket rounds
 			# are processed exactly when the calendar reaches their saved boundary.
@@ -869,7 +868,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var reserve := (Cups.player_reserve(c,int(c["day"])) if club_due else 0)+amateur_reserve
 			var battle_reserve:=Battle.reserve(c,c.day) if mix_due and reserve==0 else 0
 			var regular := not Cups.Activity.regular_fixture(c,int(c["day"])).is_empty()
-			var initial_reserve:=1 if clock_driven and amateur_reserve==0 and reserve>0 else reserve
+			var initial_reserve:=1 if clocked_clubs and amateur_reserve==0 and reserve>0 else reserve
 			var allowed := not npc_only and not occupied and forced_until<=LifeTime.stamp(int(c["day"]),next_minute) and not Injuries.blocked(c,int(c["day"])) and reserve > 0 and int(s["energy"]) >= MATCH_ENERGY * initial_reserve and float(Form.ensure(c)["fatigue"]) + 12.0 * float(maxi(0, initial_reserve - 1)) < FATIGUE_LIMIT
 			if interrupted and reserve>0 and amateur_reserve==0:
 				allowed=await _confirm_fixture(c,mix_prompt,"Официальный матч клуба",initial_reserve,allowed,"При отказе клуб сыграет без тебя. В календаре останется пропуск.")
@@ -880,8 +879,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 					available_for_show=await _confirm_fixture(c,mix_prompt,"Streamers Battle",battle_reserve,available_for_show,"При отказе вместо тебя выйдет запасной.")
 				battle_played=await Battle.play(c,available_for_show,cup_live)
 			if club_due:
-				if tree!=null: await Cups.advance(c,allowed,tree,clock_driven)
-				else: Cups.advance(c,allowed,null,clock_driven)
+				await Cups.advance(c,allowed,tree,clocked_clubs,cup_live)
 			forced_until=maxi(forced_until,LifeTime.latest_end(c))
 			var club_us := Time.get_ticks_usec()-evening_started
 			var amateur_started := Time.get_ticks_usec()
@@ -980,8 +978,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			s["training"]=0
 			s["matches"]=0
 			s["aim"]=0
-			if tree!=null: await Cups.finish_due(c,at+step,tree)
-			else: Cups.finish_due(c,at+step)
+			await Cups.finish_due(c,at+step,tree,cup_live)
 			forced_until=maxi(forced_until,LifeTime.latest_end(c))
 			Aim.Monthly.sync(c)
 			World.MonthlyLadder.close_before(c,int(c["day"]))

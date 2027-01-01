@@ -129,6 +129,7 @@ static func broadcast_session(ui: Control,session: Dictionary) -> void:
 	var simulator=session.simulator
 	var popup=_window(ui,true)
 	popup.name="BattleLive" if session.get("battle",false) else "MixCupLive"
+	if session.get("official",false): popup.name="OfficialLive"
 	var frame:PanelContainer=popup._panel
 	frame.add_theme_stylebox_override("panel",K.skin(K.BG,K.EDGE))
 	var body:=K.column(frame,0)

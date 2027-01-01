@@ -92,15 +92,25 @@ static func live_flush(c: Dictionary) -> bool:
 	if not DM._live.contains(rows): return false
 	if not DM._live.seal(): return false
 	var packet := DM._live.packet
+	var arena_only := DM._live.arena_only_slots(s.servers[DM._live.index])
+	var own_credited := true
+	for i in rows.size():
+		if rows[i].id=="you" and (arena_only & (1<<i))!=0:
+			# The kernel writes the player's encounter immediately. This duel
+			# still plays out in full, but cannot enter the career rivalry.
+			packet.encounters = {}
+			own_credited = false
+			break
 	DM._roll_slice_packet(packet)
-	DM._live.account()
+	DM._live.account(arena_only)
 	var day := floori(float(DM._live.start)/1440.0)+1
-	DuelStats.observe_slice(active,rows,packet.slice_pairs,day)
+	if own_credited: DuelStats.observe_slice(active,rows,packet.slice_pairs,day)
 	var duration: int = packet.journey.frames.size()-1
-	# These are the only immediate writes of the actual outcomes. Ordinary
-	# minute settlement below will add time and the original rank sample but
-	# will never add any of these counters a second time.
-	for row in rows:
+	# Live rows always match the animation ledger. Keep the extra counters
+	# on their original visit/weapon so finish and recovery agree exactly.
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var credited := (arena_only & (1<<i))==0
 		var id: String = row.id
 		var count: Array = packet.counts[id]
 		var weapon: String = row.weapon
@@ -108,11 +118,15 @@ static func live_flush(c: Dictionary) -> bool:
 			row.k += int(count[0])
 			row.d += int(count[1])
 			row.hs += int(count[2])
-			DM._record_npc_combat(s,row,count,0,day)
-			DailyProfile.dm(s,id,day,weapon,count,0)
-			CareerDM.record_totals(s,row,str(DM.MAPS[DM._live.index]),day,0,count)
+			if credited:
+				DM._record_npc_combat(s,row,count,0,day)
+				DailyProfile.dm(s,id,day,weapon,count,0)
+				CareerDM.record_totals(s,row,str(DM.MAPS[DM._live.index]),day,0,count)
+			elif id!="you":
+				_track_extra(row,count)
 		if id!="you": continue
 		var total: Dictionary = active.weapon_stats.get(weapon,{"k":0,"d":0,"hs":0,"minutes":0})
+		if not credited: _track_extra(total,count)
 		total.k += int(count[0])
 		total.d += int(count[1])
 		total.hs += int(count[2])
@@ -129,6 +143,11 @@ static func live_flush(c: Dictionary) -> bool:
 	if active.has("queued_setup") and int(active.live_ticks)<Trail.TICKS_PER_MINUTE:
 		_install_setup(c,active)
 	return true
+
+static func _track_extra(target: Dictionary,count: Array) -> void:
+	var extra: Array = target.get("arena_extra",[0,0,0])
+	for j in 3: extra[j] += int(count[j])
+	target["arena_extra"] = extra
 
 static func _install_setup(c: Dictionary,active: Dictionary) -> void:
 	var queued: Dictionary = active.queued_setup

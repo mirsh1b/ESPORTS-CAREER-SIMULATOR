@@ -33,16 +33,22 @@ static func seconds_per_contact(n: int, total_weight: float) -> float:
 
 # Quote only. The coordinator publishes the remainder alongside the actual
 # outcomes once, so preparing, deferring or retrying a worker consumes none.
-static func budget(server: Dictionary,n: int,total_weight: float,minutes: int) -> Vector2i:
-	var carry := 0
+static func remainder(server: Dictionary) -> int:
 	var raw: Variant = server.get(FRACTION,0)
 	if (raw is int or raw is float) and float(raw)>=0.0 and float(raw)<SCALE:
-		carry = int(raw)
-	if minutes<=0 or n<2: return Vector2i(0,carry)
+		return int(raw)
+	return 0
+
+static func rate_per_minute(n: int,total_weight: float) -> int:
+	if n<2: return 0
 	# Two participants per contact, one actual kill. Round only the rate,
 	# never the slice: at constant inputs 15×1, 5×3 and 1×15 agree exactly.
-	var rate := roundi(SCALE*30.0*n/seconds_per_contact(n,total_weight))
-	var units := carry+minutes*rate
+	return roundi(SCALE*30.0*n/seconds_per_contact(n,total_weight))
+
+static func budget(server: Dictionary,n: int,total_weight: float,minutes: int) -> Vector2i:
+	var carry := remainder(server)
+	if minutes<=0 or n<2: return Vector2i(0,carry)
+	var units := carry+minutes*rate_per_minute(n,total_weight)
 	return Vector2i(floori(float(units)/SCALE),units%SCALE)
 
 # Ordered take, not a balance. Only the coordinator writes this optional

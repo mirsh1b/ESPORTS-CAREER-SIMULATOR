@@ -191,6 +191,9 @@ static func _overview(sheet: Control,session: Dictionary,compact: bool) -> void:
 	var reason := Report.end_text(session)
 	if target>0: reason += "   ·   Лимит: %d мин"%target
 	Studio.copy(box,reason,15,Studio.INK,false,true)
+	var arena: Variant = session.get("arena_score")
+	if arena is Array and arena.size()==3:
+		Studio.copy(box,"На арене %d/%d. Ниже — зачёт для статистики и рейтинга в темпе фоновых серверов."%[int(arena[0]),int(arena[1])],15,Studio.MUTE,false,true)
 	var k := Period.count(session,"k")
 	var d := Period.count(session,"d")
 	var hs := Period.count(session,"hs")

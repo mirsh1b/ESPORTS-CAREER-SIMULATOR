@@ -53,6 +53,12 @@ jobs:
           timeout 90s godot --headless --path . --script res://tests/cybershoke_career_test.gd 2>&1 | tee test-output/dm-career.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-career.log; then exit 1; fi
           grep -F 'PASS: DM career profiles' test-output/dm-career.log
+      - name: Validate live DM scoring and recovery
+        run: |
+          set -euo pipefail
+          timeout 90s godot --headless --audio-driver Dummy --path . --script res://tests/cybershoke_arena_credit_test.gd 2>&1 | tee test-output/dm-arena-credit.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-arena-credit.log; then exit 1; fi
+          grep -F 'PASS: live DM scoring' test-output/dm-arena-credit.log
       - name: Verify NPC coach wallet accounting
         run: |
           set -euo pipefail

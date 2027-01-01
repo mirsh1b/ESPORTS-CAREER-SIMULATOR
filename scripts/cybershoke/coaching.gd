@@ -129,6 +129,24 @@ static func train_step(c: Dictionary) -> bool:
 			p["power"] = HabitsModule.power(c,str(active["weapon"]),str(active["style"]))
 	return true
 
+# Live K/D is deliberately faster than the career clock. Subtract only
+# counters tagged during this visit, never pre-existing NPC or legacy scores.
+static func _settle_arena_score(row: Dictionary,session: Dictionary = {}) -> void:
+	var extra: Variant = row.get("arena_extra")
+	if not extra is Array or extra.size()!=3: return
+	row.erase("arena_extra")
+	var fields := ["k","d","hs"]
+	for i in 3:
+		var key: String = fields[i]
+		var amount := CareerDM._whole(extra[i])
+		if amount<0 or amount>int(row.get(key,0)): return
+	if not session.is_empty() and not session.has("arena_score"):
+		session["arena_score"] = [session.k,session.d,session.hs]
+	for i in 3:
+		var key: String = fields[i]
+		row[key] = int(row[key])-int(extra[i])
+		if not session.is_empty(): session[key] = int(session[key])-int(extra[i])
+
 static func finish(c: Dictionary) -> Dictionary:
 	var s := Records.state(c)
 	var active: Dictionary = s["session"]
@@ -139,6 +157,8 @@ static func finish(c: Dictionary) -> Dictionary:
 		_live = null
 	DMRoute.stop(active)
 	if active.has("live_ticks"):
+		for split in active.get("weapon_stats",{}).values():
+			if split is Dictionary: _settle_arena_score(split,active)
 		active["elapsed_seconds"] = float(active.get("elapsed_ticks",0))/float(Trail.HZ)
 		for key in ["live_ticks","spent","queued_setup"]: active.erase(key)
 	var index := int(active.get("server",-1))
@@ -148,6 +168,7 @@ static func finish(c: Dictionary) -> Dictionary:
 			if not rows[i] is Dictionary or str(rows[i].get("id",""))=="you":
 				rows.remove_at(i)
 			else:
+				_settle_arena_score(rows[i])
 				Records._set_record_pace(rows[i],false)
 	if int(active.get("minutes",0))>0 or int(active.get("elapsed_ticks",0))>0:
 		active["map"] = Maps.history_label(active)

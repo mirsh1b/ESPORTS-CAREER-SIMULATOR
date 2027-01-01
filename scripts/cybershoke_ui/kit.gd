@@ -357,6 +357,14 @@ static func _session_numbers(stat: Label,values: Array[Label],summary: Dictionar
 		title = "Последняя сессия  ·  "+DMScores.session_time(summary,0,true)
 		if not summary.has_all(["k","d"]): metrics[2]="—"
 	if stat.text!=title: stat.text=title
+	var hint := ""
+	if connected and summary.has("live_ticks"):
+		hint = "На арене показаны все дуэли. В статистику и рейтинг они идут в темпе фоновых серверов."
+	elif summary.has("arena_score"):
+		hint = "Зачётный счёт. Полный счёт арены указан в отчёте."
+	if stat.tooltip_text!=hint:
+		stat.mouse_filter = Control.MOUSE_FILTER_PASS
+		stat.tooltip_text = hint
 	for i in values.size():
 		var field := values[i]
 		if not is_instance_valid(field): continue

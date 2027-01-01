@@ -5,6 +5,7 @@ extends RefCounted
 # that have actually been earned are published to the career by CYBERSHOKE.
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const Route = preload("res://scripts/dm_view/cadence.gd")
+const Cadence = preload("res://scripts/dm_background_cadence.gd")
 const Kernel = preload("res://scripts/dm_combat_kernel.gd")
 const Receipt = preload("res://scripts/dm_view/ledger.gd")
 # Empty receipts are never passed to the mutable combat kernel.
@@ -26,10 +27,28 @@ var visits := {}
 var practiced := {}
 var occupancy := 0
 var ticks := 0
+var _rate_tail := 0
+var _pending_pairs := 0
+var _arena_pairs := 0
+var _scored_pairs := 0
+var _shares := {}
+
 var _streak_join := -2
 var _streak_kills := 0
 var _form_window := -1
 var _form_samples: Dictionary = {}
+
+# Current visit only. Each slot can appear in at most one pair per packet.
+class Share:
+	var raw := Vector3i.ZERO
+	var scored := Vector3i.ZERO
+	var joined: int
+
+	func _init(stamp: int) -> void:
+		joined = stamp
+
+	func deficit(scored_pairs: int,arena_pairs: int) -> Vector3i:
+		return raw*scored_pairs-scored*arena_pairs
 
 func _init(active: Dictionary,server: int,begin: int,visit: int) -> void:
 	session = active
@@ -121,9 +140,66 @@ func seal() -> bool:
 		packet["receipt"] = ticket
 	return true
 
-func account() -> void:
+func _share(slot: int) -> Share:
+	var row: Dictionary = roster[slot]
+	var joined := int(row.get("joined_at",-1))
+	var current: Share = _shares.get(row.id)
+	if not current or current.joined!=joined:
+		current = Share.new(joined)
+		_shares[row.id] = current
+	return current
+
+# Only career visits use this scale. The full receipt, streaks and RNG
+# stay untouched. Spend fractional background time once per sealed packet.
+func arena_only_slots(server: Dictionary) -> int:
+	var path: Trail = packet.journey
+	var elapsed := path.frames.size()-1
+	var rate := Cadence.rate_per_minute(roster.size(),float(inputs.total_weight))
+	var scaled := rate*elapsed+_rate_tail
+	_rate_tail = scaled%Trail.TICKS_PER_MINUTE
+	var units := Cadence.remainder(server)+floori(float(scaled)/Trail.TICKS_PER_MINUTE)
+	server[Cadence.FRACTION] = units%Cadence.SCALE
+	_pending_pairs += floori(float(units)/Cadence.SCALE)
+	var n := path.pairs.size()
+	var take := mini(n,_pending_pairs)
+	_pending_pairs -= take
+	if n==0: return 0
+	_arena_pairs += n
+	_scored_pairs += take
+	# Preserve each participant's share of the actual score. Prefer whole
+	# duels that reduce the combined rounding error in kills and deaths.
+	# Break ties with headshot/body-shot balance, then packet order. The
+	# validated disjoint pairs mean selecting one cannot affect another.
+	var order: Array[int] = []
+	var priority: Array[Vector2i] = []
+	for i in n:
+		var code := path.codes[i]
+		var winner := _share(code>>6)
+		var loser := _share((code>>1)&31)
+		winner.raw += Vector3i(1,0,code&1)
+		loser.raw.y += 1
+		var win := winner.deficit(_scored_pairs,_arena_pairs)
+		var loss := loser.deficit(_scored_pairs,_arena_pairs)
+		var score := Vector2i(win.x+loss.y,win.z if code&1 else win.x-win.z)
+		var at := 0
+		while at<order.size() and priority[order[at]]>=score: at+=1
+		priority.append(score)
+		order.insert(at,i)
+	var excluded := 0
+	for j in n:
+		var code := path.codes[order[j]]
+		var a := code>>6
+		var b := (code>>1)&31
+		if j<take:
+			_share(a).scored += Vector3i(1,0,code&1)
+			_share(b).scored.y += 1
+		else:
+			excluded |= (1<<a) | (1<<b)
+	return excluded
+
+func account(arena_only: int=0) -> void:
 	# The kernel has already produced the only results for these participants.
-	# Keep real scaled exposure for the original rank formula, not a second roll.
+	# Time, raw streaks and practice include even non-scoring contacts.
 	var path: Trail = packet.journey
 	var elapsed := path.frames.size()-1
 	occupancy = roster.size() if ticks==0 else mini(occupancy,roster.size())
@@ -140,9 +216,10 @@ func account() -> void:
 			ranking[id] = [0.0,0.0]
 		covered[id] += elapsed
 		var count: Array = packet.counts[id]
-		for k in 3: totals[id][k] += int(count[k])
-		if packet.ranking.has(id):
-			for k in 2: ranking[id][k] += float(packet.ranking[id][k])
+		if (arena_only & (1<<i))==0:
+			for k in 3: totals[id][k] += int(count[k])
+			if packet.ranking.has(id):
+				for k in 2: ranking[id][k] += float(packet.ranking[id][k])
 		if id!="you": continue
 		local_found = true
 		_account_streak(path,i,visit,count)
@@ -207,6 +284,8 @@ func settle() -> Dictionary:
 		"posted":true,"encounters":session.encounters,"slice_pairs":{},"ranking":ranking,"counts":totals}}
 
 func next() -> void:
+	# Do not bank missing encounters from an idle minute for a future roster.
+	_pending_pairs = 0
 	invalidate()
 	start += 1
 	occupancy = 0

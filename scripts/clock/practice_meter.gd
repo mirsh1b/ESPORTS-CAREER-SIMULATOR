@@ -9,6 +9,8 @@ var _used := -1.0
 
 func _init() -> void:
 	name = "GlobalPracticeMeter"
+	# Keep the adjacent radio button in place through 10,00 / 10,00.
+	custom_minimum_size.x = 288
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_theme_constant_override("separation",2)
 	var line := HBoxContainer.new()

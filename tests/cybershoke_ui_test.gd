@@ -15,6 +15,37 @@ func _snap(name: String) -> void:
 	assert(image!=null and not image.is_empty())
 	assert(image.save_png(ProjectSettings.globalize_path("res://test-output/"+name+".png"))==OK)
 
+func _check_dm_clock(game: Control, status: Label) -> void:
+	var row := status.get_parent()
+	var speeds: Array[String] = []
+	for button in row.get_children():
+		if button.has_meta("clock_speed"): speeds.append(button.text)
+	assert(speeds==["×1","×2","×16","×32","MAX"])
+	var maximum := row.get_node("GlobalTimeSpeedMax") as Button
+	assert(maximum.disabled)
+	var dm := game.get("dm_session") as Node
+	var state := DM.state(game.get("career"))
+	var original: Dictionary = state["session"]
+	var paused: bool = game.get("dm_paused")
+	game.set("dm_waiting",false)
+	dm.set("roster_mode",true)
+	var positions := {}
+	for seconds in [9,10,59,60,599,600,7199]:
+		state["session"] = {"elapsed_seconds":seconds}
+		game.set("dm_paused",seconds==7199)
+		game.call("_refresh_time_controls")
+		await process_frame
+		await process_frame
+		assert(not maximum.disabled)
+		for button in row.find_children("*","Button",true,false):
+			if not button.is_visible_in_tree(): continue
+			if seconds==9: positions[button.name] = button.get_global_rect()
+			assert(positions[button.name]==button.get_global_rect(),str(button.name)+" moved at "+str(seconds))
+	state["session"] = original
+	dm.set("roster_mode",false)
+	game.set("dm_paused",paused)
+	print("PASS: DM speed choices and stable clock buttons")
+
 func _run() -> void:
 	var saves := root.get_node("SaveManager")
 	var path := "user://dm_ui_probe_%d.json"%Time.get_ticks_usec()
@@ -179,7 +210,7 @@ func _run() -> void:
 	game.set("dm_waiting",true)
 	game.call("_refresh_time_controls")
 	assert(time_status.text.contains("В очереди") and not time_status.text.contains("%"))
-	game.set("dm_waiting",false)
+	await _check_dm_clock(game,time_status)
 	game.set("activity_busy",false)
 	game.set("activity_name","")
 	game.set("match_pacing_scale",0.05)

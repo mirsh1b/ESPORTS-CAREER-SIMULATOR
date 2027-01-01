@@ -2,7 +2,7 @@ extends RefCounted
 
 const MorningSkipSpeed = preload("res://scripts/morning_skip_speed.gd")
 const CLOCK_SPEEDS := [1.0, 5.0]
-const DM_WATCH_SPEEDS := [1.0, 2.0, 3.0, 4.0, 8.0, 16.0, 32.0]
+const DM_WATCH_SPEEDS := [1.0, 2.0, 16.0, 32.0]
 const CLOCK_MAX_SPEED := 0.0 # No artificial delay between settled steps.
 const CLOCK_FALLBACK_SPEED := 1.0
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS

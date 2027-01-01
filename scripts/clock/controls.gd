@@ -29,7 +29,8 @@ func _init(scene: Control) -> void:
 func build_clock_controls(parent: Control, global: bool = false) -> void:
 	var toggle: Button = ui._button("CONTINUE TIME", Callable(ui, "_clock_toggle_pressed"), true)
 	toggle.name = "GlobalTimeToggle" if global else "LocalTimeToggle"
-	toggle.custom_minimum_size = Vector2(108, 32)
+	# Reserve the longer resume caption even when the clock starts running.
+	toggle.custom_minimum_size = Vector2(208 if global else 108, 32)
 	if global:
 		CyberDesign.action(toggle,true,Color("#8cb3d7"))
 		toggle.add_theme_font_size_override("font_size",16)
@@ -236,7 +237,7 @@ func clock_speed_pressed(speed: float,dm_only: bool = false) -> void:
 	ui._set_clock_speed(speed,dm_only)
 
 
-# DM keeps its existing ordered rates and its separate roster-only MAX.
+# The arena and top bar share these rates. MAX is separate and roster-only.
 func dm_watch_speeds() -> Array:
 	return ClockRates.DM_WATCH_SPEEDS.duplicate()
 
@@ -320,7 +321,9 @@ func refresh_global_time_status(minute: int, room_clock: bool, night: bool, disp
 		# Use the same one-based day as the visible date, including an interpolated midnight.
 		var day := maxi(1,int(ui.career["day"]) if display_day<1 else display_day)
 		if is_instance_valid(_practice): _practice.sync(ui.career,day)
-		var caption := "%s  %s · День карьеры %d  ·  %s" % [clock_display_date(day), Calendar.clock_text(minute), day, status]
+		# Keep the DM timer on its own line so minutes and pause never push the buttons.
+		var separator := "\n" if dm_clock_active() else "  ·  "
+		var caption := "%s  %s · День карьеры %d%s%s" % [clock_display_date(day), Calendar.clock_text(minute), day, separator, status]
 		if ui.global_clock_status.text!=caption: ui.global_clock_status.text=caption
 
 

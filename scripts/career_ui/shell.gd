@@ -195,7 +195,9 @@ static func build(ui: Control, startup: SceneTree=null) -> void:
 	time_margin.add_child(time_row)
 	ui.global_clock_status = ui._label("", 15, Color("#c7d7e5"), true)
 	ui.global_clock_status.name = "GlobalTimeStatus"
-	ui.global_clock_status.custom_minimum_size.x = 150
+	# Reserve the widest DM line at the larger 720p font, including pause.
+	# Keep natural overflow for exceptional messages such as a save failure.
+	ui.global_clock_status.custom_minimum_size.x = 620
 	time_row.add_child(ui.global_clock_status)
 	ui._build_clock_controls(time_row, true)
 	if is_instance_valid(Soundtrack.mini_player):

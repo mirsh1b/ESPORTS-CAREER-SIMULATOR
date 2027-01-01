@@ -1017,6 +1017,7 @@ func _confirm(title: String, message: String, action: Callable) -> void:
 	var dialog := preload("res://scripts/career_modal.gd").new() if deleting else preload("res://scripts/title_arena/quit_dialog.gd").new()
 	dialog.name="MenuConfirmation"
 	dialog.destructive=deleting
+	dialog.fit_content=deleting
 	dialog.eyebrow_text="КАРЬЕРА / УДАЛЕНИЕ" if dialog.destructive else GameBrand.TITLE
 	dialog.heading_text=_t(title)
 	dialog.message_text=_t(message)

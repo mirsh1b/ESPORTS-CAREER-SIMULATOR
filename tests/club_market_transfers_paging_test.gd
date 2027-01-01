@@ -173,6 +173,24 @@ func _run() -> void:
 	if reopened==null or reopened.get_instance_id()==prior_instance or reopened.get("body").get_child_count()!=80:
 		_failed("Leaving and reopening market lost transfer records")
 		return
+	game.call("_select_page_section","ROSTER")
+	for i in range(5): await process_frame
+	for label:Label in game.find_children("*","Label",true,false):
+		if label.is_visible_in_tree() and label.text=="Нет кандидатов в отчёте" and (label.size.x<100 or label.get_line_count()>2):
+			_failed("Empty scouting report collapsed in a role row")
+			return
+	game.call("_select_page_section","AGENTS")
+	for i in range(5): await process_frame
+	var counter:=game.find_child("MarketAgentCounter",true,false) as Label
+	if not counter or not counter.is_visible_in_tree() or counter.get_visible_line_count()!=1:
+		_failed("Missing free-agent page count")
+		return
+	for arrow in ["MarketAgentPrevious","MarketAgentNext"]:
+		var control:=game.find_child(arrow,true,false) as Button
+		var text_width:=control.get_theme_font("font").get_string_size(control.text,HORIZONTAL_ALIGNMENT_LEFT,-1,control.get_theme_font_size("font_size")).x
+		if control.size.x<text_width+control.get_theme_stylebox("normal").get_minimum_size().x:
+			_failed("Truncated market navigation")
+			return
 	print("PASS: lazy market transfer cards"," cold_finance_ms=",finance," cold_80_transfers_ms=",transfers," first_draw_ms=",first_draw," cached_transfers_ms=",cached," mounted_buttons=",buttons," pages=",pages," filtered_rows=",filtered_count)
 	quit()
 

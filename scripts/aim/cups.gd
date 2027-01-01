@@ -24,6 +24,7 @@ func booking_prompt(duration: int,retry: Callable) -> bool:
 		if reg.get("status","")!="OPEN" or not "you" in reg.get("roster",[]): continue
 		var id:=str(reg["id"])
 		var dialog:=CareerModal.new()
+		dialog.fit_content=true
 		dialog.name="AimBookingConflict"
 		dialog.eyebrow_text="AIM HUB / КУБКИ"
 		dialog.heading_text="Снять заявку на кубок?"

@@ -139,9 +139,9 @@ static func build(grid: GridContainer, row: Dictionary, today: int, selected: in
 	status.name="CalendarDayStatus%d"%day
 	status.visible=current or grid.columns!=7
 	status.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	status.clip_text=true
+	status.clip_text=not current
 	status.tooltip_text=button.tooltip_text
-	status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	status.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING if current else TextServer.OVERRUN_TRIM_ELLIPSIS
 	# The full localized label must fit its measured font, including Cyrillic.
 	status_col.add_child(status)
 	var status_width := status.get_theme_font("font").get_string_size(status.text,HORIZONTAL_ALIGNMENT_LEFT,-1,status.get_theme_font_size("font_size")).x

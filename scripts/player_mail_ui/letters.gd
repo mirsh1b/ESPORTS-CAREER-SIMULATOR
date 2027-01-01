@@ -29,16 +29,20 @@ static func _letter_row(ui,rows: Control,m: Dictionary,open: Callable,width: flo
 		words.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var author:=sender(ui,m).replace("\n"," ").replace("\r"," ")
 	var label:=_text(words,author,18 if fresh else 17,tint,fresh)
-	_fit(label,0 if small else 214 if medium else 255,small)
+	_fit(label,0 if small else 214 if medium else 288,small)
 	var item:=_row(words,12)
 	var title:=subject(ui,m).replace("\n"," ").replace("\r"," ")
 	var topic:=_fit(_text(item,title,UISizes.FONT_BODY,ink,fresh))
 	var hint:=Folders.preview(ui,m)
 	if not small and not hint.is_empty() and hint!=title:
-		var natural:=topic.get_theme_font("font").get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,topic.get_theme_font_size("font_size")).x
+		var natural:=topic.get_theme_font("font").get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,maxi(20,topic.get_theme_font_size("font_size"))).x
 		topic.custom_minimum_size.x=clampf(ceilf(natural)+3,44,292 if medium else 426)
 		topic.size_flags_horizontal=Control.SIZE_FILL
-		_fit(_text(item,"·   "+hint,16,muted))
+		var excerpt:=_fit(_text(item,"·   "+hint,16,muted))
+		if height>=58:
+			excerpt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			excerpt.max_lines_visible=2
+			excerpt.custom_minimum_size.y=56
 	if not active.is_empty():
 		var until:=Folders._deadline(m,int(ui.career.get("day",1)))
 		_chip(line,until,BRICK if int(m.expires)-int(ui.career.get("day",1))<=1 else AMBER).name="MailDeadline_"+id

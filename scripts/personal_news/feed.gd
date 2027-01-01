@@ -104,6 +104,12 @@ static func _preview(ui, parent: Control, row: Dictionary) -> void:
 		var author_posts: Button=ui._button(_t(ui,"Все записи автора","All author posts"),Media._show_author.bind(ui,str(row["id"])),false)
 		Media._compact_action(author_posts)
 		actions.add_child(author_posts)
+	# The reader uses a flow row. Let complete captions move to a new line
+	# when LINK raises the font size at low resolution.
+	for action in actions.get_children():
+		if action is Button:
+			action.clip_text=false
+			action.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	var why := _t(ui,"Публичное событие игрового мира.","A public event in the simulated world.")
 	if row["category"]=="PERSONAL": why = _t(ui,"Событие связано с твоей карьерой.","This event concerns your career.")
 	elif row["category"]=="CONTACTS": why = _t(ui,"Есть история знакомства: дружба, матч или повторные встречи.","There is a recorded connection: friendship, a match or repeated encounters.")

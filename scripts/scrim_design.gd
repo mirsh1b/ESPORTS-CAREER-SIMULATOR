@@ -1,5 +1,6 @@
 extends RefCounted
 
+const OverlayText=preload("res://scripts/ui_text_readability.gd")
 const H=preload("res://scripts/career_home_kit.gd")
 const Art=preload("res://scripts/visual_assets.gd")
 const D=preload("res://scripts/cyber_design.gd")
@@ -56,7 +57,8 @@ static func card(parent: Node,color: Color=TILE,line: Color=EDGE,pad: int=12) ->
 static func label(parent: Control,title: String,px: int=14,tint: Color=INK,strong: bool=false,flex: bool=false) -> Label:
 	px=readable(parent,px)
 	var l:=H.label(parent,title,px,tint,strong)
-	l.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	l.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	l.add_theme_font_override("font",OverlayText.overlay_font(strong))
 	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	if flex:
 		l.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -82,11 +84,11 @@ static func note(parent: Control,title: String,color: Color=DIM) -> Label:
 
 static func button(parent: Control,title: String,cb: Callable,chosen: bool=false,solid: bool=false,flex: bool=false) -> Button:
 	var b:=Button.new()
-	b.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	b.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	b.text=title
 	b.custom_minimum_size.y=floor_size(parent,36,29)
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font",H.BOLD)
+	b.add_theme_font_override("font",OverlayText.overlay_font(true))
 	b.add_theme_font_size_override("font_size",readable(parent,14))
 	var bg:=MINT if solid else (ACTIVE if chosen else Color("#1c303e"))
 	var border:=MINT if chosen or solid else Color("#425b67")

@@ -28,7 +28,8 @@ var _started_ms := 0
 func _init() -> void:
 	heading_text="Завершение сессии"
 	eyebrow_text="ECS  /  КАРЬЕРА"
-	desired_size=Vector2(780,480)
+	# Reserve room for two warning lines while the write progresses.
+	desired_size=Vector2(814,454)
 
 func _build_content() -> void:
 	_status_panel=PanelContainer.new()
@@ -68,7 +69,9 @@ func _build_content() -> void:
 	_progress.add_theme_stylebox_override("fill",surface(BLUE,BLUE,4))
 	column.add_child(_progress)
 	# Keep the warning in the fixed footer, not below the scroll fold.
-	_warning=caption("",16,AMBER)
+	_warning=caption("",17,AMBER)
+	_warning.custom_minimum_size.y=46
+	_warning.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	_footer.add_child(_warning)
 	_footer.move_child(_warning,0)
 	_stay_button=action("Остаться в игре","secondary",_cancel)
@@ -88,6 +91,7 @@ func _build_content() -> void:
 	set_process(false)
 
 func _state(title: String,detail: String,body: String,tint: Color) -> void:
+	_eyebrow.add_theme_color_override("font_color",tint)
 	_status_title.text=title
 	_status_title.add_theme_color_override("font_color",tint)
 	_status_dot.color=tint
@@ -183,6 +187,7 @@ func set_save_result(report: Dictionary) -> void:
 	_focus_safe.call_deferred()
 
 func _update_tooltips() -> void:
+	_warning.add_theme_color_override("font_color",RED if _force_armed else AMBER)
 	for b in [_stay_button,_wait_button,_emergency_button]:
 		b.tooltip_text=b.text
 

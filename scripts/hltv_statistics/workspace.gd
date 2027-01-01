@@ -294,10 +294,10 @@ func _filters()->void:
 		var reset:=K.btn(bar,"Сбросить фильтры и поиск",width-55,0,55,55,emit_action.bind("reset"),K.HIGH,K.LINE)
 		K.icon(reset,"a_reset",16,16,23,K.INK)
 		return
-	var clear:=K.btn(bar,"Сбросить фильтры и поиск",width-142,34,124,44,emit_action.bind("reset"),K.HIGH,K.LINE)
+	var clear:=K.btn(bar,"Сбросить фильтры и поиск",width-142,34,135,44,emit_action.bind("reset"),K.HIGH,K.LINE)
 	clear.accessibility_name=clear.tooltip_text
 	K.icon(clear,"refresh",11,12,19,K.MUTED)
-	K.txt(clear,"Сбросить",38,0,85,44,16,K.INK,true)
+	K.txt(clear,"Сбросить",36,0,96,44,16,K.INK,true)
 
 func _club_labels(clubs:Array)->Array:
 	var names:Array=["Все команды"]

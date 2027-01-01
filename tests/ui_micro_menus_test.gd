@@ -47,6 +47,16 @@ func _run() -> void:
 	host.add_child(custom)
 	await process_frame
 	check(custom.get_popup().max_size==Vector2i(640,320),"Explicit popup limits changed")
+	# Compact LINK scales captions to 24 design pixels on a 720p display.
+	var list:=VBoxContainer.new()
+	list.size.x=360
+	host.add_child(list)
+	var contact:=preload("res://scripts/link_private_ui.gd")._contact_row(list,null,"Falcon","Слушаю. С чего начнём?","16:55",1,true)
+	var excerpt:=contact.find_child("ContactPreview",true,false) as Label
+	excerpt.add_theme_font_size_override("font_size",24)
+	for frame in 5: await process_frame
+	check(excerpt.get_line_count()==2 and excerpt.get_visible_line_count()==2,"LINK preview lost its second line")
+	check(contact.get_global_rect().encloses(excerpt.get_global_rect()),"LINK preview extends outside its contact")
 	host.queue_free()
 	await process_frame
 	print("MICRO MENUS failures=",failures)

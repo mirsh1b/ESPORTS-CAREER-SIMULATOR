@@ -133,6 +133,8 @@ static func build(ui,parent: Control) -> void:
 		calendar.name="LinkNewsCalendar"
 		calendar.tooltip_text="Открыть календарь карьеры"
 		Media._compact_action(calendar)
+		calendar.clip_text=false
+		calendar.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		tools.add_child(calendar)
 		calendar.disabled=ui.match_busy or ui.activity_busy or ui.planner_running
 	var context := Media._surface(root,"NewsSummaryFrame",Desk.WELL,Desk.LINE,8,4)
@@ -163,6 +165,8 @@ static func build(ui,parent: Control) -> void:
 	read_all.tooltip_text=_t(ui,"Отметить прочитанными события только на этой странице","Mark as read only the stories on this page")
 	read_all.disabled=rows.is_empty() or ui.match_busy or ui.activity_busy or ui.planner_running
 	Media._compact_action(read_all)
+	read_all.clip_text=false
+	read_all.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	summary.add_child(read_all)
 	Media._type(ui,context,Feed._section_note(ui,filter),13,Desk.DIM,false,true)
 	var notice := str(ui.get_meta("news_notice",""))

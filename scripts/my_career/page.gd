@@ -415,7 +415,7 @@ func _table(panel:Panel,y:float,count:int,full:bool) -> void:
 		fractions=[0.0,0.15,0.36,0.52,0.65,0.80,0.91,1.0] if full else [0.0,0.32,0.51,0.70,0.88,1.0]
 	if mode==R.AIM:
 		labels=["Дата","Соперник","Оружие","Тип","Счёт","Раунды","ELO"] if full else ["Соперник","Оружие","Счёт","Раунды","ELO"]
-		fractions=[0.0,0.14,0.38,0.52,0.68,0.79,0.91,1.0] if full else [0.0,0.32,0.51,0.70,0.88,1.0]
+		fractions=[0.0,0.14,0.38,0.52,0.68,0.79,0.91,1.0] if full else [0.0,0.31,0.54,0.70,0.88,1.0]
 	var first:=page_index*PAGE_SIZE if full else 0
 	var step:=54 if full else 43
 	for j in range(-1,mini(count,summary.rows.size()-first)):
@@ -610,7 +610,9 @@ func _side(panel:Panel,items:Array) -> void:
 		heading(first,"Состояние сейчас","heart")
 		bars(first,data.condition.slice(0,6),29,72,w-58,first.size.y-93)
 		heading(second,"Развитие","up","Подробнее",_switch.bind(1))
-		stats(second,data.growth.slice(0,4),20,170,w-40,72,32)
+		stats(second,data.growth.slice(0,2),20,101,w-40,92,36)
+		box(second,28,212,w-56,1,LINE,CLEAR,0)
+		stats(second,data.growth.slice(2,4),20,239,w-40,92,36)
 		return
 	var label:="Победы на картах"
 	if mode==R.AIM: label="Победы по оружию"

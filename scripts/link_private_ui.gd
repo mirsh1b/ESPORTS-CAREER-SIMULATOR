@@ -98,7 +98,7 @@ const HEADING = preload("res://scripts/ui_cover_panel.gd").HEADING
 
 static func _contact_row(parent: Control,avatar: Texture2D,nickname: String,preview: String,stamp: String,unread: int,selected: bool) -> Button:
 	var button:=Button.new()
-	button.custom_minimum_size.y=109
+	button.custom_minimum_size.y=120
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	Visuals.contact_style(button,selected)
@@ -112,24 +112,29 @@ static func _contact_row(parent: Control,avatar: Texture2D,nickname: String,prev
 	var row:=Desk.h(margin,17)
 	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	row.add_child(Visuals.avatar(avatar,64,Color.TRANSPARENT,true))
-	var words:=Desk.v(row,8)
+	var words:=Desk.v(row,4)
 	words.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	words.alignment=BoxContainer.ALIGNMENT_CENTER
-	var nick:=Desk.line(words,nickname,23,INK)
+	var heading:=Desk.h(words,8)
+	heading.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var nick:=Desk.line(heading,nickname,23,INK)
 	nick.name="ContactNickname"
 	nick.add_theme_font_override("font",Desk.BOLD)
-	Desk.line(words,preview,19,LIGHT).name="ContactPreview"
-	var details:=Desk.v(row,5)
-	details.size_flags_horizontal=Control.SIZE_SHRINK_END
+	Desk.line(heading,stamp,19,LIGHT,false).size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var details:=Desk.h(words,6)
 	details.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	details.alignment=BoxContainer.ALIGNMENT_CENTER
-	Desk.line(details,stamp,19,LIGHT,false)
+	var excerpt:=Desk.line(details,preview,19,LIGHT)
+	excerpt.name="ContactPreview"
+	excerpt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	excerpt.max_lines_visible=2
+	excerpt.custom_minimum_size.y=68
+	excerpt.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	var counter:=Desk.line(details,str(unread),18,PURPLE,false)
 	counter.name="ContactStatus"
 	counter.visible=unread>0
 	counter.add_theme_font_override("font",Desk.BOLD)
 	counter.add_theme_stylebox_override("normal",Desk.box(Color("#b4a1f226"),Color.TRANSPARENT,12,6,9))
-	counter.size_flags_horizontal=Control.SIZE_SHRINK_END
+	counter.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	return button
 
 static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:

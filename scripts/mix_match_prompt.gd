@@ -35,8 +35,7 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 	if f.has("candidates"):
 		_build_cover(f,bar,body)
 		return
-	var status:=_text(bar,"ЧЕРЕЗ ЧАС" if warning else "НАЧАЛО МАТЧА",17,MINT,true)
-	status.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	_status(bar,"ЧЕРЕЗ ЧАС" if warning else "НАЧАЛО МАТЧА",MINT if reason.is_empty() else GOLD)
 	var details:=Desk.card(body,1.0,Desk.LIFT,18)
 	_text(details,f.title,32,INK,true)
 	_text(details,f.details,22,PALE)
@@ -69,6 +68,7 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 				return
 			decline.set_meta("confirm",true)
 			decline.text="Да, пропустить"
+			_mark_skip(decline)
 			decline.tooltip_text=decline.text
 			var consequence: String=f.get("consequence","При отказе команда получит техническое поражение." if f.get("cup",false) else "Команда пропустит скрим.")
 			notice.text=consequence+" Пропустить?"
@@ -79,13 +79,16 @@ func _build(f: Dictionary,warning: bool,reason: String) -> void:
 
 func _build_cover(f:Dictionary,bar:Control,body:Control)->void:
 	_columns=f.candidates.size()
-	desired_size=Vector2(maxi(710,464*_columns+44),838 if _columns else 370)
-	Desk.line(bar,"%s   /   BO%d"%[f.title,f.bo],16,Desk.MINT,false)
+	desired_size=Vector2(maxi(710,464*_columns+44),792 if _columns else 370)
+	_text(bar,"%s   /   BO%d"%[f.title,f.bo],18,Desk.MINT).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	_text(body,"Выбери замену на серию",32,Desk.TEXT,true)
 	var details:=Desk.h(body,14)
 	_text(details,"%s не сыграет · %s"%[f.missing,f.why],18,Color("#ffb17a"))
-	Desk.line(details,"Среднее ELO   %d"%f.avg,17,Desk.DIM,false)
-	Desk.line(details,"Лимит   %d ELO"%f.limit,17,Desk.MINT,false)
+	var average:=_text(details,"Среднее ELO   %d"%f.avg,18,Desk.DIM)
+	var limit:=_text(details,"Лимит   %d ELO"%f.limit,18,Desk.MINT)
+	for stat in [average,limit]:
+		stat.autowrap_mode=TextServer.AUTOWRAP_OFF
+		stat.size_flags_horizontal=Control.SIZE_SHRINK_END
 	var empty:bool=f.candidates.is_empty()
 	if empty:
 		_text(body,"Среди друзей и знакомых команды нет свободных игроков, подходящих по ELO и правилам турнира. Команда не сможет выйти на матч.",18,Desk.DIM)
@@ -115,6 +118,7 @@ func _build_cover(f:Dictionary,bar:Control,body:Control)->void:
 			return
 		skip.set_meta("confirm",true)
 		skip.text="Да, отказаться"
+		_mark_skip(skip)
 		skip.tooltip_text=skip.text
 		notice.text="Без замены команда не выйдет на матч. Подтвердить отказ?"
 		notice.add_theme_color_override("font_color",Color("#ffb17a"))

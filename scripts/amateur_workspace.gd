@@ -232,6 +232,9 @@ func _team() -> void:
 		footer.add_child(title)
 		var create:=K.button(ui,footer,"Создать команду",_found.bind(title),true)
 		create.name="CareerCreateAmateur"
+		create.clip_text=false
+		create.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		create.custom_minimum_size.y=40
 		title.text_changed.connect(_title_changed.bind(create))
 		_toggle_create(title.text,create)
 		K.line(ui,contents,"Для своей команды нужно согласие четырёх друзей. Можно вместо этого присоединиться к готовому миксу во «Вакансиях».",K.DIM,14,false,true)
@@ -400,7 +403,7 @@ func _contact_columns(row: Control,item: Dictionary,width: float) -> void:
 		if remaining>=870: K.cell(ui,row,"Матчи",68,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 		if remaining>=760: K.cell(ui,row,"ADR",58,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 		if remaining>=545: K.cell(ui,row,"K/D",52,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
-		if remaining>=660: K.cell(ui,row,"Победы",58,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		if remaining>=660: K.cell(ui,row,"Победы",82,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 		if remaining>=840: K.cell(ui,row,"Форма  ·  5",108,K.DIM,false,HORIZONTAL_ALIGNMENT_CENTER).tooltip_text="Пять последних матчей. Новый справа."
 	else:
 		Five.role_cell(ui,row,str(item["role"]),role_width)

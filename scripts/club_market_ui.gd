@@ -770,10 +770,10 @@ static func _scouting(ui,parent: Control,b: Dictionary,day: int) -> void:
 		var risk:=str(row["risk"])
 		var risk_tile:=_surface(panel,Roles.ink(role),6,"SCOUTING")
 		var strip:=Design.row(risk_tile,Design.width(ui)>=1000.0,6)
-		var role_text:=_text(strip,Roles.title(role,ui.ui_language=="ru"),13,Roles.ink(role),true)
-		role_text.custom_minimum_size.x=96
-		var status:=_text(strip,str(labels.get(risk,risk)),12,GREEN if risk=="COVERED" else GOLD,true)
-		status.custom_minimum_size.x=138
+		var role_text:=_fixed_text(strip,Roles.title(role,ui.ui_language=="ru"),13,Roles.ink(role),true)
+		role_text.custom_minimum_size.x=165
+		var status:=_fixed_text(strip,str(labels.get(risk,risk)),12,GREEN if risk=="COVERED" else GOLD,true)
+		status.custom_minimum_size.x=190
 		var available: Array=[]
 		for candidate in board.get(role,[]):
 			if not candidate is Dictionary or not candidate.get("id") is String: continue
@@ -782,7 +782,7 @@ static func _scouting(ui,parent: Control,b: Dictionary,day: int) -> void:
 			available.append(candidate)
 			if available.size()>=Scout.MAX_PER_ROLE: break
 		if available.is_empty():
-			_text(strip,"Нет кандидатов в отчёте",12,MUTED,false,true)
+			_text(strip,"Нет кандидатов в отчёте",12,MUTED,false,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			continue
 		var results:=Design.row(strip,Design.width(ui)>=1000.0,6)
 		results.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -858,19 +858,21 @@ static func _agents(ui,parent: Control,free: Array) -> void:
 	var preferences: Dictionary=ui.get_meta("market_agents_view",{})
 	var search:=LineEdit.new()
 	search.name="MarketAgentQuery"
+	search.custom_minimum_size.y=40
 	search.placeholder_text="Найти по нику…"
 	search.text=str(preferences.get("query",""))
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	filters.add_child(search)
 	var role:=OptionButton.new()
 	role.name="MarketAgentRole"
-	role.custom_minimum_size.x=150
+	role.custom_minimum_size=Vector2(210,40)
 	role.add_item("Все роли")
 	for id in Roles.ROLES: role.add_item(Roles.title(id,ui.ui_language=="ru"))
 	role.select(clampi(int(preferences.get("role",0)),0,role.item_count-1))
 	filters.add_child(role)
 	var sort:=OptionButton.new()
 	sort.name="MarketAgentSort"
+	sort.custom_minimum_size=Vector2(150,40)
 	sort.add_item("По ELO")
 	sort.add_item("По нику")
 	sort.select(clampi(int(preferences.get("sort",0)),0,sort.item_count-1))
@@ -881,20 +883,18 @@ static func _agents(ui,parent: Control,free: Array) -> void:
 	rows.add_theme_constant_override("separation",5)
 	var pager:=Design.row(card,true,6)
 	var view:={"page":int(preferences.get("page",0)),"entries":[]}
-	var prev:=_button(ui,pager,"‹",func(): view["page"]-=1; card.get_meta("agent_render").call())
+	var prev:=_button(ui,pager,"‹ Назад",func(): view["page"]-=1; card.get_meta("agent_render").call())
 	prev.name="MarketAgentPrevious"
-	var summary:=_text(pager,"",13,MUTED,true)
+	var summary:=_fixed_text(pager,"",13,MUTED,true)
 	summary.name="MarketAgentCounter"
-	summary.clip_text=false
-	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	summary.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	summary.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var next:=_button(ui,pager,"›",func(): view["page"]+=1; card.get_meta("agent_render").call())
+	var next:=_button(ui,pager,"Далее ›",func(): view["page"]+=1; card.get_meta("agent_render").call())
 	next.name="MarketAgentNext"
-	prev.size_flags_horizontal=Control.SIZE_FILL
-	next.size_flags_horizontal=Control.SIZE_FILL
-	prev.custom_minimum_size.x=44
-	next.custom_minimum_size.x=44
+	for arrow in [prev,next]:
+		arrow.size_flags_horizontal=Control.SIZE_FILL
+		arrow.custom_minimum_size=Vector2(126,40)
 	var entries:Array=[]
 	for p in free: entries.append(_agent_entry(p))
 	var orders:={}
@@ -920,10 +920,11 @@ static func _agents(ui,parent: Control,free: Array) -> void:
 			var nick: Button=ui._nickname_button(id,str(entry["name"]),15,INK)
 			line.add_child(nick)
 			AgeUI.chip(line,entry["player"],int(ui.career.get("day",1)),ui.ui_language,BLUE,11)
-			var role_label:=_text(line,Roles.title(key,ui.ui_language=="ru"),13,Roles.ink(key),true)
-			role_label.custom_minimum_size.x=90
-			var elo:=_text(line,"%d ELO"%int(entry["elo"]) if int(entry["elo"])>=0 else "ELO —",15,BLUE,true)
-			elo.custom_minimum_size.x=80
+			var role_label:=_fixed_text(line,Roles.title(key,ui.ui_language=="ru"),13,Roles.ink(key),true)
+			role_label.custom_minimum_size.x=165
+			var elo:=_fixed_text(line,"%d ELO"%int(entry["elo"]) if int(entry["elo"])>=0 else "ELO —",15,BLUE,true)
+			elo.custom_minimum_size.x=104
+			elo.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		if found.is_empty(): _text(rows,"Нет подходящих игроков.",14,MUTED,false,true)
 		if focused==prev and prev.disabled and not next.disabled: next.grab_focus()
 		if focused==next and next.disabled and not prev.disabled: prev.grab_focus()

@@ -290,6 +290,7 @@ func _confirm_quit_game() -> void:
 func _confirm_session_end(quit_game: bool) -> void:
 	if is_instance_valid(scene.menu_return_confirmation): return
 	var dialog := State.CareerModal.new()
+	dialog.fit_content=true
 	scene.menu_return_confirmation=dialog
 	dialog.name="CareerExitConfirmation"
 	dialog.eyebrow_text="КАРЬЕРА / ЗАВЕРШЕНИЕ СЕССИИ"

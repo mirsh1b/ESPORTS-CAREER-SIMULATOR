@@ -172,7 +172,7 @@ static func form(ui,row: Control,item: Dictionary,adr: bool,wr: bool,sequence: b
 	var ratio:=K.cell(ui,row,"%.2f"%stats["kd"] if bool(stats["kd_available"]) else "—",52,K.INK,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	ratio.tooltip_text=hint+" · K/D"
 	if wr:
-		var wins:=K.cell(ui,row,"%d%%"%roundi(float(stats["winrate"])) if count>0 else "—",58,K.TEAL if count>0 else K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		var wins:=K.cell(ui,row,"%d%%"%roundi(float(stats["winrate"])) if count>0 else "—",82,K.TEAL if count>0 else K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 		wins.tooltip_text=hint+" · Победы"
 	if sequence: _sequence(ui,row,stats["last_five"])
 
@@ -201,11 +201,12 @@ static func header(ui,parent: Control,width: float,tail: int=0,show_number: bool
 	K.cell(ui,row,"ELO",82 if width>=545 else 58,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	if width>=760: K.cell(ui,row,"ADR",58,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	if width>=545: K.cell(ui,row,"K/D",52,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
-	if width>=660: K.cell(ui,row,"Победы",58,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	if width>=660: K.cell(ui,row,"Победы",82,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	if width>=840: K.cell(ui,row,"Форма  ·  5",108,K.DIM,false,HORIZONTAL_ALIGNMENT_CENTER).tooltip_text="Пять последних матчей. Новый справа."
 	if tail>0: K.cell(ui,row,"",tail)
 
 static func role_width(width: float) -> int:
+	if width>=840: return 160
 	return 134 if width>=760 else (115 if width>=580 else 76)
 
 # Reuse _member and profile so cards have the same privacy checks as the table.

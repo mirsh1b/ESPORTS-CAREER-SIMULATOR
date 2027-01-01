@@ -79,7 +79,9 @@ func _fit_row_heights() -> void:
 	if not is_inside_tree() or is_queued_for_deletion(): return
 	for raw in find_children("*","Button",true,false):
 		var b:=raw as Button
-		if b.get_child_count()==0: continue
+		# AnchoredButtonFit owns both the authored minimum and the content
+		# measurement. A second resize here can override its next reflow.
+		if b.get_child_count()==0 or b.has_meta(preload("res://scripts/ui_anchored_button_fit.gd").META_KEY): continue
 		var required:=0.0
 		for child in b.get_children():
 			var inset:=child as MarginContainer

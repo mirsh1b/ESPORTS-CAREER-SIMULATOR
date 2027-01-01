@@ -1,5 +1,6 @@
 extends RefCounted
 
+const OverlayText=preload("res://scripts/ui_text_readability.gd")
 const Desk=preload("res://scripts/link_workspace_ui.gd")
 const Art=preload("res://scripts/visual_assets.gd")
 const Levels=preload("res://scripts/faceit_level_badge.gd")
@@ -11,9 +12,9 @@ const LILAC=Color("#c1adff")
 
 static func label(parent:Control,value:String,px:int,color:Color,bold:=false)->Label:
 	var l:=Label.new()
-	l.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	l.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	l.text=value
-	l.add_theme_font_override("font",Desk.BOLD if bold else Desk.REGULAR)
+	l.add_theme_font_override("font",OverlayText.overlay_font(bold))
 	l.add_theme_font_size_override("font_size",px)
 	l.add_theme_color_override("font_color",color)
 	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -132,12 +133,12 @@ static func build(parent:Control,c:Dictionary,p:Dictionary,index:int)->Button:
 	body.add_child(line)
 	_form(body,profile,stats)
 	var button:=Button.new()
-	button.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	button.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	button.name="CoverCandidate%d"%index
 	button.text="Взять на серию"
 	button.accessibility_name="Взять на серию · "+str(p.name)
 	button.custom_minimum_size.y=50
-	button.add_theme_font_override("font",Desk.BOLD)
+	button.add_theme_font_override("font",OverlayText.overlay_font(true))
 	button.add_theme_font_size_override("font_size",18)
 	button.add_theme_color_override("font_color",LILAC)
 	button.add_theme_color_override("font_hover_color",Desk.BG)

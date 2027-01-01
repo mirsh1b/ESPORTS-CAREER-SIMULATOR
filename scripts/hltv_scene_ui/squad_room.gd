@@ -169,6 +169,7 @@ func _identity(parent:Control)->void:
 	var heading:=S.title(nameplate,title,47 if cards else 56)
 	if not signed:
 		heading.clip_text=false
+		heading.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	heading.name="HLTVSquadTeam"
 	heading.tooltip_text=title

@@ -288,9 +288,8 @@ func _cancel() -> void:
 
 func caption(value: String,points: int,color: Color,strong: bool=false) -> Label:
 	var label := Label.new()
-	# Godot rasterizes Inter at the canvas scale. Keep that antialiasing
-	# without a second bilinear pass over the glyphs at fractional positions.
-	label.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR if fit_content else CanvasItem.TEXTURE_FILTER_NEAREST
+	# Use the same oversampled Inter atlas for fixed and content-sized dialogs.
+	label.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	label.text=value
 	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -298,18 +297,18 @@ func caption(value: String,points: int,color: Color,strong: bool=false) -> Label
 	label.add_theme_font_size_override("font_size",points)
 	label.add_theme_color_override("font_color",color)
 	label.add_theme_constant_override("outline_size",0)
-	label.add_theme_font_override("font",ModalText.overlay_font(strong) if fit_content else (Fonts.BOLD if strong else Fonts.FONT))
+	label.add_theme_font_override("font",ModalText.overlay_font(strong))
 	return label
 
 func action(value: String,kind: String,callback: Callable) -> Button:
 	var button := Button.new()
-	button.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR if fit_content else CanvasItem.TEXTURE_FILTER_NEAREST
+	button.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	button.text=value
 	button.custom_minimum_size.y=54
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button.clip_text=true
 	button.tooltip_text=value
-	button.add_theme_font_override("font",ModalText.overlay_font(true) if fit_content else Fonts.BOLD)
+	button.add_theme_font_override("font",ModalText.overlay_font(true))
 	button.add_theme_font_size_override("font_size",22)
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	var fill := Color("#19273e")

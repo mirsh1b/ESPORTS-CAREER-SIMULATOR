@@ -44,6 +44,7 @@ static func open(ui,club:String,slot:Dictionary,scrims:bool)->void:
 	dialog.scout=Staff.Scouts.person(slot.id)
 	dialog.eyebrow_text="HLTV   /   "+Names.club_display_name(club).to_upper()+"   /   ШТАБ"
 	dialog.heading_text="Разговор с тренером" if dialog.scout.is_empty() else "Отчёт скаута"
+	dialog.fit_content=true
 	dialog.desired_size=Vector2(890,640)
 	dialog.canceled.connect(dialog.queue_free)
 	ui.add_child(dialog)
@@ -69,7 +70,6 @@ func _build_content()->void:
 	var coach:=scout.is_empty()
 	ink=S.ICE if coach else S.TEAL
 	_eyebrow.add_theme_color_override("font_color",ink)
-	_heading.add_theme_font_override("font",S.K.BOLD)
 	var identity:=S.box(S.margins(S.panel(_body,Color(ink,.07),Color(ink,.24)),16,12,16,12),true,18)
 	S.image(identity,Art.portrait(staff.id),86,86)
 	var info:=S.box(identity,false,4)
@@ -91,12 +91,12 @@ func _build_content()->void:
 		var online:=Staff.Scouts.presence(career,staff.id)=="ONLINE"
 		S.tag(identity,"На связи" if online else "Не в сети",ink if online else S.DIM)
 	var options:=["Последний прак" if practice else "Карта HLTV","Моя роль","План на сегодня"] if coach else ["Соперник","Карты соперника","Критерии отбора"]
+	_sharpen_labels(identity)
 	var row:=S.box(_body,true,8)
 	for i in options.size():
 		var tab:=action(options[i],"secondary",_select.bind(i))
 		tab.name="StaffTopic"+str(i)
 		tab.custom_minimum_size.y=47
-		tab.add_theme_font_override("font",S.K.BOLD)
 		tab.add_theme_font_size_override("font_size",S.font_px(row,18))
 		tab.toggle_mode=true
 		tab.add_theme_stylebox_override("pressed",S.style(Color(ink,.17),ink,6,6))
@@ -104,7 +104,7 @@ func _build_content()->void:
 		row.add_child(tab)
 		topics.append(tab)
 	var panel:=S.panel(_body,S.BG,S.RULE,18)
-	panel.custom_minimum_size.y=205
+	panel.custom_minimum_size.y=164
 	answer=S.box(panel,false,12)
 	answer.name="StaffAnswer"
 	_select(0)
@@ -129,6 +129,12 @@ func _select(index:int)->void:
 	S.K.wipe(answer)
 	if scout.is_empty():_coach(index)
 	else:_report(index)
+	_sharpen_labels(answer)
+
+func _sharpen_labels(section:Control)->void:
+	for item:Label in section.find_children("*","Label",true,false):
+		item.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+		item.add_theme_font_override("font",ModalText.overlay_font(item.get_theme_font("font")==S.K.BOLD))
 
 func _say(title:String,body:String)->void:
 	S.text(answer,title,22,ink,true,true)

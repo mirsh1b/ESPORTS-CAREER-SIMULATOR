@@ -28,7 +28,9 @@ static func margin(parent:Control,x:int,y:int)->MarginContainer:
 	for k in ["top","bottom"]:c.add_theme_constant_override("margin_"+k,y)
 	parent.add_child(c);return c
 static func txt(p:Control,v:String,px:int,clr:Color=FG,b:bool=false,expand:bool=false,w:int=0,align:HorizontalAlignment=HORIZONTAL_ALIGNMENT_LEFT)->Label:
-	var l:=Label.new();l.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	var l:=Label.new()
+	l.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	px=maxi(px,18)
 	l.text=v;l.tooltip_text=v;l.horizontal_alignment=align;l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	l.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;l.clip_text=true;l.mouse_filter=Control.MOUSE_FILTER_IGNORE;l.custom_minimum_size.x=w
 	if expand:l.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -37,7 +39,10 @@ static func txt(p:Control,v:String,px:int,clr:Color=FG,b:bool=false,expand:bool=
 		l.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	l.add_theme_font_override("font",FontBold if b else FontBody);l.add_theme_font_size_override("font_size",px);l.add_theme_color_override("font_color",clr);p.add_child(l);return l
 static func btn(p:Control,v:String,tip:String,cb:Callable,id:String,t:Color=FG,fill:Color=PANEL,px:int=19,w:int=0,stretch:bool=false)->Button:
-	var b:=Button.new();b.name=id;b.text=v;b.tooltip_text=tip;b.accessibility_name=tip;b.clip_text=true;b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	var b:=Button.new()
+	b.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	px=maxi(px,18)
+	b.name=id;b.text=v;b.tooltip_text=tip;b.accessibility_name=tip;b.clip_text=true;b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;b.custom_minimum_size=Vector2(w,39);b.add_theme_font_override("font",FontBold);b.add_theme_font_size_override("font_size",px)
 	if stretch:b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for st in ["normal","hover","pressed","focus","disabled"]:

@@ -63,6 +63,20 @@ func _icon(parent: Control,key: String,extent: int,color: Color) -> TextureRect:
 	img.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	return img
 
+func _status(parent:Control,value:String,tint:Color)->void:
+	var label:=_text(parent,value,18,tint,true)
+	label.autowrap_mode=TextServer.AUTOWRAP_OFF
+	label.size_flags_horizontal=Control.SIZE_SHRINK_END
+	label.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	label.add_theme_stylebox_override("normal",Desk.box(Color(tint,0.09),Color(tint,0.34),12,5,8))
+
+func _mark_skip(button:Button)->void:
+	button.add_theme_stylebox_override("normal",Desk.box(Color("#352b27"),GOLD,12,8,9))
+	button.add_theme_stylebox_override("hover",Desk.box(Color("#49382c"),GOLD,12,8,9))
+	button.add_theme_stylebox_override("pressed",Desk.box(Color("#2e251f"),GOLD,12,8,9))
+	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		button.add_theme_color_override(state,GOLD)
+
 func _energy(available: int,cost: int,expense: String) -> void:
 	var color:=MINT if available>=cost else GOLD
 	var row:=Desk.h(_body,10)
@@ -89,13 +103,13 @@ func _energy(available: int,cost: int,expense: String) -> void:
 
 func _button(parent: Control,value: String,primary: bool) -> Button:
 	var b:=Button.new()
-	b.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	b.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	b.text=value
 	b.custom_minimum_size.y=58
 	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	b.size_flags_stretch_ratio=1.6 if primary else 1.0
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font",Fonts.BOLD)
+	b.add_theme_font_override("font",ModalText.overlay_font(true))
 	b.add_theme_font_size_override("font_size",22)
 	var fill:=accent if primary else Color("#1b2a3c")
 	var edge:=accent if primary else Color("#40536b")

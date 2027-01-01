@@ -31,8 +31,7 @@ func _check_in(slot: Dictionary,calendar: Dictionary,reminder: bool,reason: Stri
 	var status:="СБОР КОМАНДЫ"
 	if reminder: status="ДО НАЧАЛА   %d МИН"%maxi(0,int(slot.start)-int(calendar.minute))
 	elif not reason.is_empty(): status="ПРАК НЕДОСТУПЕН"
-	var state:=_text(header,status,17,GOLD if reason.is_empty() else RED,true)
-	state.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	_status(header,status,GOLD if reason.is_empty() else RED)
 	_opponent(slot)
 	_energy(calendar.energy,Cal.MATCH_ENERGY,"За карту")
 	var hint:="Обе команды готовы. Подтверди участие, чтобы начать карту."
@@ -54,6 +53,7 @@ func _check_in(slot: Dictionary,calendar: Dictionary,reminder: bool,reason: Stri
 			return
 		decline.set_meta("sure",true)
 		decline.text="Да, пропустить"
+		_mark_skip(decline)
 		decline.tooltip_text=decline.text
 		notice.text="После неявки будет сложнее договориться о следующем праке."
 		notice.add_theme_color_override("font_color",GOLD)
@@ -148,7 +148,8 @@ static func broadcast_session(ui: Control,session: Dictionary) -> void:
 	body.add_child(live_scroll)
 	var stage:=K.column(K.margin(live_scroll,20,0),0)
 	stage.set_meta("match_broadcast",true)
-	finish.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	finish.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	finish.add_theme_font_override("font",ModalText.overlay_font(true))
 	popup._safe_button=finish
 	popup.popup_centered()
 	Live.build(ui,stage,session,"PRE-MATCH")

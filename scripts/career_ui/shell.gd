@@ -190,20 +190,22 @@ static func build(ui: Control, startup: SceneTree=null) -> void:
 	time_margin.add_theme_constant_override("margin_bottom", 3)
 	time_panel.add_child(time_margin)
 	var time_row := HFlowContainer.new()
-	time_row.add_theme_constant_override("h_separation", 9)
+	time_row.add_theme_constant_override("h_separation", 6)
 	time_row.add_theme_constant_override("v_separation", 4)
 	time_margin.add_child(time_row)
 	ui.global_clock_status = ui._label("", 15, Color("#c7d7e5"), true)
 	ui.global_clock_status.name = "GlobalTimeStatus"
-	# Reserve the widest DM line at the larger 720p font, including pause.
-	# Keep natural overflow for exceptional messages such as a save failure.
-	ui.global_clock_status.custom_minimum_size.x = 620
+	# Long activity and save messages can use a second line inside the clock.
+	# Never let their natural width reflow the buttons to the right.
+	ui.global_clock_status.custom_minimum_size = Vector2(700,52)
+	ui.global_clock_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ui.global_clock_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	time_row.add_child(ui.global_clock_status)
 	ui._build_clock_controls(time_row, true)
 	if is_instance_valid(Soundtrack.mini_player):
 		var radio: Button = ui._button("♫",Callable(Soundtrack,"toggle_radio"),false)
 		radio.tooltip_text = "Радио · F8"
-		radio.custom_minimum_size.x = 36.0
+		radio.custom_minimum_size.x = 44.0
 		radio.name="GlobalRadio"
 		time_row.add_child(radio)
 		Soundtrack.set_radio_embedded(true)

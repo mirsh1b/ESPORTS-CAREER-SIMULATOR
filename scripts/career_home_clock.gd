@@ -3,18 +3,19 @@ extends Node
 ## own every button, pressed signal, selected speed, tooltip and busy guard.
 ## No second clock, callbacks to gameplay, clock polling or route replacement.
 const K = preload("res://scripts/career_home_kit.gd")
+const MorningStopButton = preload("res://scripts/morning_stop_button.gd")
 const WIDE_SKIN_META := &"career_wide_clock_skin"
 const MONTHS := ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
 const WIDTHS := {
 	"GlobalTimeToggle":195, "GlobalTimeSpeed1":57,
 	"GlobalTimeSpeed5":57, "GlobalTimeSpeedMax":69,
-	"GlobalNextMorning":236, "GlobalMorningSpeed1":55,
+	"GlobalNextMorning":MorningStopButton.SLOT_SIZE.x, "GlobalMorningSpeed1":55,
 	"GlobalMorningSpeed3":51, "GlobalMorningSpeedMax":82,
-	"GlobalRest":128, "GlobalCalendar":172, "GlobalRadio":54
+	"GlobalRest":128, "GlobalRadio":54
 }
 const GAPS := {
 	"GlobalTimeSpeed1":12, "GlobalNextMorning":20, "GlobalMorningSpeed1":10,
-	"GlobalRest":18, "GlobalCalendar":10,"GlobalRadio":14
+	"GlobalRest":18, "GlobalRadio":14
 }
 const COLORS := ["font_color","font_pressed_color","font_hover_color","font_hover_pressed_color","font_disabled_color","font_focus_color","font_outline_color"]
 var _restore: Array = []
@@ -69,7 +70,8 @@ func attach(ui, startup: SceneTree=null) -> void:
 	var panel := margins.get_parent() as PanelContainer
 	if panel == null or panel.name != "GlobalTimeControls" or panel.has_meta(WIDE_SKIN_META): return
 	var group := flow.get_node_or_null("MorningSpeedControls") as HBoxContainer
-	if group == null: return
+	var speeds := flow.get_node_or_null("TimeSpeedControls") as HBoxContainer
+	if group == null or speeds == null: return
 	var controls := {}
 	for b in flow.find_children("*","Button",true,false):
 		controls[str(b.name)] = b
@@ -83,6 +85,8 @@ func attach(ui, startup: SceneTree=null) -> void:
 		_override(margins,"theme_override_constants/margin_"+edge,24 if edge in ["left","right"] else 17)
 	_override(flow,"theme_override_constants/h_separation",0)
 	_override(group,"theme_override_constants/separation",0)
+	_override(speeds,"theme_override_constants/separation",0)
+	_override(speeds,"custom_minimum_size",Vector2.ZERO)
 	_style_stamp()
 	var meter := flow.get_node_or_null("GlobalPracticeMeter") as Control
 	if meter: _space(meter,18)
@@ -94,7 +98,11 @@ func attach(ui, startup: SceneTree=null) -> void:
 			if not is_inside_tree() or not is_instance_valid(_panel): return
 			started=Time.get_ticks_usec()
 		var b: Button = controls[key]
-		if GAPS.has(key): _space(group if key == "GlobalNextMorning" else b,GAPS[key])
+		if GAPS.has(key):
+			var before: Control = b
+			if key == "GlobalNextMorning": before = group
+			if key == "GlobalTimeSpeed1": before = speeds
+			_space(before,GAPS[key])
 		_style_button(b,key,WIDTHS[key])
 
 func defer_browser_paint(paint: Callable) -> void:
@@ -103,25 +111,25 @@ func defer_browser_paint(paint: Callable) -> void:
 	_pending_browser_paint = paint
 
 func _style_stamp() -> void:
-	_override(_stamp,"custom_minimum_size",Vector2(526,48))
+	_override(_stamp,"custom_minimum_size",Vector2(672,52))
 	_override(_stamp,"clip_text",true)
 	_override(_stamp,"self_modulate",Color(1,1,1,0))
 	_stamp_line = Control.new()
 	_stamp_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stamp.add_child(_stamp_line)
 	_added.append(_stamp_line)
-	K.place(_stamp_line,0,0,526,48)
+	K.place(_stamp_line,0,2,_stamp.custom_minimum_size.x,48)
 	K.place(K.texture(_stamp_line,K.crest()),0,-1,48,50)
 	_date = K.label(_stamp_line,"",19,K.INK,true)
 	_career_day = K.label(_stamp_line,"",15,K.MUTED,true)
 	_time = K.label(_stamp_line,"",24,K.INK,true)
 	_state = K.label(_stamp_line,"",18,K.BLUE,true)
 	_state_icon = K.texture(_stamp_line,K.icon("pause",K.BLUE))
-	K.place(_date,68,0,222,25)
-	K.place(_career_day,68,25,222,21)
-	K.place(_time,300,-3,82,54)
-	K.place(_state_icon,395,13,22,22)
-	K.place(_state,425,-3,99,54)
+	K.place(_date,68,0,270,25)
+	K.place(_career_day,68,25,270,21)
+	K.place(_time,360,-3,110,54)
+	K.place(_state_icon,510,13,22,22)
+	K.place(_state,540,-3,130,54)
 	_observe(_stamp,_sync_stamp)
 
 func _sync_stamp() -> void:
@@ -145,7 +153,7 @@ func _sync_stamp() -> void:
 			date = "%s, %d %s %s" % [fields[0],ymd[0].to_int(),MONTHS[ymd[1].to_int()-1],ymd[2]]
 	if _date.text != date:
 		_date.text = date
-		K.fit(_date,222,19,15)
+		K.fit(_date,_date.size.x,19,15)
 	var time_parts := parts[1].split(" · ",true,1)
 	_time.text = time_parts[0]
 	_career_day.text = time_parts[1] if time_parts.size()>1 else ""
@@ -179,7 +187,7 @@ func _style_button(b: Button, key: String, width: int) -> void:
 		if first:
 			var track := K.panel(b,K.BG,K.EDGE,9)
 			track.show_behind_parent = true
-			K.place(track,0,0,WIDTHS["GlobalTimeSpeed1"]+WIDTHS["GlobalTimeSpeed5"]+WIDTHS["GlobalTimeSpeedMax"] if key == "GlobalTimeSpeed1" else 188,48)
+			K.place(track,0,2,WIDTHS["GlobalTimeSpeed1"]+WIDTHS["GlobalTimeSpeed5"]+WIDTHS["GlobalTimeSpeedMax"] if key == "GlobalTimeSpeed1" else 188,48)
 			_added.append(track)
 		for box in [pressed,hover]:
 			box.expand_margin_top = -4
@@ -195,7 +203,7 @@ func _style_button(b: Button, key: String, width: int) -> void:
 	copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(copy)
 	_added.append(copy)
-	K.place(copy,0,0,width,48)
+	K.place(copy,0,2,width,48)
 	var mark := K.texture(copy,null)
 	var caption := K.label(copy,"",17 if speed else 18,K.INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	K.place(mark,16 if key!="GlobalRadio" else (width-23)/2.0,12,23,23)
@@ -222,9 +230,6 @@ func _sync_button(b: Button, key: String, copy: Control, mark: TextureRect, capt
 		"GlobalRest":
 			text = "Отдых"
 			glyph = "moon"
-		"GlobalCalendar":
-			text = "Календарь"
-			glyph = "calendar"
 		"GlobalRadio":
 			text = ""
 			glyph = "music"

@@ -194,7 +194,6 @@ var _player_boundary_pending := false
 # A user action gets a rendered frame before any new world step or full redraw.
 var clock_input_frame := -1
 var global_clock_status: Label
-var global_calendar_button: Button
 var clock_toggle_buttons: Array[Button] = []
 
 # Embedded arena buttons and the active DM top row share a keyboard-focus

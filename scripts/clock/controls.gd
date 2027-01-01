@@ -30,7 +30,7 @@ func build_clock_controls(parent: Control, global: bool = false) -> void:
 	var toggle: Button = ui._button("CONTINUE TIME", Callable(ui, "_clock_toggle_pressed"), true)
 	toggle.name = "GlobalTimeToggle" if global else "LocalTimeToggle"
 	# Reserve the longer resume caption even when the clock starts running.
-	toggle.custom_minimum_size = Vector2(208 if global else 108, 32)
+	toggle.custom_minimum_size = Vector2(240 if global else 108, 32)
 	if global:
 		CyberDesign.action(toggle,true,Color("#8cb3d7"))
 		toggle.add_theme_font_size_override("font_size",16)
@@ -39,6 +39,13 @@ func build_clock_controls(parent: Control, global: bool = false) -> void:
 	ui.clock_toggle_buttons.append(toggle)
 	parent.add_child(toggle)
 	toggle.set_meta("clock_speed_global",global)
+	if global:
+		# Keep one slot for ordinary, room and DM rates even as buttons change.
+		var speeds := HBoxContainer.new()
+		speeds.name = "TimeSpeedControls"
+		speeds.custom_minimum_size.x = 264
+		speeds.add_theme_constant_override("separation", 3)
+		parent.add_child(speeds)
 	mount_clock_speed_scope(toggle,clock_speed_scope())
 	if global:
 		# Keep the independent skip controls together when the top bar wraps.
@@ -48,7 +55,7 @@ func build_clock_controls(parent: Control, global: bool = false) -> void:
 		parent.add_child(morning_controls)
 		var sleep: Button = ui._button("NEXT MORNING", Callable(ui, "_calendar_sleep"), false)
 		sleep.name = "GlobalNextMorning"
-		sleep.custom_minimum_size = Vector2(126, 32)
+		sleep.custom_minimum_size = MorningStopButton.SLOT_SIZE
 		CyberDesign.action(sleep,false,Color("#8cb3d7"))
 		sleep.add_theme_font_size_override("font_size",16)
 		sleep.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
@@ -66,24 +73,17 @@ func build_clock_controls(parent: Control, global: bool = false) -> void:
 			button.toggle_mode = true
 			button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 			button.clip_text = false
-			button.custom_minimum_size = Vector2(52 if maximum else 32, 32)
+			button.custom_minimum_size = Vector2(68 if maximum else 36, 32)
 			button.tooltip_text = ("Без искусственных задержек и пропуска событий. При смене дня часы могут ненадолго остановиться.") if maximum else (("Скорость перехода к утру ")+speed_caption)
 			button.set_meta("morning_speed", speed)
 			ui.morning_speed_buttons.append(button)
 			morning_controls.add_child(button)
 		_rest = ui._button("ОТДЫХ", Callable(ui,"_calendar_rest"), false)
 		_rest.name = "GlobalRest"
-		_rest.custom_minimum_size = Vector2(84,32)
+		_rest.custom_minimum_size = Vector2(92,32)
 		_rest.tooltip_text = "Выбрать длительность и скорость отдыха"
 		_rest.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		parent.add_child(_rest)
-		ui.global_calendar_button = ui._button("OPEN CALENDAR", Callable(ui, "_open_career_page").bind("CALENDAR"), false)
-		ui.global_calendar_button.name = "GlobalCalendar"
-		ui.global_calendar_button.custom_minimum_size = Vector2(126, 32)
-		ui.global_calendar_button.add_theme_font_size_override("font_size",16)
-		ui.global_calendar_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-		ui.global_calendar_button.clip_text = false
-		parent.add_child(ui.global_calendar_button)
 		_practice = PracticeMeter.new()
 		parent.add_child(_practice)
 	refresh_time_controls()
@@ -108,6 +108,7 @@ func mount_clock_speed_scope(toggle: Button, scope: int) -> void:
 	var parent := toggle.get_parent() as Control
 	if not is_instance_valid(parent): return
 	var global := bool(toggle.get_meta("clock_speed_global",false))
+	if global: parent = parent.get_node("TimeSpeedControls") as HBoxContainer
 	var generation := int(toggle.get_meta("clock_speed_generation",0))+1
 	toggle.set_meta("clock_speed_generation",generation)
 	toggle.set_meta("clock_speed_scope",scope)
@@ -123,7 +124,7 @@ func mount_clock_speed_scope(toggle: Button, scope: int) -> void:
 		if old.get_parent()==parent: parent.remove_child(old)
 		old.queue_free()
 	var rows: Array[Button]=[]
-	var at := toggle.get_index()+1
+	var at := 0 if global else toggle.get_index()+1
 	for rate in clock_speed_rates(scope):
 		var speed: float=float(rate)
 		var maximum := speed==ClockRates.CLOCK_MAX_SPEED
@@ -137,6 +138,7 @@ func mount_clock_speed_scope(toggle: Button, scope: int) -> void:
 		button.clip_text=false
 		button.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		if global:
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			CyberDesign.action(button,false,Color("#8cb3d7"))
 			button.add_theme_font_size_override("font_size",16)
 		button.accessibility_name=ui._t("TIME SPEED")+" "+caption
@@ -321,8 +323,8 @@ func refresh_global_time_status(minute: int, room_clock: bool, night: bool, disp
 		# Use the same one-based day as the visible date, including an interpolated midnight.
 		var day := maxi(1,int(ui.career["day"]) if display_day<1 else display_day)
 		if is_instance_valid(_practice): _practice.sync(ui.career,day)
-		# Keep the DM timer on its own line so minutes and pause never push the buttons.
-		var separator := "\n" if dm_clock_active() else "  ·  "
+		# Keep the DM timer and morning progress together on the second line.
+		var separator := "\n" if dm_clock_active() or ui._morning_requested else "  ·  "
 		var caption := "%s  %s · День карьеры %d%s%s" % [clock_display_date(day), Calendar.clock_text(minute), day, separator, status]
 		if ui.global_clock_status.text!=caption: ui.global_clock_status.text=caption
 
@@ -398,8 +400,6 @@ func refresh_time_controls() -> void:
 		if button.disabled!=morning_disabled: button.disabled=morning_disabled
 		var selected: bool = is_equal_approx(float(button.get_meta("morning_speed")),ui.morning_speed)
 		if button.button_pressed!=selected: button.set_pressed_no_signal(selected)
-	if is_instance_valid(ui.global_calendar_button) and ui.global_calendar_button.disabled!=sleep_disabled:
-		ui.global_calendar_button.disabled=sleep_disabled
 	if is_instance_valid(_rest):
 		var unavailable: bool = sleep_disabled or not ui._can_start_rest() or not Calendar.reason(ui.career,"REST").is_empty()
 		if _rest.disabled!=unavailable: _rest.disabled=unavailable

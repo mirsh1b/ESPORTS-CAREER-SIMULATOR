@@ -329,9 +329,26 @@ func _run() -> void:
 	var saved_clock_speed: float = game.get("clock_speed")
 	var view := game.get("page_container") as Control
 	var mounted_view := view.get_child(0)
+	var strip := game.find_child("GlobalTimeControls",true,false) as Control
+	assert(strip.find_child("GlobalCalendar",true,false)==null)
+	assert(browser.find_child("BrowserCalendarShortcut",true,false).is_visible_in_tree())
+	await process_frame
+	await process_frame
+	var slots := {}
+	for button in strip.find_children("*","Button",true,false):
+		if button.is_visible_in_tree(): slots[button.name] = button.get_global_rect()
 	game.set("activity_busy",true)
 	game.set("activity_name","END DAY / SLEEP")
 	game.set("activity_progress",12)
+	game.set("_morning_requested",true)
+	game.call("_refresh_time_controls")
+	await process_frame
+	await process_frame
+	for node_name in slots:
+		var current := "GlobalStopMorning" if node_name==&"GlobalNextMorning" else str(node_name)
+		var button := strip.find_child(current,true,false) as Button
+		assert(button.is_visible_in_tree() and button.get_global_rect()==slots[node_name],current+" moved during skip")
+	game.set("_morning_requested",false)
 	game.call("_refresh_time_controls")
 	var next_morning := game.find_child("GlobalNextMorning",true,false) as Button
 	assert(next_morning!=null and next_morning.disabled)

@@ -3,12 +3,13 @@ extends Button
 ## control and modal dialogs have had a chance to consume the key.
 const STOP := "Остановить перемотку"
 const SETTLING := "Останавливаем…"
+const SLOT_SIZE := Vector2(264,36)
 
 func _init() -> void:
 	name = "GlobalStopMorning"
 	text = STOP
 	tooltip_text = "Esc · Остановить после текущего действия. Пройденное время не вернётся."
-	custom_minimum_size = Vector2(236, 36)
+	custom_minimum_size = SLOT_SIZE
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	focus_mode = Control.FOCUS_ALL
 	add_theme_font_size_override("font_size", 17)

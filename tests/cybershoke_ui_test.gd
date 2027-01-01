@@ -18,10 +18,11 @@ func _snap(name: String) -> void:
 func _check_dm_clock(game: Control, status: Label) -> void:
 	var row := status.get_parent()
 	var speeds: Array[String] = []
-	for button in row.get_children():
+	var speed_group := row.get_node("TimeSpeedControls")
+	for button in speed_group.get_children():
 		if button.has_meta("clock_speed"): speeds.append(button.text)
 	assert(speeds==["×1","×2","×16","×32","MAX"])
-	var maximum := row.get_node("GlobalTimeSpeedMax") as Button
+	var maximum := speed_group.get_node("GlobalTimeSpeedMax") as Button
 	assert(maximum.disabled)
 	var dm := game.get("dm_session") as Node
 	var state := DM.state(game.get("career"))

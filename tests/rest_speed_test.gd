@@ -31,7 +31,7 @@ func press(owner: Node, name: String) -> bool:
 
 func open_rest(game: Control) -> Window:
 	if game.get("active_page") != "CALENDAR":
-		if not press(game,"GlobalCalendar"): return null
+		if not press(game,"BrowserCalendarShortcut"): return null
 		await process_frame
 	if button(game,"CalendarManualRest") == null and button(game,"CalendarRest") == null:
 		if not press(game,"PageSection_TODAY"): return null

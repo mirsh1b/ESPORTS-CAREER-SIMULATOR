@@ -28,6 +28,7 @@ var _lamp_on := true
 const LAMP_BUTTON := Vector3(.254,.789,1.684)
 
 func _finish_interior(id:StringName) -> void:
+	add_child(preload("res://apartment_preview/modules/fixtures.gd").bed_wall(id))
 	var details:=preload("res://apartment_preview/room/interior_details.gd").new()
 	details.tier=id
 	details.assemble(self,_mats,"InteriorDetails",4251)

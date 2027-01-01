@@ -102,30 +102,6 @@ static func port(d,tunnel:PackedVector3Array,count:int) -> void:
 		for k in rim.size():rim[k]+=Z*(.006 if side else -.006)
 		d.tube(rim,.0055,"metal",Color("8a909a"),10)
 
-static func arm(d,x:float) -> void:
-	var s:=signf(x)
-	d.box(Vector3(x,.548,.02),Vector3(.039,.008,.065),"metal",SILVER,.003)
-	d.box(Vector3(x+s*.022,.516,-.001),Vector3(.009,.058,.029),"rubber",BLACK,.004)
-	for j in 5:
-		d.box(Vector3(x+s*.027,.503+.006*j,-.002),Vector3(.002,.002,.015),"metal",SILVER,.0008)
-	d.box(Vector3(x,.626,-.013),Vector3(.079,.026,.228),"rubber",BLACK,.012)
-	var pts:=PackedVector3Array()
-	var path:=PackedVector3Array()
-	for j in 25:
-		var t:=j/12.-1.
-		for i in 17:
-			var u:=i/8.-1.
-			var roll:=1.-(1.-pow(u,10.))*(1.-pow(t,14.))
-			var p:=Vector3(x+.042*u*(1.-.24*pow(t,8.)),.653+.004*u*u+.003*t*t-.023*roll,
-				-.013+.122*t*(1.-.054*pow(u,8.)))
-			pts.append(p)
-			if u==s:path.append(p)
-	d.drape(pts,17,HIDE,Color("393c44"),Rect2(0,0,.32,.82))
-	d.tube(path,.0017,"metal",SILVER,7)
-	var thread:=PackedVector3Array()
-	for j in range(2,23):thread.append(pts[j*17+(14 if x>0. else 2)]+Y*.0006)
-	stitch(d,thread,Color("858b97"))
-	d.box(Vector3(x+s*.037,.616,-.064),Vector3(.008,.015,.05),"plastic",SLATE,.003)
 
 static func spoke(d) -> void:
 	var tip:=Vector3(0,.081,.26)

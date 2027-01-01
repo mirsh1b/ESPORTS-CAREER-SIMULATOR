@@ -18,12 +18,8 @@ func populate() -> void:
 	for z in [.774,3.027]:
 		box(Vector3(1.664,.0114,z),Vector3(2.258,.001,.007),"cotton",Color("393632"))
 	push(Vector3(3.496,0,1.71),Basis(UP,-PI*.5))
-	# Recessed champagne inlay and framed landscape over the headboard.
-	for x in [-1.135,-.593,.593]:
-		box(Vector3(x,1.32,.004),Vector3(.009,2.635,.008),"metal",BRONZE)
-	box(Vector3(0,1.64,.018),Vector3(.927,.586,.033),"walnut",EBONY,.005)
-	box(Vector3(0,1.64,.036),Vector3(.879,.54,.007),"paper",Color("e7ddc9"))
-	panel(Vector3(0,1.64,.041),RIGHT*.816,-UP*.466,"landscape",Color("c4ae98"))
+	# Outer trim runs below the ceiling cove. The inner mouldings belong to the relief.
+	box(Vector3(-1.135,1.32,.004),Vector3(.009,2.635,.008),"metal",BRONZE)
 	# Brass reading lamp with a pull chain mounted beside the pillow.
 	cylinder(Vector3(-.885,1.32,0),Vector3(-.885,1.32,.036),.068,"metal",BRONZE,24)
 	cylinder(Vector3(-.885,1.32,.036),Vector3(-.885,1.32,.112),.013,"metal",BRONZE)

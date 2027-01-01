@@ -463,41 +463,8 @@ func _mechanism(d) -> void:
 		d.cylinder(hinge,hinge+SIDE*s*.024,.038,"plastic",TRIM,28)
 		d.cylinder(hinge+SIDE*s*.024,hinge+SIDE*s*.026,.022,"metal",PIPING,28)
 		d.cylinder(hinge+SIDE*s*.026,hinge+SIDE*s*.028,.012,"rubber",TRIM,20)
-		var x:=s*.253
-		d.tube([Vector3(s*.136,.363,0),Vector3(x,.373,.02),Vector3(x,.438,.024)],.016,"metal",TRIM,12,3)
-		d.box(Vector3(x,.47,.02),Vector3(.036,.16,.063),"plastic",TRIM,.012)
-		d.box(Vector3(x,.569,.02),Vector3(.029,.121,.046),"metal",PIPING,.008)
-		d.box(Vector3(x,.615,-.013),Vector3(.072,.022,.184),"plastic",TRIM,.009)
-		if level==2:
-			Mono.arm(d,x)
-			continue
-		if level in [1,3,4]:
-			# Narrow carrier under a continuous rolled urethane pad.
-			d.box(Vector3(x,.627,-.013),Vector3(.075,.025,.221),"rubber",TRIM,.012)
-			var pad:=PackedVector3Array()
-			var shades:=PackedColorArray()
-			for j in 37:
-				var v:=-cos(PI*j/36.)
-				var taper:=sqrt(maxf(.00001,1.-pow(v,10.)))
-				for i in 33:
-					var a:=TAU*i/32.
-					var u:=signf(sin(a))*pow(absf(sin(a)),.63)
-					var h:=signf(cos(a))*pow(absf(cos(a)),.61)
-					var top:=.638+.005*v*v+taper*(.017*h+.003*u*u)
-					pad.append(Vector3(x+.046*u*taper,top,-.013+.126*v))
-					shades.append(Color("51545b").darkened(.36*smoothstep(-.5,.4,-h)))
-			d.drape(pad,33,"starter_satin",Color("50535b"),Rect2(0,0,.55,.88),true,shades)
-			var stripe:=PEARL if level==4 else Color("db1424")
-			if level==3:stripe=TRACK if s<0. else INDIGO
-			d.box(Vector3(x+s*.044,.635,-.074),Vector3(.003,.004,.052),"metal",stripe,.0009)
-			d.box(Vector3(x+s*.02,.566,.056),Vector3(.015,.037,.008),"plastic",TRIM,.003)
-			for i in 4:
-				d.box(Vector3(x+s*.02,.557+i*.006,.061),Vector3(.012,.002,.001),"rubber",PIPING)
-		if level==4:
-			d.box(Vector3(x+s*.023,.573,.04),Vector3(.013,.052,.025),"metal",PIPING,.005)
-			d.box(Vector3(x,.604,-.016),Vector3(.048,.009,.137),"metal",PIPING,.003)
-			d.box(Vector3(x+s*.033,.614,-.059),Vector3(.014,.013,.043),"rubber",TRIM,.004)
-			d.ring(hinge+SIDE*s*.027,SIDE,.029,.0018,"metal",PEARL,24,6)
+	var arms:Node3D=preload("res://apartment_preview/modules/fixtures.gd").arms(level)
+	d.root.add_child(arms)
 
 func _rear_badge(d) -> void:
 	var badge:=_skin(32.,63.,true)+REAR*.002

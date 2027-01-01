@@ -20,6 +20,9 @@ const EDGE := "pc_alloy"
 const RUBBER := "rubber"
 
 const Gear=preload("res://apartment_preview/room/setup_art.gd")
+const Fixtures=preload("res://apartment_preview/modules/fixtures.gd")
+const Impeller=preload("res://apartment_preview/modules/impeller.glb")
+var _blade_data:Array=[]
 var equipment:Dictionary
 var panel_hinge:Node3D
 var power_switch:Node3D
@@ -31,6 +34,8 @@ var panel_collider:AnimatableBody3D
 
 func populate() -> void:
 	equipment=Gear.read(root)
+	var level:int=equipment.get("case",0)
+	if level>0:root.add_child(Fixtures.intake(level))
 	_chassis()
 	_headset_hook()
 	if equipment.get("case")==4:_volt_front()
@@ -64,8 +69,9 @@ func _chassis() -> void:
 	var trim:="eclipse_alloy" if equipment.get("case")==4 else EDGE
 	for x in [.353,.698]:
 		for z in [.377,.566]:
-			box(Vector3(x,.770,z),Vector3(.056,.026,.048),trim,frame,.008)
-			box(Vector3(x,.758,z),Vector3(.052,.006,.043),RUBBER,BLACK,.0025)
+			if not equipment.get("case",0):
+				box(Vector3(x,.770,z),Vector3(.056,.026,.048),trim,frame,.008)
+				box(Vector3(x,.758,z),Vector3(.052,.006,.043),RUBBER,BLACK,.0025)
 			shade(Vector3(x,.7557,z),.084,.078,.36,true)
 	box(Vector3(.532,.789,.480),Vector3(.424,.019,.254),FRAMES,frame,.005)
 	# Leave the vertical GPU clear of the divider and the PSU cover.
@@ -83,16 +89,12 @@ func _chassis() -> void:
 	box(Vector3(.328,1.016,.479),Vector3(.017,.432,.239),FRAMES,frame if equipment.get("case")==4 else RAIL,.003)
 	for y in [.817,1.205]:
 		box(Vector3(.529,y,.602),Vector3(.419,.030,.020),trim,frame,.003)
-	for x in [.328,.732]:
-		box(Vector3(x,1.016,.602),Vector3(.022,.423,.020),FRAMES,frame,.0032)
+	if not equipment.get("case",0):
+		for x in [.328,.732]:
+			box(Vector3(x,1.016,.602),Vector3(.022,.423,.020),FRAMES,frame,.0032)
 	if equipment.get("case")==1:
 		# A removable dust filter covering the two top exhausts.
 		box(Vector3(.532,1.2514,.478),Vector3(.269,.002,.171),RUBBER,BLACK,.0009)
-		for x in [.469,.595]:
-			cylinder(Vector3(x,1.252,.478),Vector3(x,1.253,.478),.06,RUBBER,Color("111218"),48)
-			ring(Vector3(x,1.253,.478),UP,.061,.0011,EDGE,RAIL,48,6)
-		for i in 32:
-			box(Vector3(.407+.008*i,1.254,.478),Vector3(.004,.002,.158),FRAMES,COAL,.0008)
 		for z in [.396,.56]:
 			box(Vector3(.532,1.254,z),Vector3(.264,.003,.006),EDGE,BLACK,.001)
 	elif equipment.get("case",0)>=2:
@@ -115,15 +117,9 @@ func _roof(frame:Color) -> void:
 	var center:=Vector3(.504,1.251,.479)
 	box(center,Vector3(.304,.003,.164),RUBBER,BLACK,.001)
 	for s:float in [-1.,1.]:
-		var fan:=center+RIGHT*s*.071
-		cylinder(fan+UP*.001,fan+UP*.002,.065,RUBBER,Color("090b10"),40)
-		ring(fan+UP*.002,UP,.065,.0017,EDGE,STEEL,40,5)
 		box(center+Vector3(0,.003,s*.082),Vector3(.306,.006,.005),EDGE,frame,.0015)
 		for x:float in [-.146,.146]:
 			_screw(center+Vector3(x,.002,s*.073),UP,.0031)
-	for i in 35:
-		var rail:=center+Vector3((i-17)*.008,.004,0)
-		box(rail,Vector3(.004,.003,.159),FRAMES,frame,.001)
 	# Front I/O sockets with insulating tongues and a headphone jack.
 	var io:=Vector3(.698,1.251,.478)
 	box(io,Vector3(.031,.004,.157),RUBBER,BLACK,.0015)
@@ -172,8 +168,6 @@ func _mono_front() -> void:
 		var rail:=face+FRONT*(side*.087)
 		box(rail+Vector3(.003,.0,-side*.027),Vector3(.004,.39,.0028),"edge_rgb",Color("3bdfff") if side>0. else Color("b76aff"))
 		box(rail,Vector3(.002,.387,.052),RUBBER,Color("0d0e12"))
-		for i in 6:
-			box(rail+Vector3(.002,0,(i-2.5)*.0085),Vector3(.006,.388,.005),FRAMES,Color("393d45"),.0016)
 	for i in [-1,0,1]:
 		panel(face+Vector3(.0006,-.155,.008*i),-FRONT*.004,-UP*.014+FRONT*.005,EDGE,Color("969ca5"))
 	box(face+Vector3(0,.086,.025),Vector3(.002,.0016,.021),"tournament_light",Color("748a9e"))
@@ -215,13 +209,10 @@ func _volt_front() -> void:
 			cylinder(p+RIGHT*.009,p+RIGHT*.010,.011,"eclipse_alloy",Gear.Volt.PEARL,28)
 			ring(p+RIGHT*.010,RIGHT,.008,.001,"setup_rgb",Gear.Volt.IRIS,24,5)
 	box(Vector3(.740,1.016,.402),Vector3(.009,.384,.042),RUBBER,BLACK,.002)
-	for i in 29:
-		box(Vector3(.747,.837+.0125*i,.402),Vector3(.005,.005,.033),EDGE,COAL,.001)
 	for i in 3:
 		var mark:=Vector3(.754,1.194,.47+i*.016)
 		tube([mark,mark+Vector3(0,.014,-.011)],.0018,"setup_rgb",WHITE,7)
 	for s:float in [-1.,1.]:
-		box(Vector3(.747,1.016,.48+s*.119),Vector3(.025,.457,.012),"eclipse_alloy",Gear.Volt.PEARL,.003)
 		box(Vector3(.746,1.016+s*.218,.48),Vector3(.027,.016,.25),"eclipse_alloy",Gear.Volt.PEARL,.003)
 		box(Vector3(.538,1.016+s*.200,.614),Vector3(.383,.003,.002),"setup_rgb",WHITE)
 	panel(Vector3(.755,1.016,.48),-FRONT*.23,-UP*.428,"volt_glass")
@@ -263,17 +254,13 @@ func _tournament_front() -> void:
 		ring(p+RIGHT*.005,RIGHT,.016,.0018,"tournament_light",tint,32,7)
 		cylinder(p+RIGHT*.004,p+RIGHT*.006,.013,EDGE,BLACK,24)
 	# Side intake and chevrons in the negative space beside the fans.
-	for i in 25:
-		var slat:=Vector3(.749,.815+i*.015,.404)
-		tube([slat-FRONT*.018,slat+FRONT*.018+UP*.010],.002,EDGE,RAIL,6)
 	for i in 3:
 		var mark:=Vector3(.752,1.198,.404+i*.011)
 		tube([mark,mark+Vector3(0,.014,-.008)],.0017,"tournament_light",Color("9b70ff"),6)
-	for z:float in [.364,.598]:
-		box(Vector3(.752,1.018,z),Vector3(.022,.446,.016),FRAMES,BLACK,.003)
 	for y:float in [.803,1.231]:
 		box(Vector3(.752,y,.48),Vector3(.02,.016,.247),FRAMES,BLACK,.002)
-	panel(Vector3(.761,1.018,.480),-FRONT*.22,-UP*.42,"volt_glass")
+	# Seat both edges inside the upright channels, centred at .361 and .599.
+	panel(Vector3(.761,1.018,.480),-FRONT*.226,-UP*.42,"volt_glass")
 	# Two light guides under the shroud lip meet above the matte intake.
 	for side:float in [-1.,1.]:
 		var strip:=Vector3(.532+side*.086,.907,.609)
@@ -345,11 +332,7 @@ func _starter_front() -> void:
 		for i in 26:
 			box(Vector3(.732,.831+i*.014,z),Vector3(.012,.006,.007),RUBBER,BLACK)
 	_switch()
-	# Yellowed ABS, recessed louvers and a crooked inventory sticker.
-	for i in 8:
-		var vent:=Vector3(.758,.843+.007*i,.479)
-		box(vent,Vector3(.0014,.004,.147),RUBBER,BLACK,.0006)
-		box(vent+Vector3(.001,.002,0),Vector3(.002,.0016,.148),FRAMES,Color("b1a68d"),.0005)
+	# Inventory marks above the stamped intake.
 	for i in 3:
 		var scuff:=Vector3(.7585,.973+i*.008,.393)
 		panel(scuff,-FRONT*(.044-.011*i)+UP*.009,-UP*.001,FRAMES,Color("756d5a"))
@@ -544,22 +527,25 @@ func _fan(p:Vector3, axis:Vector3, span:float, warm:bool, blades:Color=Color("52
 	root=fan
 	_batches={}
 	cylinder(Vector3(0,0,-.007),Vector3(0,0,.005),span*.274,FRAMES,BLACK,24,span*.248)
-	for i in 7:
-		var a0 := TAU*float(i)/7.
-		var pts := PackedVector3Array()
-		var colors:=PackedColorArray()
-		for q in 7:
-			var t:=float(q)/6.
-			for j in 4:
-				var u:=float(j)/3.
-				var a:=a0+.76*t+(.56-.18*t)*u
-				var r:=span*(.24+.678*t-.036*pow(u,2.)*pow(t,4.))
-				pts.append(Vector3(r*cos(a),r*sin(a),.003*cos(u*PI)*sin(t*PI)+.0022*t))
-				# Light from the diffuser falls off towards the hub and
-				# catches each swept leading edge. No extra light per fan.
-				var gain:=.045+.25*t*t+.115*(1.-u) if warm else .48+.34*t+.18*(1.-u)
-				colors.append(blades.darkened(1.-gain))
-		drape(pts,4,"tournament_light" if warm else FRAMES,blades,FULL,false,colors)
+	# Share the machined profile across rotors. Batch the blades with the
+	# original hub so both rotate, and RGB still follows the power circuit.
+	if _blade_data.is_empty():
+		var model:=Impeller.instantiate()
+		var wheel:=model.get_child(0) as MeshInstance3D
+		_blade_data=wheel.mesh.surface_get_arrays(0)
+		model.free()
+	var batch:=_batch("tournament_light" if warm else FRAMES)
+	var offset:=batch.points.size()
+	var vertices:PackedVector3Array=_blade_data[Mesh.ARRAY_VERTEX]
+	var normals:PackedVector3Array=_blade_data[Mesh.ARRAY_NORMAL]
+	for i in vertices.size():
+		var v:=vertices[i]
+		var radial:=Vector2(v.x,v.y).length()
+		var gain:=.075+.36*radial*radial if warm else .54+.43*radial
+		var n:=normals[i]
+		var tangent:=n.cross(UP if absf(n.y)<.9 else RIGHT).normalized()
+		batch.add(v*span,n,tangent,Vector2(v.x,v.y),blades.darkened(1.-gain))
+	for index in _blade_data[Mesh.ARRAY_INDEX]:batch.indices.append(offset+index)
 	ring(Vector3(0,0,.005),Vector3.BACK,span*.229,.00115,EDGE,RAIL,24,6)
 	_flush(fan.name)
 	root=parent

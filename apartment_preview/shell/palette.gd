@@ -1,4 +1,5 @@
 extends RefCounted
+const Photo := preload("res://apartment_preview/assets/photoreal_pbr/photo_materials.gd")
 
 const SurfaceLibrary := preload("res://apartment_preview/art/materials.gd")
 
@@ -31,6 +32,12 @@ static func make() -> Dictionary:
 		mat.albedo_color = Color.html(row[1])
 		mat.roughness = row[2]
 		mat.metallic = row[3]
+		if row[0] in ["porcelain","ceramic","enamel"]:
+			if Photo.bind(mat,"shared/ceramic_face",.13):
+				Photo.projected(mat,Vector3.ONE/.25,false)
+		elif row[0] in ["steel","steel_old","chrome","brass","brass_worn"]:
+			if Photo.bind(mat,"shared/metal",.10):
+				Photo.projected(mat,Vector3.ONE/.35,false)
 		palette[row[0]] = mat
 
 	var glazing := StandardMaterial3D.new()
@@ -54,5 +61,11 @@ static func make() -> Dictionary:
 		var duplicate := palette[row[1]].duplicate() as StandardMaterial3D
 		duplicate.albedo_color = Color.html(row[2])
 		duplicate.resource_name = "finish/"+row[0]
+		if row[0]=="walnut":
+			if Photo.bind(duplicate,"base/walnut",.49):
+				Photo.projected(duplicate,Vector3(1./.48,1./.85,1./.48),true)
+		elif row[0] in ["towel","bathmat"]:
+			if Photo.bind(duplicate,"shared/terry",.74,1.):
+				Photo.projected(duplicate,Vector3(1./.367,1./.363,1./.367),false)
 		palette[row[0]] = duplicate
 	return palette

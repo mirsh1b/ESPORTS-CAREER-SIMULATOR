@@ -1,6 +1,7 @@
 ## Old fitted unit facing the door. x increases toward the refrigerator,
 ## z from wall to room. All fixtures are local to the same static batch.
 extends RefCounted
+const Photo := preload("res://apartment_preview/assets/photoreal_pbr/photo_materials.gd")
 const Paper=preload("res://apartment_preview/kitchen/paper.gd")
 const Weather=preload("res://apartment_preview/kitchen/patina.gd")
 const Craft=preload("res://apartment_preview/kitchen/craft.gd")
@@ -22,7 +23,8 @@ func build(parent:Node3D,craft:Craft):
 	c.swatch("basin","969996",.40,.55)
 	c.swatch("shadow_steel","667274",.41,.4)
 	c.swatch("drain","424644",.60,.14)
-	c.swatch("brushed","adaea5",.51,.37)
+	var brushed:=c.swatch("brushed","adaea5",.70,.47)
+	if Photo.bind(brushed,"shared/metal",.12):Photo.projected(brushed,Vector3.ONE/.35,false)
 	_tiles()
 	_cabinet()
 	_sink()
@@ -37,7 +39,8 @@ func _tiles():
 	# dependency; little variations in tone and glaze from tile to tile.
 	var ivory:=["dedeca","d7d9c4","e2e0cd","d9d6c3","d1d1b6"]
 	for i in ivory.size():
-		c.swatch("glazed_%d"%i,ivory[i],.26+.034*i,.04)
+		var glaze:=c.swatch("glazed_%d"%i,ivory[i],.34+.040*i,.04)
+		Photo.bind(glaze,"shared/ceramic_face",.19)
 	c.box(n,Vector3(.841,1.287,.005),Vector3(1.594,1.044,.009),"grout")
 	var random:=RandomNumberGenerator.new()
 	random.seed=703
@@ -123,7 +126,10 @@ func _handle(p:Vector3,w:float,vertical:bool):
 func _laminate(x1:float,x2:float,z1:float,z2:float):
 	var width:=x2-x1
 	var depth:=z2-z1
-	c.box(n,Vector3((x1+x2)*.5,TOP-.022,(z1+z2)*.5),Vector3(width,.044,depth),"birch",.001)
+	c.box(n,Vector3((x1+x2)*.5,TOP-.022,(z1+z2)*.5),Vector3(width,.044,depth),_counter_material(),.001)
+
+func _counter_material() -> String:
+	return "birch"
 
 func _sink():
 	var p:=Vector3(.455,TOP,.328)
@@ -131,30 +137,10 @@ func _sink():
 	c.box(n,Vector3(.833,TOP+.002,.328),Vector3(.26,.008,.40),"brushed",.003)
 	for j in 8:
 		c.box(n,Vector3(.834,TOP+.009,.168+.045*j),Vector3(.215,.008,.015),"steel",.003)
-	# Two crock valves, roughed-up plated spout and aerator.
 	var tap:=Vector3(.455,TOP+.003,.102)
-	c.cyl(n,tap+Vector3(0,.013,0),.032,.026,"steel",18)
-	c.cyl(n,tap+Vector3(0,.047,0),.018,.067,"chrome",18)
-	c.rod(n,tap-Vector3(.086,-.043,0),tap+Vector3(.086,.043,0),.013,"steel",14)
-	for s in [-1,1]:
-		var handle:=tap+Vector3(.088*s,.063,0)
-		c.cyl(n,handle,.018,.047,"chrome",12)
-		c.cyl(n,handle+Vector3(0,.022,0),.024,.018,"butter",10)
-		c.cyl(n,handle+Vector3(0,.032,0),.011,.004,"berry" if s<0 else "milk_blue",12)
-		for j in 2:
-			c.box(n,handle+Vector3(0,.021,0),Vector3(.063,.013,.013),"butter",.004,Basis(Vector3.UP,PI*.5*j+.22))
-	var spout:=[tap+Vector3(0,.062,0),tap+Vector3(0,.158,0)]
-	for i in range(1,13):
-		var g:=i*PI/12.
-		spout.append(tap+Vector3(.028*sin(.5*g),.158+.09*sin(g),.099*(1.-cos(g))))
-	spout.append(tap+Vector3(.028,.14,.198))
-	c.tube(n,spout,.0105,"chrome",16)
-	c.cyl(n,tap+Vector3(.028,.131,.198),.0135,.022,"basin",14)
-	c.cyl(n,tap+Vector3(.028,.12,.198),.009,.002,"black",12)
-	c.loop(n,tap+Vector3(.028,.125,.198),Vector2(.0134,.0134),Vector2(.00093,.00077),"nickel",16,6)
-	c.loop(n,tap+Vector3(0,.005,0),Vector2(.032,.032),Vector2(.0019,.0021),"patina",20,6)
+	_sink_tap(tap)
 	_drainer_finish(tap)
-	var soap:=Vector3(.182,TOP,.104)
+	var soap:=_soap_origin()
 	W.shade(c,n,soap,.13,.115)
 	c.turned(n,soap,[Vector2(0,.002),Vector2(.036,.002),Vector2(.038,.011),Vector2(.031,.094),Vector2(.016,.117),Vector2(.014,.139),Vector2(0,.139)],"soap",24)
 	c.cyl(n,soap+Vector3(0,.136,0),.017,.02,"chalk",14)
@@ -182,7 +168,34 @@ func _sink():
 			"glaze",30,{8:"dark_blue",10:"fadedblue"},b)
 	W.cup(c,n,Vector3(.847,.874,.435),"fadedblue","bone",-.2)
 
+func _soap_origin() -> Vector3:
+	return Vector3(.182,TOP,.104)
+
+func _sink_tap(tap:Vector3) -> void:
+	# Two crock valves, roughed-up plated spout and aerator. Starter only.
+	c.cyl(n,tap+Vector3(0,.013,0),.032,.026,"steel",18)
+	c.cyl(n,tap+Vector3(0,.047,0),.018,.067,"chrome",18)
+	c.rod(n,tap-Vector3(.086,-.043,0),tap+Vector3(.086,.043,0),.013,"steel",14)
+	for s in [-1,1]:
+		var handle:=tap+Vector3(.088*s,.063,0)
+		c.cyl(n,handle,.018,.047,"chrome",12)
+		c.cyl(n,handle+Vector3(0,.022,0),.024,.018,"butter",10)
+		c.cyl(n,handle+Vector3(0,.032,0),.011,.004,"berry" if s<0 else "milk_blue",12)
+		for j in 2:
+			c.box(n,handle+Vector3(0,.021,0),Vector3(.063,.013,.013),"butter",.004,Basis(Vector3.UP,PI*.5*j+.22))
+	var spout:=[tap+Vector3(0,.062,0),tap+Vector3(0,.158,0)]
+	for i in range(1,13):
+		var g:=i*PI/12.
+		spout.append(tap+Vector3(.028*sin(.5*g),.158+.09*sin(g),.099*(1.-cos(g))))
+	spout.append(tap+Vector3(.028,.14,.198))
+	c.tube(n,spout,.0105,"chrome",16)
+	c.cyl(n,tap+Vector3(.028,.131,.198),.0135,.022,"basin",14)
+	c.cyl(n,tap+Vector3(.028,.12,.198),.009,.002,"black",12)
+	c.loop(n,tap+Vector3(.028,.125,.198),Vector2(.0134,.0134),Vector2(.00093,.00077),"nickel",16,6)
+	c.loop(n,tap+Vector3(0,.005,0),Vector2(.032,.032),Vector2(.0019,.0021),"patina",20,6)
+
 func _bowl(p:Vector3):
+	if _blender_lower_basin(p):return
 	# Pressed steel, rolled over the edge of the opening. The final
 	# contours fall towards a slightly off-centre, removable strainer.
 	# Half width, height, half depth, corner radius.
@@ -229,6 +242,46 @@ func _bowl(p:Vector3):
 		var rad:=.0018+.0012*absf(sin(i*3.63))
 		c.egg(n,p+Vector3(x,lerpf(-.145,-.138,u),z),Vector3(rad,rad*.58,rad*1.41),"water",7,4)
 
+func _blender_lower_basin(at:Vector3) -> bool:
+	const path := "res://apartment_preview/assets/photoreal/fixtures/lower_stainless_kitchen_basin.glb"
+	if not ResourceLoader.exists(path,"PackedScene"):return false
+	var packed:=ResourceLoader.load(path,"PackedScene") as PackedScene
+	if packed==null:return false
+	var visual:=packed.instantiate() as Node3D
+	if visual==null:return false
+	for required in ["LowKitchenBasinStainless","LowKitchenDrainFlange","LowKitchenDrainStrainer","LowKitchenDrainRecess"]:
+		if visual.find_child(required,true,false)==null:
+			visual.free();return false
+	visual.name="BlenderLowerStainlessSink"
+	visual.position=at
+	var finish:=c.materials["basin"].duplicate() as StandardMaterial3D
+	finish.resource_name="Low basin / brushed stainless steel"
+	finish.albedo_color=Color("b8b8b4")
+	finish.roughness=.38
+	finish.metallic=.74
+	finish.metallic_specular=.48
+	# Actual existing CC0 metal scan only for subtle physical surface response.
+	# Keep neutral stainless colour rather than baking a painted blue substrate.
+	var metal_normal:=Photo.tex("shared/metal_n")
+	var metal_rough:=Photo.tex("shared/metal_r")
+	if metal_normal and metal_rough:
+		finish.normal_texture=metal_normal
+		finish.normal_enabled=true
+		finish.normal_scale=.07
+		finish.roughness_texture=metal_rough
+		finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+		finish.roughness=.66
+		Photo.projected(finish,Vector3.ONE/.35,false)
+	for item:MeshInstance3D in visual.find_children("*","MeshInstance3D",true,false):
+		var material:=item.get_active_material(0)
+		if material==null:continue
+		var key:=String(material.resource_name)
+		if key.begins_with("LowBasin_steel"):item.material_override=finish
+		elif key.begins_with("LowBasin_nickel"):item.material_override=c.materials["nickel"]
+		elif key.begins_with("LowBasin_drain"):item.material_override=c.materials["drain"]
+	n.add_child(visual)
+	return true
+
 func _appliances():
 	# Old free-standing cooker with a little amber clock and black glass.
 	c.box(n,Vector3(1.328,.064,.292),Vector3(.492,.121,.46),"join",.007)
@@ -273,6 +326,9 @@ func _appliances():
 	_kettle(Vector3(1.207,ENAMEL+.039,.418))
 
 func _kettle(p:Vector3):
+	if _blender_vintage_kettle(p):
+		W.shade(c,n,p,.306,.273)
+		return
 	_kettle_trim(p)
 	_tea_stove(p)
 	# Chipped glazed kettle. Offset handle so it silhouettes against tile.
@@ -469,6 +525,9 @@ func _cooker_detail():
 	Weather.soft(c,n,Vector3(1.328,.207,.6069),.256,.05)
 	Weather.wear(c,n,Vector3(1.23,.156,.607),.171,.033,Basis(Vector3.BACK,PI))
 	Weather.wear(c,n,Vector3(1.329,.836,.548),.152,.026,flat)
+	_hood_detail()
+
+func _hood_detail() -> void:
 	# Steel hood: return slots, fixing screws, piano keys and a small pilot.
 	for i in 16:
 		var x:=1.131+.025*i
@@ -483,6 +542,44 @@ func _cooker_detail():
 		Weather.soft(c,n,Vector3(1.446+i*.029,1.591,.3836),.034,.046)
 	Weather.wear(c,n,Vector3(1.237,1.585,.3837),.24,.027,Basis(Vector3.BACK,PI))
 	Weather.edge(c,n,Vector3(1.319,1.704,.2269),.48,.114,Basis(Vector3.BACK,PI))
+
+func _blender_vintage_kettle(at:Vector3) -> bool:
+	const path := "res://apartment_preview/assets/photoreal/fixtures/vintage_enamel_kettle.glb"
+	if not ResourceLoader.exists(path,"PackedScene"):return false
+	var resource:=ResourceLoader.load(path,"PackedScene") as PackedScene
+	if resource==null:return false
+	var visual:=resource.instantiate() as Node3D
+	if visual==null:return false
+	for required in ["KettleBody","KettleLid","KettleSpout","KettleSpoutRolledLip","KettleMetalBail","KettleHeatResistantGrip"]:
+		if visual.find_child(required,true,false)==null:
+			visual.free();return false
+	visual.name="VintageEnamelKettleVisual"
+	visual.position=at
+	# Keep each apartment's original enamel colour scheme, with a real
+	# independent coated finish on the Blender mesh (no shared palette mutation).
+	var enamel_materials:Dictionary={}
+	for key in ["bone","berry","wine"]:
+		var finish:=c.materials[key].duplicate() as StandardMaterial3D
+		finish.resource_name="Kettle enamel/"+key
+		finish.albedo_color=_kettle_enamel_colour(key,finish.albedo_color)
+		finish.roughness=.30 if key!="bone" else .33
+		finish.clearcoat_enabled=true
+		finish.clearcoat=.32
+		finish.clearcoat_roughness=.22
+		enamel_materials[key]=finish
+	for item:MeshInstance3D in visual.find_children("*","MeshInstance3D",true,false):
+		for slot in item.mesh.get_surface_count():
+			var original:=item.get_active_material(slot)
+			if original==null:continue
+			for key in ["bone","berry","wine","black","iron","steel","brushed","patina"]:
+				if String(original.resource_name).begins_with("Kettle_"+key):
+					item.set_surface_override_material(slot,enamel_materials.get(key,c.materials[key]))
+					break
+	n.add_child(visual)
+	return true
+
+func _kettle_enamel_colour(_key:String,source:Color) -> Color:
+	return source
 
 func _kettle_trim(p:Vector3):
 	# A rubbed metal crimp, chipped paint around the lid and an old screw.
@@ -586,6 +683,14 @@ func _drainer_finish(tap:Vector3):
 			c.cyl(n,foot+Vector3.UP*.012,.0033,.024,"wire",7)
 			c.cyl(n,foot+Vector3.UP*.0027,.0064,.0054,"rubber",8)
 			c.egg(n,foot+Vector3.UP*.024,Vector3(.0041,.0044,.0041),"nickel",7,4)
+	_tap_finish(tap)
+	for j in 15:
+		var x:=.727+.195*(sin(.63*j)+1.)*.5
+		var z:=.190+.045*(j%7)+.008*sin(j*2.7)
+		var r:=.00138+.00081*cos(1.33*j)
+		c.egg(n,Vector3(x,.8663,z),Vector3(r,r*.53,r*1.41),"water",6,4)
+
+func _tap_finish(tap:Vector3) -> void:
 	for side in [-1,1]:
 		var h:=tap+Vector3(.088*side,.063,0)
 		c.loop(n,h+Vector3.UP*.013,Vector2(.019,.019),Vector2(.00138,.00102),"nickel",16,6)
@@ -603,11 +708,6 @@ func _drainer_finish(tap:Vector3):
 	c.egg(n,tap+Vector3(.026,.117,.201),Vector3(.002,.003,.0022),"water",8,5)
 	for j in 4:
 		c.loop(n,tap+Vector3(.028,.129+.0029*j,.198),Vector2(.01344,.01344),Vector2(.00041,.00048),"nickel",16,5)
-	for j in 15:
-		var x:=.727+.195*(sin(.63*j)+1.)*.5
-		var z:=.190+.045*(j%7)+.008*sin(j*2.7)
-		var r:=.00138+.00081*cos(1.33*j)
-		c.egg(n,Vector3(x,.8663,z),Vector3(r,r*.53,r*1.41),"water",6,4)
 
 func _tea_stove(p:Vector3):
 	# Darkened rolled edge and small chips where red glaze meets the

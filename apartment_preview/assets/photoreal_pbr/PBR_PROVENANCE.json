@@ -1,0 +1,3813 @@
+{
+  "project": "ESPORTS CAREER SIMULATOR",
+  "provenance": "Photographic material scans, manually authored and color matched in Blender 5.3.1. Original decorative patterns remain the game author assets. No AI-rendered room imagery or baked cast shadows used. Extension V7 grades photographed smooth and aged coated surfaces into physically calibrated finish analogues; product reference photos inform material properties only, not baked images. No synthetic room imagery. V7.1 native closeup refinement corrects physical scale of clean paint roller stipple and preserves original RGB enamel age marks.",
+  "global_license": "Poly Haven source photoscans and ambientCG height-field photogrammetry: CC0 1.0. Project-original designs preserve existing rights.",
+  "source_count": 27,
+  "material_count": 50,
+  "game_map_count": 150,
+  "sources": [
+    {
+      "asset": "american_walnut_veneer",
+      "title": "American Walnut Veneer",
+      "page": "https://polyhaven.com/a/american_walnut_veneer",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        1000,
+        1000
+      ],
+      "authors": {
+        "Jenelle van Heerden": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/american_walnut_veneer/american_walnut_veneer_diff_1k.jpg",
+          "md5": "748b39ed2ba9dce314104055f18837f0",
+          "sha256": "10d983003bb686db4af3d35d91197fdb6144dcd15d3dcea2ef315600f51b1af5",
+          "bytes": 579182
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/american_walnut_veneer/american_walnut_veneer_nor_gl_1k.png",
+          "md5": "214260771b7db1f688f8b0fe7329ecde",
+          "sha256": "d2c843d8486795419aee8cd9e6cd2fe5bfbbccb47bbc965d5c7314c5c2ee4d1b",
+          "bytes": 4811182
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/american_walnut_veneer/american_walnut_veneer_rough_1k.jpg",
+          "md5": "d9fa24afc4790122e9ba3c535af8b615",
+          "sha256": "a13cd23228a4cb1bf0e342b4602d636123699cde61a2ff16bec1ce45a33ac62e",
+          "bytes": 691712
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/american_walnut_veneer/american_walnut_veneer_disp_1k.png",
+          "md5": "afcc606b471a7fd6f5a7bc9cf75cc879",
+          "sha256": "9ec562ab81b5841b5e1f3e7948327d0a2bf88aa00f2ba492a7c09ddeb2eda92d",
+          "bytes": 1412693
+        }
+      }
+    },
+    {
+      "asset": "ash_veneer",
+      "title": "Ash Veneer",
+      "page": "https://polyhaven.com/a/ash_veneer",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        1000,
+        1000
+      ],
+      "authors": {
+        "Jenelle van Heerden": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/ash_veneer/ash_veneer_diff_1k.jpg",
+          "md5": "5be48b4be87620998cfaee5a4281169d",
+          "sha256": "13fd87c8b0a5cc1d4e408fb75b3eb629417ea6b1aaf1672b5adf993640486673",
+          "bytes": 592273
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/ash_veneer/ash_veneer_nor_gl_1k.png",
+          "md5": "f6817a1e003abf7021651a4717753124",
+          "sha256": "c88b74b3c25b99bb8e8a4086efc7a7361228aae04759cfd37eb40cebb7c46844",
+          "bytes": 4741120
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/ash_veneer/ash_veneer_rough_1k.jpg",
+          "md5": "175ba23d74984b0cfb1d9eac636cc255",
+          "sha256": "0857c5e1db0c265d1d04c9451041f55b78cc7613d44caf42c7c9cd449e72d835",
+          "bytes": 797439
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/ash_veneer/ash_veneer_disp_1k.png",
+          "md5": "ef0cca439761148469fe814d4705ffdf",
+          "sha256": "ccd59b70086af625ab6708fb098d5db50eb32f6d978933ffdb87c97c217f7f2a",
+          "bytes": 1392018
+        }
+      }
+    },
+    {
+      "asset": "blue_metal_plate",
+      "title": "Blue Metal Plate",
+      "page": "https://polyhaven.com/a/blue_metal_plate",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        2500,
+        2500
+      ],
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/blue_metal_plate/blue_metal_plate_diff_1k.jpg",
+          "md5": "a906d0e554596fb76c6969f2f644c5e6",
+          "sha256": "a0162bffce47d4a35613a12af22571b28c18412dc5805cbb69eac343554ef750",
+          "bytes": 395923
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/blue_metal_plate/blue_metal_plate_nor_gl_1k.png",
+          "md5": "6fcde97d9970fbccfa443c3efe9e53ae",
+          "sha256": "9f03852e15eadef3b0e6610ed6f040f2e8f0fd818ca31b76c94711e43b4c4e7a",
+          "bytes": 4125323
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/blue_metal_plate/blue_metal_plate_rough_1k.jpg",
+          "md5": "76c3911d8ad2416e4db3104a2ef831c7",
+          "sha256": "37168cf57144db28dd0743dab47fbebc09147fac919d5e2b5610b069c0b13a46",
+          "bytes": 402450
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/blue_metal_plate/blue_metal_plate_disp_1k.png",
+          "md5": "3e6d265280d18a44c4fe229c5f1baacb",
+          "sha256": "7ebbf2c814625f9a1124044aa981ef8baa0b26c992604ddf28b3b99d53b8faeb",
+          "bytes": 551659
+        }
+      }
+    },
+    {
+      "asset": "coated_pine",
+      "title": "Coated Pine",
+      "page": "https://polyhaven.com/a/coated_pine",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        740.0000095367432,
+        740.0000095367432
+      ],
+      "authors": {
+        "Charlotte Baglioni": "Scanning ",
+        "Rico Cilliers": "Processing "
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coated_pine/coated_pine_diff_1k.jpg",
+          "md5": "9a7ae992985ad56fd22ed26196a9b405",
+          "sha256": "afee7cfb2ec1716edc712f929cdb3d3dfbac5a0ba290e25943b4472a8144bbaf",
+          "bytes": 710600
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/coated_pine/coated_pine_nor_gl_1k.png",
+          "md5": "1c85decb7a96cc3369a63999b40f72c9",
+          "sha256": "ab2d1da37f1b6df4c8ee95d763cff127ba53fe73153ca40c9ba9affcca5ae8a0",
+          "bytes": 5772616
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coated_pine/coated_pine_rough_1k.jpg",
+          "md5": "0ce8476bf398e47b0655648b3d38d4ae",
+          "sha256": "6ecebef8ffde1833ee9656d3bf7cf863694ad99ac041cacf2fc5432b2f5383e1",
+          "bytes": 491513
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/coated_pine/coated_pine_disp_1k.png",
+          "md5": "50a728ff7ba74d95dd60d5d004b38334",
+          "sha256": "dd41fa47c5a6e8f288dd3aabeb6546781569014c7ca258198ad69ec7fb8e9faa",
+          "bytes": 1666246
+        }
+      }
+    },
+    {
+      "asset": "cotton_jersey",
+      "title": "Cotton Jersey",
+      "page": "https://polyhaven.com/a/cotton_jersey",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        263.6027473872483,
+        263.7999951839447
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/cotton_jersey/cotton_jersey_diff_1k.jpg",
+          "md5": "d2f4493fdd48634b50d40f810ce9deb7",
+          "sha256": "0f1b790e4087223275aaa6fdffdd46a556a26d2af72cd811acf72ba9c21ec1f6",
+          "bytes": 581360
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/cotton_jersey/cotton_jersey_nor_gl_1k.png",
+          "md5": "919d63b888f8c495b34e8b261dc23f88",
+          "sha256": "d2d3bf79f2dd4214d8efa4c82bec9ce5ef409daea33b7d3add10d4fed08bb5a4",
+          "bytes": 5460045
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/cotton_jersey/cotton_jersey_rough_1k.jpg",
+          "md5": "ac691d215d3aca34dcd6ea2d03937286",
+          "sha256": "89bed18f5c3f03fc7b4c2382446891629716278e521e06e8b7f6c8f02dd22590",
+          "bytes": 865264
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/cotton_jersey/cotton_jersey_disp_1k.png",
+          "md5": "f8428242873fa0a55ad50993ff767742",
+          "sha256": "6014ad2fe586c82a0213353751c002922248cd276dd57ed38647c1493789b4ad",
+          "bytes": 1981933
+        }
+      }
+    },
+    {
+      "asset": "decrepit_wallpaper",
+      "title": "Decrepit Wallpaper",
+      "page": "https://polyhaven.com/a/decrepit_wallpaper",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        2500,
+        2500
+      ],
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/decrepit_wallpaper/decrepit_wallpaper_diff_1k.jpg",
+          "md5": "25db62cc09d0350756e60c0127853bbb",
+          "sha256": "895823967eba5296c0928694d1299964aa1884184215c510515fb246f5bbe4ec",
+          "bytes": 814172
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/decrepit_wallpaper/decrepit_wallpaper_nor_gl_1k.png",
+          "md5": "7ab5dd89abf01228807d8a07bb8aeb24",
+          "sha256": "3400e209db14eb6ee2c179adbd56b1fb1fff660675965209da80f06a6b4b3f65",
+          "bytes": 5265490
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/decrepit_wallpaper/decrepit_wallpaper_rough_1k.jpg",
+          "md5": "9d0adc4ca540ee91f91925f8ec059722",
+          "sha256": "25dd0dfc2021fe98fa40fbeaed8e634e420c2a34fa9227f36525d56b01cec22d",
+          "bytes": 402582
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/decrepit_wallpaper/decrepit_wallpaper_disp_1k.png",
+          "md5": "92590700030fda709fbecf20f2c33653",
+          "sha256": "24a01b665f6e35d22101f148219c326235304efe1194edb58cfb311f1c64d1d3",
+          "bytes": 1473765
+        }
+      }
+    },
+    {
+      "asset": "denim_fabric_03",
+      "title": "Denim Fabric 03",
+      "page": "https://polyhaven.com/a/denim_fabric_03",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        271.42801281852286,
+        270.9999978542328
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/denim_fabric_03/denim_fabric_03_diff_1k.jpg",
+          "md5": "47d393fc300542e8694912fd5201dc8c",
+          "sha256": "4a1d34077a5c999f590a31a056be5f70edac19f254b6d970e41942b335788575",
+          "bytes": 1082373
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/denim_fabric_03/denim_fabric_03_nor_gl_1k.png",
+          "md5": "712cdec2885b787c6203dd6e5fe6c34d",
+          "sha256": "6c03c82b1570d4263c7ad6e46a7c36dc97a2891b678e81a936b0afa03e9afb94",
+          "bytes": 5765681
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/denim_fabric_03/denim_fabric_03_rough_1k.jpg",
+          "md5": "5c4a7da91600e1cab87bba0f8d6311ed",
+          "sha256": "1c92a2278fb834849ae2c16379a6f5a0e6c616c237654791a93bbdc86c7b1d43",
+          "bytes": 830762
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/denim_fabric_03/denim_fabric_03_disp_1k.png",
+          "md5": "0a2ef5ed4712daceb973d30f4d4f7d89",
+          "sha256": "aee4b36fd3e872510685ff7795c56a4cc77c2053df937d55316b5d08378cf14d",
+          "bytes": 2017413
+        }
+      }
+    },
+    {
+      "asset": "dirty_carpet",
+      "title": "Dirty Carpet",
+      "page": "https://polyhaven.com/a/dirty_carpet",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        599.9999046325684,
+        599.9999046325684
+      ],
+      "authors": {
+        "Rohit Seervi": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/dirty_carpet/dirty_carpet_diff_1k.jpg",
+          "md5": "97c0a4b94e5660c117cc511b240aa3b3",
+          "sha256": "b0ef2b248cb7dfa1d33f1b2215fb3b83e815527d4091a2c3a423bdcd63bef60a",
+          "bytes": 978020
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/dirty_carpet/dirty_carpet_nor_gl_1k.png",
+          "md5": "637e0c4669fbe2bd223c9f8af364a3a7",
+          "sha256": "67c04901ca773d9029d1e55cea9adb819b1b90abd0783f73d1aa0b741a6bc0f2",
+          "bytes": 4632256
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/dirty_carpet/dirty_carpet_rough_1k.jpg",
+          "md5": "c2862c2725bddaa3ad6bbf5eb0ccb9d8",
+          "sha256": "a2e13692bd7e5af9875150130ce9904c11879e693e70753d417b93121cf65be4",
+          "bytes": 434062
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/dirty_carpet/dirty_carpet_disp_1k.png",
+          "md5": "621f20c2cf479bbb72186af726f1dad3",
+          "sha256": "b8b6a19c44b8ccd913d4034708565c32f55e4678187505d9c3b8e642f380c3c8",
+          "bytes": 1706230
+        }
+      }
+    },
+    {
+      "asset": "floor_tiles_08",
+      "title": "Floor Tiles 08",
+      "page": "https://polyhaven.com/a/floor_tiles_08",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        1500,
+        1500
+      ],
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "2k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/floor_tiles_08/floor_tiles_08_diff_2k.jpg",
+          "md5": "b9f9b5452409e75fa533a261adb2e226",
+          "sha256": "a5b2236265c8714ab243e70c624eb0db1231cb11795e50da9781e69556e04312",
+          "bytes": 1781345
+        },
+        "normal": {
+          "resolution": "2k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/floor_tiles_08/floor_tiles_08_nor_gl_2k.png",
+          "md5": "e2cba8a6884b694c5ec2da1feae51e9f",
+          "sha256": "a2285ceef640106b8aa76be5e6b22aeb6184e10ca0eb43c3f687cab0f8e9131c",
+          "bytes": 5803946
+        },
+        "rough": {
+          "resolution": "2k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/floor_tiles_08/floor_tiles_08_rough_2k.jpg",
+          "md5": "56ccca51eb61611af4f10630e490fcb9",
+          "sha256": "212810ad2050d05704219c95f81c7da5d3b197ad6a0d3992a43d1e929b6f6491",
+          "bytes": 775045
+        },
+        "height": {
+          "resolution": "2k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/floor_tiles_08/floor_tiles_08_disp_2k.png",
+          "md5": "e556efe792f5dfa130da581b21224a66",
+          "sha256": "c7b6cca00daae80dd05735cf29f0434b98df0462b17c47e86def331ea3f23895",
+          "bytes": 7911442
+        }
+      }
+    },
+    {
+      "asset": "herringbone_parquet",
+      "title": "Herringbone Parquet",
+      "page": "https://polyhaven.com/a/herringbone_parquet",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        3400.0000953674316,
+        3400.0000953674316
+      ],
+      "authors": {
+        "Jenelle van Heerden": "Processing",
+        "Sergej Majboroda": "Photography"
+      },
+      "maps": {
+        "color": {
+          "resolution": "2k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/herringbone_parquet/herringbone_parquet_diff_2k.jpg",
+          "md5": "db8d7a22c17c38b62e536839f52ba037",
+          "sha256": "8305c12adf1da61f4d267611948bfdc9293c9b9915da64e41cc1ab68c0167ff1",
+          "bytes": 3482793
+        },
+        "normal": {
+          "resolution": "2k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/herringbone_parquet/herringbone_parquet_nor_gl_2k.png",
+          "md5": "592dcdc7741f13765bf7bd18398f3312",
+          "sha256": "c7e03fae4aa752ba4524ba703ea78930254ef2a3bf32eb6bbe6e80bf6927c8b6",
+          "bytes": 18984465
+        },
+        "rough": {
+          "resolution": "2k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/herringbone_parquet/herringbone_parquet_rough_2k.jpg",
+          "md5": "0662da93037a89dc2341dfa66602ce31",
+          "sha256": "9fd86e1c5bff348625bab72091d7ea2fa80d197f8e4a5452b378ce8ae0abd9e5",
+          "bytes": 2285252
+        },
+        "height": {
+          "resolution": "2k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/herringbone_parquet/herringbone_parquet_disp_2k.png",
+          "md5": "9d1cc839440ad7dd2a5ca3c9a208f24b",
+          "sha256": "b73453156a33bab35d37abb29925960694b314ece21955338a19a56ce273bbd1",
+          "bytes": 6578146
+        }
+      }
+    },
+    {
+      "asset": "knitted_fleece",
+      "title": "Knitted Fleece",
+      "page": "https://polyhaven.com/a/knitted_fleece",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        266.35669526830077,
+        270.3999876976013
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/knitted_fleece/knitted_fleece_diff_1k.jpg",
+          "md5": "712475d9e6358c001260f6555a7821be",
+          "sha256": "57d7e416b698d02171a260da1a47109fc0f85b232f565d2a42d6d1be416c32e0",
+          "bytes": 887569
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/knitted_fleece/knitted_fleece_nor_gl_1k.png",
+          "md5": "c6992a43b921b034b7f4e70efc8a5bf9",
+          "sha256": "fc25d256f1efe54c51816f55643e0ea5d34a23ce652010922a5d50fda68ed29b",
+          "bytes": 5853770
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/knitted_fleece/knitted_fleece_rough_1k.jpg",
+          "md5": "9122b74fc45c09b132bc6bacb95d3d11",
+          "sha256": "0f82adaf29135b0d0a799d7dfcb2f64e76a9836bbf43d5745fb66330077e2042",
+          "bytes": 959605
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/knitted_fleece/knitted_fleece_disp_1k.png",
+          "md5": "058b659b0d51eece588f8d46e2a38574",
+          "sha256": "da0c153564b076598318180f1d738ccbac11fe2545f4d50eff9ae42dd820871b",
+          "bytes": 1998100
+        }
+      }
+    },
+    {
+      "asset": "lacquered_cherry_wood",
+      "title": "Lacquered Cherry Wood",
+      "page": "https://polyhaven.com/a/lacquered_cherry_wood",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        1000,
+        1000
+      ],
+      "authors": {
+        "Jenelle van Heerden": "Scanning",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "2k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/lacquered_cherry_wood/lacquered_cherry_wood_diff_2k.jpg",
+          "md5": "abffe0901084d6e0ef2455331e08cce7",
+          "sha256": "15728956eae2ae99a4d23e69f94f9690a063477e253c92d04c7109b7702332b8",
+          "bytes": 2694321
+        },
+        "normal": {
+          "resolution": "2k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/lacquered_cherry_wood/lacquered_cherry_wood_nor_gl_2k.png",
+          "md5": "4b435d3ed2487352625f4f1c7cd0c792",
+          "sha256": "335e5e635037c2dd83332dae954fc28bc6ba87bfe80d88b9ecfa465b99e1b035",
+          "bytes": 20562079
+        },
+        "rough": {
+          "resolution": "2k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/lacquered_cherry_wood/lacquered_cherry_wood_rough_2k.jpg",
+          "md5": "ed7d642b352a52dfdde4e60434118a27",
+          "sha256": "e1d7ec1e5d030e764b8bcad07048a7e197fae4498e57c29facc83d726e44a290",
+          "bytes": 2589669
+        },
+        "height": {
+          "resolution": "2k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/lacquered_cherry_wood/lacquered_cherry_wood_disp_2k.png",
+          "md5": "d0150baa5fbb884ce6cb0ce6e0bc045d",
+          "sha256": "8b138b81f2900e95848d9f54dbb09a14a8e6ff47f41f1528b7697094a6d051b0",
+          "bytes": 6024142
+        }
+      }
+    },
+    {
+      "asset": "leather_white",
+      "title": "Leather White",
+      "page": "https://polyhaven.com/a/leather_white",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        300.00001192092896,
+        300.00001192092896
+      ],
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leather_white/leather_white_diff_1k.jpg",
+          "md5": "a580e1c45d806a56d89331f9a549ecb2",
+          "sha256": "4d916dfe89c9d2b88bf52e0c70c6a9798a5c29c8c2fcb6ba1ab7b7ded9ef3ed5",
+          "bytes": 728363
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/leather_white/leather_white_nor_gl_1k.png",
+          "md5": "2ad9cc7795a17c95bf7a82070927539f",
+          "sha256": "b4a323a1249b2d68fc4098f16ac774b2beaec6868290b271143c44dea7890ee4",
+          "bytes": 1766429
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leather_white/leather_white_rough_1k.jpg",
+          "md5": "db1052bac557bb6b03fdde325a853af4",
+          "sha256": "dbae1aeb5f9a2a46f7fe758f38811beb6a109021848462032d9a3cd63f187a66",
+          "bytes": 675426
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/leather_white/leather_white_disp_1k.png",
+          "md5": "a9f7687fc81a455c70a90fa12bb1b90f",
+          "sha256": "c2b07df1d7fc884a009b2e27388f67e13ca8a969a9d0116b0ef9018c175d52c3",
+          "bytes": 1920007
+        }
+      }
+    },
+    {
+      "asset": "marble_01",
+      "title": "Marble 01",
+      "page": "https://polyhaven.com/a/marble_01",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        1500,
+        1500
+      ],
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "2k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_01/marble_01_diff_2k.jpg",
+          "md5": "4eeefea16242cecb3b429ac0c8f88740",
+          "sha256": "d403786171716f86718bdd67eba923d4fb6125c0636bacef0e6a21dd5d623a48",
+          "bytes": 1269188
+        },
+        "normal": {
+          "resolution": "2k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/marble_01/marble_01_nor_gl_2k.png",
+          "md5": "7c77e463fac7e2c2419fa7086cf5a06d",
+          "sha256": "85cd2342c9afb9a49360dfdfd7c9193a35061111e5e1a3a0d83890684f2e54b3",
+          "bytes": 1811923
+        },
+        "rough": {
+          "resolution": "2k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_01/marble_01_rough_2k.jpg",
+          "md5": "c4cf0375d84277c6020bf230823efdcc",
+          "sha256": "1b970e033856c93ee7390d947da5340e101b489fc8c1463354ea9e6655ce039a",
+          "bytes": 281388
+        },
+        "height": {
+          "resolution": "2k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/marble_01/marble_01_disp_2k.png",
+          "md5": "eec1a8d8986065540489bc9e3fcb26b8",
+          "sha256": "d27d667db4e63e49c109f1afe74c00fcc7d9f579af8d611a441380985ab11587",
+          "bytes": 7618283
+        }
+      }
+    },
+    {
+      "asset": "oak_veneer_01",
+      "title": "Oak Veneer 01",
+      "page": "https://polyhaven.com/a/oak_veneer_01",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        1830.0000429153442,
+        1830.0000429153442
+      ],
+      "authors": {
+        "Jenelle van Heerden": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/oak_veneer_01/oak_veneer_01_diff_1k.jpg",
+          "md5": "39a99df4e328d62d74f3122722a64a95",
+          "sha256": "c14681f72f59f17bff568cae7a837641443b607b899f0c279cd64a5638f877a7",
+          "bytes": 641756
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/oak_veneer_01/oak_veneer_01_nor_gl_1k.png",
+          "md5": "f46bbdbec255bcb4f053de220e53153f",
+          "sha256": "662d0514253d80a0b68a882ead3dbdcd5ab389d6e0b00bcf22b0f6baa3158877",
+          "bytes": 5045076
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/oak_veneer_01/oak_veneer_01_rough_1k.jpg",
+          "md5": "a19b44176a078b9ae93314133848c9aa",
+          "sha256": "ca2af5649b628ef05f196793d68cdca874c12ceb6e9ae566976546d9dd5a2604",
+          "bytes": 865194
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/oak_veneer_01/oak_veneer_01_disp_1k.png",
+          "md5": "52003807e36c6b5aacab4503596d81ca",
+          "sha256": "74a3a70f3ce98790182ea8d8a50f74c0eef868c8fcee09264421876122d62c58",
+          "bytes": 478707
+        }
+      }
+    },
+    {
+      "asset": "painted_plaster_wall",
+      "title": "Painted Plaster Wall",
+      "page": "https://polyhaven.com/a/painted_plaster_wall",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        2000,
+        2000
+      ],
+      "authors": {
+        "Amal Kumar": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/painted_plaster_wall/painted_plaster_wall_diff_1k.jpg",
+          "md5": "15ba8c1f63a5ab412b1eabe31728540a",
+          "sha256": "440310f05af089f2c93353167573403cbc3f805948203237b5d26431eeb9e19c",
+          "bytes": 686726
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/painted_plaster_wall/painted_plaster_wall_nor_gl_1k.png",
+          "md5": "a040e68bcbc18ce5f9bb84649c877d01",
+          "sha256": "dfc363188b3290091601337dc1041e491b3fee5becab82f21ea219b783f12e67",
+          "bytes": 5688118
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/painted_plaster_wall/painted_plaster_wall_rough_1k.jpg",
+          "md5": "e076a6360329a2bc18c7397dc50c074a",
+          "sha256": "e0564c297b22ab1cf4ef02a82157b84ce3b92eb4fd49d9c64b7256a8b300af82",
+          "bytes": 354762
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/painted_plaster_wall/painted_plaster_wall_disp_1k.png",
+          "md5": "93566ac87958b2c5c6b25e1c2091ea32",
+          "sha256": "cf68bccc0064d8afdf0a966508094b87c9ad02be01a4fe7ead001696e4cf6dbc",
+          "bytes": 1752906
+        }
+      }
+    },
+    {
+      "asset": "poly_wool_herringbone",
+      "title": "Poly Wool Herringbone",
+      "page": "https://polyhaven.com/a/poly_wool_herringbone",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        270.0788548673393,
+        275.70000290870667
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/poly_wool_herringbone/poly_wool_herringbone_diff_1k.jpg",
+          "md5": "5c0981092ba0129d5951720ea23d50c2",
+          "sha256": "fd889a46f617efd331e522e36b8ad2548e16e1cb018c001872f17537d7666af5",
+          "bytes": 942966
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/poly_wool_herringbone/poly_wool_herringbone_nor_gl_1k.png",
+          "md5": "78757b88a83c1f5b7818790d3a2b009a",
+          "sha256": "f2e3d60088b7416425b6e81c3285507d5c3d9d630e7a28016012a1befd1c04b1",
+          "bytes": 5768966
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/poly_wool_herringbone/poly_wool_herringbone_rough_1k.jpg",
+          "md5": "9f85f667517ee9c7f3cc85214058a7d8",
+          "sha256": "028b4fb92c322a31b5374171f62f43af2cfd6a012748be175fd44dbf1109903c",
+          "bytes": 857426
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/poly_wool_herringbone/poly_wool_herringbone_disp_1k.png",
+          "md5": "95fc380aeb447aab6279fa4913c09dcd",
+          "sha256": "82a4a7db1e461d630104efc82d6ac2364304c487e76ec1d046112fbe6a2fe677",
+          "bytes": 2020913
+        }
+      }
+    },
+    {
+      "asset": "rough_linen",
+      "title": "Rough Linen",
+      "page": "https://polyhaven.com/a/rough_linen",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        270.7081392676629,
+        271.29998803138733
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rough_linen/rough_linen_diff_1k.jpg",
+          "md5": "663db789fb075462b685c1f740e58930",
+          "sha256": "04897d7611d7390ddf5b2c6f7273f448dfc48341fdbd1f4f207fa30b331d7f57",
+          "bytes": 835801
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/rough_linen/rough_linen_nor_gl_1k.png",
+          "md5": "46ebc7a3ca1e8650d7de6b5737b63c12",
+          "sha256": "ebafddfe30e304f9479e1005c800c4b0b2280fd8de9eeb1a96f92f57b999ea72",
+          "bytes": 5653944
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rough_linen/rough_linen_rough_1k.jpg",
+          "md5": "a380b24cc43cff88c39510305ebf0020",
+          "sha256": "734ad6718841a6e296aacaa6e9ee2e1686eed5f62bb8d71c915c5605e162bcb4",
+          "bytes": 1083725
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/rough_linen/rough_linen_disp_1k.png",
+          "md5": "f14e9d5ba191b0bc6f6a56c1c37811f5",
+          "sha256": "78b56241190055fce94238d587bc71504b155c5785ace241b455b256166c24a2",
+          "bytes": 1983815
+        }
+      }
+    },
+    {
+      "asset": "slate_floor",
+      "title": "Slate Floor",
+      "page": "https://polyhaven.com/a/slate_floor",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        2289.9999618530273,
+        2290.0002002716064
+      ],
+      "authors": {
+        "Dimitrios Savva": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "2k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/slate_floor/slate_floor_diff_2k.jpg",
+          "md5": "0ef9a6e817feafbca2d419d3ab8c15db",
+          "sha256": "a50c8f5aa3a78195cc001997dfc7b2ff0aef8fca0d30b0fdab115c03ad949e71",
+          "bytes": 3009643
+        },
+        "normal": {
+          "resolution": "2k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/slate_floor/slate_floor_nor_gl_2k.png",
+          "md5": "d2f4dc98af5b2db3cd254939c20d9b74",
+          "sha256": "608e8b0043099ddd33e43bac6218612bb267e78271515cf6b884ac6dc0fa2979",
+          "bytes": 22102755
+        },
+        "rough": {
+          "resolution": "2k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/slate_floor/slate_floor_rough_2k.jpg",
+          "md5": "3b8284313d476cb7b2c2e9a6bb8c08bc",
+          "sha256": "35b7f070aa4101522e1bf71fe221887d14c548fde1b06e9dc07b63b97c5423ac",
+          "bytes": 3444520
+        },
+        "height": {
+          "resolution": "2k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/slate_floor/slate_floor_disp_2k.png",
+          "md5": "401a629bb24e0018b01d1e1007fb629c",
+          "sha256": "ebd7b02301f482880c25df64a210e81813d67f19fb60040c8eada77b04550619",
+          "bytes": 6704422
+        }
+      }
+    },
+    {
+      "asset": "stretch_poplin",
+      "title": "Stretch Poplin",
+      "page": "https://polyhaven.com/a/stretch_poplin",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        291.0233241569048,
+        280.8000147342682
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/stretch_poplin/stretch_poplin_diff_1k.jpg",
+          "md5": "03f707a3a0367d2cd3fa90b71eec4b89",
+          "sha256": "43d1fa852fea75ef9ccb0832f70df3d717190263f3048c4d26a8ec764af49640",
+          "bytes": 493642
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/stretch_poplin/stretch_poplin_nor_gl_1k.png",
+          "md5": "d67cabb52eb8eb8fde2ea141f2e5c0c4",
+          "sha256": "00a918963b9c30336a55367adb156fe11665ab5f51dc58086c891f2cada68935",
+          "bytes": 5203013
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/stretch_poplin/stretch_poplin_rough_1k.jpg",
+          "md5": "88a1fad107109b61fce5ae316ddb7363",
+          "sha256": "da4e8fd6176241d072616018c0ef8eec58880609658ed103f9f324d2b0331ad2",
+          "bytes": 662992
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/stretch_poplin/stretch_poplin_disp_1k.png",
+          "md5": "cc5157ecc64445b6503e84c113dccf69",
+          "sha256": "b8744de24b65c53b4dfb22280cad1137554f7ed8c8c5cf7997394cbd73afb6a0",
+          "bytes": 1880283
+        }
+      }
+    },
+    {
+      "asset": "terrazzo_tiles",
+      "title": "Terrazzo Tiles",
+      "page": "https://polyhaven.com/a/terrazzo_tiles",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        2000,
+        2000
+      ],
+      "authors": {
+        "Amal Kumar": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/terrazzo_tiles/terrazzo_tiles_diff_1k.jpg",
+          "md5": "12c27a579c2ed49de854b8a86e33647b",
+          "sha256": "462e3e719cda0472a33152523cf5ca2fc660e1c5869348be1609ba3dca12a2ef",
+          "bytes": 1166107
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/terrazzo_tiles/terrazzo_tiles_nor_gl_1k.png",
+          "md5": "6f15863e9728ea32210b114f1e526b6d",
+          "sha256": "b422d25688f2f18d700e517fe37287254b7173e707b8d19c78fd53b08c979420",
+          "bytes": 4070081
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/terrazzo_tiles/terrazzo_tiles_rough_1k.jpg",
+          "md5": "e34bfd2f4fee1b2b9f310a71588aad17",
+          "sha256": "cf0cb8525674adeb7da551ed1846c8c4edfd0377a35c6fe94d5f1cb2142c6152",
+          "bytes": 459022
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/terrazzo_tiles/terrazzo_tiles_disp_1k.png",
+          "md5": "5af5b5b6fa443e0417c180acf31edc19",
+          "sha256": "e434e194ac68849c048d47df3f18ff1c9ed2c6b24a745d9969ea3551c7f7e694",
+          "bytes": 1266394
+        }
+      }
+    },
+    {
+      "asset": "terry_cloth",
+      "title": "Terry Cloth",
+      "page": "https://polyhaven.com/a/terry_cloth",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        367.0535953781794,
+        363.20000886917114
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/terry_cloth/terry_cloth_diff_1k.jpg",
+          "md5": "79084e50ec009738e0bf9c64365a4dfd",
+          "sha256": "8605d028a0109de5f2db5992795581f441b56266f27f7969dca32d30866eb9db",
+          "bytes": 933725
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/terry_cloth/terry_cloth_nor_gl_1k.png",
+          "md5": "7be39c7ba70ea4fa62500b772709bd31",
+          "sha256": "dd1e54538487d9ced88dbe133dffb149856eeab052ed8134e10790d103e620ce",
+          "bytes": 5724580
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/terry_cloth/terry_cloth_rough_1k.jpg",
+          "md5": "1bde1962167b398f060fe9474ed1db0a",
+          "sha256": "5974e1cb44ae7782255f330b46740945ba1cf373ab588728b142169791681abe",
+          "bytes": 907821
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/terry_cloth/terry_cloth_disp_1k.png",
+          "md5": "624f6f0759ae9ed7212eb16642bec79b",
+          "sha256": "db6c115a795e4a8223b93fdd4c06c6d10e59e74226c5bf3be5731e220f328185",
+          "bytes": 1938420
+        }
+      }
+    },
+    {
+      "asset": "velour_velvet",
+      "title": "Velour Velvet",
+      "page": "https://polyhaven.com/a/velour_velvet",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        284.22817052147235,
+        273.499995470047
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/velour_velvet/velour_velvet_diff_1k.jpg",
+          "md5": "fa3a7ef3606bf7591b8f8577992e7228",
+          "sha256": "e6e92d808b3456deb892ff17905f3b44717fcfbcbce9fcf03ad7abcabda799df",
+          "bytes": 735556
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/velour_velvet/velour_velvet_nor_gl_1k.png",
+          "md5": "9301aebfc29e5495253b4cafe4af56ff",
+          "sha256": "0bfa4622e13072494f36ce32d6af5e95b1037eb05e6dac10e39e90aac4154ed1",
+          "bytes": 5045826
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/velour_velvet/velour_velvet_rough_1k.jpg",
+          "md5": "fac679bf7a69501a7402d832667fbc06",
+          "sha256": "82b6f22e9a225af76dc8960dab3ed4a936ad8a8061e9272137c3367af2970952",
+          "bytes": 943960
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/velour_velvet/velour_velvet_disp_1k.png",
+          "md5": "c1cdec4dc2f6bb22a221443eb8b4c7da",
+          "sha256": "9891140a6ccc20c4a138da706889eeefd0932185537f06e2275b034bba9c2b1d",
+          "bytes": 1749217
+        }
+      }
+    },
+    {
+      "asset": "waffle_pique_cotton",
+      "title": "Waffle Pique Cotton",
+      "page": "https://polyhaven.com/a/waffle_pique_cotton",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        280.787176718274,
+        276.8000066280365
+      ],
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/waffle_pique_cotton/waffle_pique_cotton_diff_1k.jpg",
+          "md5": "35504804fc3859dd00cae542c59b0f72",
+          "sha256": "aefa6db3ee7f619f6ffa84ce7093af958faa15d457cb694e7dc540e0524561a8",
+          "bytes": 764042
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/waffle_pique_cotton/waffle_pique_cotton_nor_gl_1k.png",
+          "md5": "e762f27d61a1ba10cf5f90bbaa076497",
+          "sha256": "f429590dc8ccc98b5432f44c878c5c2ec0238e9ac3062c6a40b7dc6794fbecc0",
+          "bytes": 5461199
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/waffle_pique_cotton/waffle_pique_cotton_rough_1k.jpg",
+          "md5": "a7724b64eb4f63603624463d7a27b980",
+          "sha256": "e7c5d225ddfbfcc386cea0cd5f16605f1af8ff3b84c7289344c6f11c5a9b3186",
+          "bytes": 864544
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/waffle_pique_cotton/waffle_pique_cotton_disp_1k.png",
+          "md5": "d92fdbf58ada2921aefd89dbde794de4",
+          "sha256": "2b956d5d6d3f5c7c79856c1ecbcb6b4e4b6c098d0b416adbf1f78f18be748c04",
+          "bytes": 1830766
+        }
+      }
+    },
+    {
+      "asset": "white_maple_veneer",
+      "title": "White Maple Veneer",
+      "page": "https://polyhaven.com/a/white_maple_veneer",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        1000,
+        1000
+      ],
+      "authors": {
+        "Jenelle van Heerden": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_maple_veneer/white_maple_veneer_diff_1k.jpg",
+          "md5": "33f613aa2b8f215f390e897165948b9c",
+          "sha256": "0cdcb6d726ca7e6039ab0eeb2b1828a0ef188b43c2370972cf6eebeaff76aaa0",
+          "bytes": 443279
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/white_maple_veneer/white_maple_veneer_nor_gl_1k.png",
+          "md5": "f87d9a09c774965b3ca6e87062cc8d9d",
+          "sha256": "18d3b27c04e358ffffc0db231fe5c4f3250832ea1bdcece7f60f1892396043d7",
+          "bytes": 4309857
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_maple_veneer/white_maple_veneer_rough_1k.jpg",
+          "md5": "cae64b97e4d49ed4212f692eb2cf560e",
+          "sha256": "6bacc0bae40c52759e91d77555baad27f9e8cb2bec471d755726262539e6df02",
+          "bytes": 721797
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/white_maple_veneer/white_maple_veneer_disp_1k.png",
+          "md5": "0790bb2413992b71fab841336fa9db2c",
+          "sha256": "3279a9d301b59d57b10500b3141b4406c7f2fda0b16735cb768681a69a4695aa",
+          "bytes": 1216898
+        }
+      }
+    },
+    {
+      "asset": "white_plaster_02",
+      "title": "White Plaster 02",
+      "page": "https://polyhaven.com/a/white_plaster_02",
+      "license": "CC0",
+      "license_url": "https://polyhaven.com/license",
+      "dimensions_mm": [
+        1000,
+        1000
+      ],
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "maps": {
+        "color": {
+          "resolution": "1k",
+          "source_channel": "Diffuse",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_plaster_02/white_plaster_02_diff_1k.jpg",
+          "md5": "7b10c2686bcfd76d1f309a20fd06b57e",
+          "sha256": "a1ebbe091bd1ae93d2abd5de8d69f9003a8d0ee6532bcf9a87c2492c97051f23",
+          "bytes": 527219
+        },
+        "normal": {
+          "resolution": "1k",
+          "source_channel": "nor_gl",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/white_plaster_02/white_plaster_02_nor_gl_1k.png",
+          "md5": "576d036eb85d0887c7613f8d3f5e13df",
+          "sha256": "36ac2eec35a5678eda0c1ccfd81f6ab8a2e2fed0ca3e77d6e1d44e372e130450",
+          "bytes": 6075625
+        },
+        "rough": {
+          "resolution": "1k",
+          "source_channel": "Rough",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_plaster_02/white_plaster_02_rough_1k.jpg",
+          "md5": "8b28f263360b8c4ddbdc4f7c650c4eeb",
+          "sha256": "4ff1fe957cd161b07f721fe6c28a9459c8c2e8ec65627a26c16e483a07c80d85",
+          "bytes": 295900
+        },
+        "height": {
+          "resolution": "1k",
+          "source_channel": "Displacement",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/white_plaster_02/white_plaster_02_disp_1k.png",
+          "md5": "e3f8b9b4b78ab512f6bf94eb32f6a6a8",
+          "sha256": "86c8d78e9e529bb9db53a3ed7d6ad2aec8db362fe85e7a3602ec9fd7b6e20661",
+          "bytes": 2142823
+        }
+      }
+    },
+    {
+      "asset": "PaintedPlaster017",
+      "title": "Painted Plaster 017",
+      "page": "https://ambientcg.com/a/PaintedPlaster017",
+      "license": "CC0",
+      "license_url": "https://docs.ambientcg.com/license/",
+      "dimensions_mm": null,
+      "dimensions_note": "Provider does not state scan dimensions. Physical repeat scale estimated from photograph and in-game comparison, not represented as a measured scan dimension.",
+      "authors": {
+        "ambientCG": "Height-field photogrammetry"
+      },
+      "creation_method": "Height field photogrammetry",
+      "source_package": "https://ambientcg.com/get?file=PaintedPlaster017_1K-PNG.zip",
+      "package_sha256": "b03f902257f07d1d07963e20c59ab4998c394a801b3929ebbd2fd3b5e2737407",
+      "maps": {
+        "color": {
+          "resolution": "1K PNG",
+          "source_channel": "PaintedPlaster017_1K-PNG_Color.png",
+          "url": "https://ambientcg.com/get?file=PaintedPlaster017_1K-PNG.zip",
+          "sha256": "d974cb15b5aa31c19a08d383fdda06036dad60fb0c5f888d111efebfb3172244",
+          "bytes": 573165
+        },
+        "normal": {
+          "resolution": "1K PNG",
+          "source_channel": "PaintedPlaster017_1K-PNG_NormalGL.png",
+          "url": "https://ambientcg.com/get?file=PaintedPlaster017_1K-PNG.zip",
+          "sha256": "4f769e50d57823a8105cdbe4893ca071b4970090f2baaca1bdfb72a49f7b835f",
+          "bytes": 2950330
+        },
+        "rough": {
+          "resolution": "1K PNG",
+          "source_channel": "PaintedPlaster017_1K-PNG_Roughness.png",
+          "url": "https://ambientcg.com/get?file=PaintedPlaster017_1K-PNG.zip",
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "bytes": 190187
+        }
+      }
+    }
+  ],
+  "materials": [
+    {
+      "id": "base/paper",
+      "source_ids": [
+        "decrepit_wallpaper",
+        "game-original/paper"
+      ],
+      "physical_repeat_metres": [
+        1.06,
+        1.2
+      ],
+      "recipe": "Retain floral printed wallpaper; photo-derived cellulose/drift, faint old discoloration, no wholesale tearing. Normal is unit reconstructed; low-frequency tint survives intact.",
+      "game_maps": [
+        {
+          "path": "base/paper.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 1095138,
+          "sha256": "667a9717b970200b303e6ab0bc51b0af515f3cab78528f4ee1c212833fbae627",
+          "source_png_sha256": "699e5162969abe1d4eb3b1fe473354c387cc47b1c6444088dff90adfc1772e9f",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/paper_n.png",
+          "kind": "normal",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 1252705,
+          "sha256": "d788f0f443bb4b71bc44360dbfe8d840f873f9236fa6c5f1d94e99cbd292df5d",
+          "source_png_sha256": "16d07daf2024932cc69ec8caff476ca95ed4f9fca66194fb205f89e3cac50934",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/paper_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 61852,
+          "sha256": "c25b1854282d193b0f9e3fe07e60e554f9ecd2d7c91ca920466ed926faa41494",
+          "source_png_sha256": "55d1cb95b7395011ebf12330bd1fb5c0174cc64691628eec85a183a0fa9f6976",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/lime",
+      "source_ids": [
+        "white_plaster_02",
+        "game-original/lime"
+      ],
+      "physical_repeat_metres": [
+        0.83,
+        0.83
+      ],
+      "recipe": "Preserve original slightly aged lime paint and match real indoor plaster low-frequency micro mottling; old stipple/roughness survives.",
+      "game_maps": [
+        {
+          "path": "base/lime.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 375060,
+          "sha256": "a2a69252d7554f3bc5ee64179f55618460547d1f58f5e12229ee38abff90814a",
+          "source_png_sha256": "6d5abbf635a6e11bc2e0f702215efe21d0cf1f6b8c5e7e66b9d4f57f1bbb0b7d",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/lime_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 796406,
+          "sha256": "7525ce220b785fcb902d5b4dc96ccff504ab4030608f171346756f36c8189d6c",
+          "source_png_sha256": "2c686130160f092385d8b4728fc03275034f33f5b37db7c6c55d1b165ba8887b",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/lime_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 53137,
+          "sha256": "e0753680fbef0c245431f59c7b06008cc103e594dbd7674058118967a17fe034",
+          "source_png_sha256": "3debc897256f901a01ea71e5ea5c4ccce6ee8aa76999fa060aaf14addcc6edd6",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/paint",
+      "source_ids": [
+        "painted_plaster_wall",
+        "game-original/paint"
+      ],
+      "physical_repeat_metres": [
+        0.75,
+        0.75
+      ],
+      "recipe": "Lived-in enamel/paint retains original rust flecks and small chips, including original fridge age marks. Photographed plaster roller response only.",
+      "game_maps": [
+        {
+          "path": "base/paint.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 300110,
+          "sha256": "5f651c845f8fb24e7344b782f7fadcd45cf632429422affe3cfefb3d74bd58f7",
+          "source_png_sha256": "6173f108bc67f0f95f30326638d855d30b4706c72f8cdb6789a559feaa9b8651",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/paint_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 330973,
+          "sha256": "0bbb716e17bb3acd56d40abc3ac81404cd6fb759fd76e7cee38d159553e82b84",
+          "source_png_sha256": "88c3d372c1106f31492f7716922f276f238bc22158c717c8c2e033c41f5f384e",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/paint_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 65044,
+          "sha256": "cead0f335cc41ab9a892ad8d094a5cc3dfa53bc4fdab38d6375e8c218e9e48d4",
+          "source_png_sha256": "53220f57ba7f6d45190d938816368ff8108642263a3020b26263b081227db3a8",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/batten",
+      "source_ids": [
+        "herringbone_parquet"
+      ],
+      "physical_repeat_metres": [
+        3.4,
+        3.4
+      ],
+      "recipe": "Full 3.4m herringbone photoscan; higher plank-to-plank contrast and warm aged varnish, relief and finish variation physically independent.",
+      "game_maps": [
+        {
+          "path": "base/batten.webp",
+          "kind": "color",
+          "dimensions": [
+            2048,
+            2048
+          ],
+          "bytes": 5876978,
+          "sha256": "9f8ae5503372d361d1201106ec6392bffea7b8521516ca91bd9468384053d354",
+          "source_png_sha256": "bc7c070ff4c627d45e74ff28e3dd806af7ee2251565dbb51db7a9bb7e978ea2b",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/batten_n.png",
+          "kind": "normal",
+          "dimensions": [
+            2048,
+            2048
+          ],
+          "bytes": 5469389,
+          "sha256": "7548d89270833af979c67f91b9ddf08c10799f8c209df04a41a5d20f38bf23ca",
+          "source_png_sha256": "0557714477b13d1d398aad5cb70d3bd5ef937777a33ece1941c211b14b980930",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/batten_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 304325,
+          "sha256": "d45ce69072adb7efe4477308935c5d6d25d36158c5778c5512a6336f3892f283",
+          "source_png_sha256": "1383bae96eaeb202d2eeb033e3abc4b889957d04d44585bf1522c3ca6cb1c122",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/lino",
+      "source_ids": [
+        "terrazzo_tiles",
+        "game-original/lino"
+      ],
+      "physical_repeat_metres": [
+        1.44,
+        1.44
+      ],
+      "recipe": "Original embossed vinyl geometric print enhanced with seamless actual mineral flecks/scuffs but not tiled grout; real floor age in roughness.",
+      "game_maps": [
+        {
+          "path": "base/lino.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 1172112,
+          "sha256": "def9b19402a08b465be0a9405875aa6db8818c5c72edecb6156bd53bef2bf861",
+          "source_png_sha256": "0208f088b4facfd3b1b98acc91b46ed4561c4768996733f13f6e0d6c90fde981",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/lino_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 427887,
+          "sha256": "592550694f57a16aa86f2d871998389493d2fd66275ebc8973c4871cf00d1e44",
+          "source_png_sha256": "6d9654eb3fc238a1262844b5b20b133cf9329cf9b9f2e9dda0d4f23beab9384b",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/lino_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 97198,
+          "sha256": "9bcf11cf9e1a6e6401704e7c1f562eca9b8d821d2f822195290dbddce0034a42",
+          "source_png_sha256": "f4fe22a8e3b242d439487c997525573666ef9da170d91c1b9e9ff65fee6da9cc",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/ceramic",
+      "source_ids": [
+        "floor_tiles_08",
+        "game-original/ceramic"
+      ],
+      "physical_repeat_metres": [
+        1.2,
+        1.2
+      ],
+      "recipe": "Existing mint glazed square tile layout, sharp original grout and chips; subtle photoscanned tile-face microvariation. Satin glaze and rough grout independent.",
+      "game_maps": [
+        {
+          "path": "base/ceramic.webp",
+          "kind": "color",
+          "dimensions": [
+            1536,
+            1536
+          ],
+          "bytes": 1166928,
+          "sha256": "50df99eebadc49f4b1239ed7c470db8602a5ff4e21cada712bced622ceaef994",
+          "source_png_sha256": "df84aab7fba0b21680d2ba43dcaf021cbe4508c94735547ef9b7fa0abe6c22b2",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/ceramic_n.png",
+          "kind": "normal",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 998234,
+          "sha256": "0dad9b9bf93de2c8c52c354637b8a08deed228d53c306f8bd7d7c2596db8897d",
+          "source_png_sha256": "08859b13364710966dcf12d141a454f28bde3b0e81281f5d158c22e2b6845ccf",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/ceramic_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 116051,
+          "sha256": "615d7012e80a8198bc6af18848d2e80190e4fc5c8860805b1307843eb3d11f73",
+          "source_png_sha256": "df4e5052fab8a8c807da084dd9d051e9d9fb89b4fdbfac54bc14b8fd5ab4d3f6",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/veneer",
+      "source_ids": [
+        "oak_veneer_01"
+      ],
+      "physical_repeat_metres": [
+        0.64,
+        0.83
+      ],
+      "recipe": "Natural oak pore/grain grade to support historical birch/oak/cherry dye lots; vertical grain, no synthetic sine waves.",
+      "game_maps": [
+        {
+          "path": "base/veneer.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 499570,
+          "sha256": "d603739e807c47af14d47dc3ba24aa6d0743717f591fba9b99c7f99dc9a978eb",
+          "source_png_sha256": "58df9af841a9d315b13783418dfa6932a21a70eae480b8e618538cb1f9002563",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/veneer_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 422597,
+          "sha256": "e1f6d2a604a3184eb1f8815c90353bf007ac8fb01c01bd7532e26575bf8358e2",
+          "source_png_sha256": "0b26218a166bbaa08196e4e8208f1dcbfc034c482832a83f3d3175608fed77c0",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/veneer_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 83632,
+          "sha256": "91897aab53851514551c96fd90e210ee6f78213b23653620501226a34f3f375f",
+          "source_png_sha256": "f36ab401b548df0e7a199e3b141d9d2be2ffc97c51b1a7c53d53267979cf7d59",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/cloth",
+      "source_ids": [
+        "rough_linen"
+      ],
+      "physical_repeat_metres": [
+        0.27,
+        0.271
+      ],
+      "recipe": "True woven flax relief at actual 27 cm textile scan extent; neutral dye under game tints.",
+      "game_maps": [
+        {
+          "path": "base/cloth.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 175848,
+          "sha256": "9eab48e65e6f9943bc960d36063e5ba529c2cbd794eadb97455b4f2bbaaf4ada",
+          "source_png_sha256": "e230cd0f36bae656dd80bc122d9a62b736100c9189ed0999222e2f607167fd76",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/cloth_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 430071,
+          "sha256": "9c3e4e45c8b9a0a39984582f6877d30a4a4347cba92af18e26e650af1e441069",
+          "source_png_sha256": "9945b4bd262b45108e23360f7831953f31d23b73c431ce7093d20ca7e0838f3b",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/cloth_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 33704,
+          "sha256": "a624c04a1b9233d3210ea0b4e3e763ca25ab927f50d7ba669c4d3b128c84a111",
+          "source_png_sha256": "b6c1a7a1732f27585648e5951e80f2e10b17148f2dac3b06303e470b27f5decb",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/kilim",
+      "source_ids": [
+        "dirty_carpet",
+        "game-original/kilim"
+      ],
+      "physical_repeat_metres": [
+        0.96,
+        0.96
+      ],
+      "recipe": "Preserve existing woven rug motif; real pile fibers and compressed roughness, not a synthetic flat pattern.",
+      "game_maps": [
+        {
+          "path": "base/kilim.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 712276,
+          "sha256": "cd58dc81eb34a41f0392980ff2292cbfe241c1bdea758acd2229d0dfc6ff9ede",
+          "source_png_sha256": "7c3361b72152177688026079b928fc9fa5d752b0d9217d9720dad04987272a1d",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/kilim_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 1064598,
+          "sha256": "28d52d18800aebe4367fa3cbc8a7f209ed6675908e4ddce38d92b6a9df24aa88",
+          "source_png_sha256": "33442c3150cf384e12f099f3c60bd271cd4d28e2406feb23de01df9d90c056e7",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/kilim_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 28723,
+          "sha256": "62c001f0cd6a5f8760c20fce2ba43b673086f2f06a2ebaf0a233fafa59f5e5d2",
+          "source_png_sha256": "7698aecf2bbaf9337a6eefa428adfc37e95e8dafe8f43979660972229e511395",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/paint",
+      "source_ids": [
+        "PaintedPlaster017",
+        "painted_plaster_wall",
+        "game-original/paint"
+      ],
+      "physical_repeat_metres": [
+        1.0,
+        1.0
+      ],
+      "recipe": "V7.1 native-verified clean interior paint: genuine crack-free square photo crop repeated twice at physical finer density. Lower relief and microcontrast eliminates coarse stipple while retaining real roller texture and the original V6 mean/tint, with restrained inherited low-frequency character. No synthetic noise, no baked light.",
+      "game_maps": [
+        {
+          "path": "middle/paint.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 212136,
+          "sha256": "c7f703f66901ba886140558a36d400031a9eca044a62d26006aae264ab2c8cbf",
+          "source_png_sha256": "36452587ffd15a28f233f9a1e033ec08efde678917d7b2a980e745cb02ef3779",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/paint_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 298530,
+          "sha256": "6b64154e80f0967016ac52178ba413327d1f07eca51a09633fc78817f051351a",
+          "source_png_sha256": "4cf74ea31e5287675369bdf047f82b2f83c61a3732d4fd6323cbddf8ce02354e",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/paint_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 33844,
+          "sha256": "a3ab3d74b2b5e7a2dc61e04f52311073bb8b957cac842d5bfcbfb2842866702d",
+          "source_png_sha256": "5763fc6cc734c5583e9fe304779c76d59183617489b159e891a96093f59fdc30",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/oak_plank",
+      "source_ids": [
+        "oak_veneer_01",
+        "game-original/oak_plank"
+      ],
+      "physical_repeat_metres": [
+        0.24,
+        1.53
+      ],
+      "recipe": "Real oiled oak grain with visible mid-frequency figuring, preserving signed board variation and physical .24 x 1.53 UV policy.",
+      "game_maps": [
+        {
+          "path": "middle/oak_plank.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            1024
+          ],
+          "bytes": 390654,
+          "sha256": "cfb63f815cb24e94e0d674986c0a207fc3350c66bbfd23ea460902e751de0201",
+          "source_png_sha256": "f9e28c15f86eae147c115f6dd2ea8b50051c349363f3307f7bfabd6463557515",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/oak_plank_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            1024
+          ],
+          "bytes": 457067,
+          "sha256": "bba03a76145e0e1eac9ceb388594a8cb58fc8fc29e32e6fb9336f3bb0943d7f7",
+          "source_png_sha256": "bd5d2b561e7870df8d072295d9267107168fd6d1b0449bd3e92ca2341b8a02d7",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/oak_plank_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            512
+          ],
+          "bytes": 74892,
+          "sha256": "ebaf990b62e60904fd16e4478beb09551580731169bccb566004e0583271592e",
+          "source_png_sha256": "b0242440267d273c8ff72d8f8fc86d1616f2cc6b66e76ed288cf936ec5a33255",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/oak_joinery",
+      "source_ids": [
+        "oak_veneer_01",
+        "game-original/oak_joinery"
+      ],
+      "physical_repeat_metres": [
+        0.7,
+        0.7
+      ],
+      "recipe": "Authentic oak cabinet grain and natural pore/figure, retaining the original wood-dye depth; door panel shape unchanged.",
+      "game_maps": [
+        {
+          "path": "middle/oak_joinery.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 443602,
+          "sha256": "4951518b22f7c226c972ccf5468b24c62e088d45ec8f86be9682f5ec20777afa",
+          "source_png_sha256": "3a50a5395441a2575e84cd81fb6bc67d3545df71ef4e6baca173c2eed43c24ad",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/oak_joinery_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 490341,
+          "sha256": "b34ee2a1794f91fd82d4c4c64e7200d74d79a0185e0da5805db5adc7f2b61d02",
+          "source_png_sha256": "386957f75a9fc59d99313ed7b53ca5f8a67a13a69d547502ecbb863dcf51ae4c",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/oak_joinery_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 82852,
+          "sha256": "d968e50a8420455bfd99222be638482e3b966a57166d5c531c3f78fef5cad362",
+          "source_png_sha256": "3079df56b091a985dc1ddc8cb182b607f99e7e1712978e4aca7278d389fe2429",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/porcelain",
+      "source_ids": [
+        "marble_01",
+        "game-original/porcelain"
+      ],
+      "physical_repeat_metres": [
+        0.62,
+        0.62
+      ],
+      "recipe": "Clean matte ceramic with mineral variation from inside real marble square, original UV finish and no duplicate grout.",
+      "game_maps": [
+        {
+          "path": "middle/porcelain.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 245268,
+          "sha256": "74faa468c378fb05fc08ac7c68eb0f8fc7cc5d0c50c8b74ff57428defdc67352",
+          "source_png_sha256": "93677c5a160840c059e89f7aa0d39a1cc853af729ce1fda19885fab21dc51936",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/porcelain_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 196141,
+          "sha256": "33b1f509a63ba7d86802247297ae9acc3ac6242e3ef9ddc040fa11ccc0201c38",
+          "source_png_sha256": "77ab9179897f867ba4ca8fdeb18248c17bc9ad4e1fe86ffb282f005576827be0",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/porcelain_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 53145,
+          "sha256": "8cce4b3f410c67ba0bee6dfc38929849885899d9d0928f00160d4103e0f748ce",
+          "source_png_sha256": "bc59fa95c785fec258bd1f47bd02001dd91c6d38272e066fb88f95a28c6fd23b",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/counter",
+      "source_ids": [
+        "terrazzo_tiles",
+        "game-original/counter"
+      ],
+      "physical_repeat_metres": [
+        0.45,
+        0.45
+      ],
+      "recipe": "Honed quartz-composite, fine mineral chips from a real terrazzo face, polished not sandpaper; previous low frequency counter grade retained.",
+      "game_maps": [
+        {
+          "path": "middle/counter.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 132096,
+          "sha256": "4b6fdb50ae18567c85f6ee4dcf5e5a03f1c0d5aecac2aaafefe35ae299d62034",
+          "source_png_sha256": "68f846a946380d4b1a734e684757ccce8f9aac0f2c2b841c67848a5b5d8d5a34",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/counter_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 259223,
+          "sha256": "ad37e5baf1c3a4f3fe82367ee877511669e09ca6cc232ff3bf484f2be5a5c77c",
+          "source_png_sha256": "970e48d00f7f345e8d6f0385bcc16781786b3dae3363d8324090f84c894f8202",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/counter_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 50202,
+          "sha256": "c299a77148644bc239f25ca525c6d03e78b10f25b171333e5d8326921144c5e2",
+          "source_png_sha256": "588aafcb2351f1fd33324e110271d24c4b6d8b9575e8349398dde6192514da45",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/laminate",
+      "source_ids": [
+        "blue_metal_plate",
+        "PaintedPlaster017"
+      ],
+      "physical_repeat_metres": [
+        0.32,
+        0.32
+      ],
+      "recipe": "Smooth semi-matte painted HPL/lacquer cabinet finish analogue. Clean real photo micrograin, exact preceding mean albedo and original green/cream tinted palette, fine surface relief and restrained roughness for realistic grazing highlights. Reference IKEA BODBYN low-gloss painted fibreboard. No stains or heavy wood grain.",
+      "game_maps": [
+        {
+          "path": "middle/laminate.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 100852,
+          "sha256": "3a5318df164257cd110a6d3c381949bfcc971c67aa524dd387aac7918375bea1",
+          "source_png_sha256": "dc5e9b3feb4861e7813d48b3111104b15535d539857125003536e959d203ac52",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/laminate_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 127041,
+          "sha256": "5f0da999d7ce352839dc8f2f9d9fbc8125772ef6fe8aa9db2e8a05b90196a84d",
+          "source_png_sha256": "32bf7b5d29e1bdba8a16373d14cc177f42738604cf138959059584a892a0c370",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/laminate_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 32079,
+          "sha256": "b7b57d9dc348c1cfb0b61ebd28bcd3b853a499de72daee406e9ebf854755d6e0",
+          "source_png_sha256": "23b9ec9fb3d31c17963fb36517f5f40bfc2363a12ceaa2648d69bd03af40f29d",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/cloth",
+      "source_ids": [
+        "rough_linen",
+        "game-original/cloth"
+      ],
+      "physical_repeat_metres": [
+        0.27,
+        0.27
+      ],
+      "recipe": "Clean warm ivory upholstery and cotton pillow dye: 40% of original low-frequency variation, physically measured flax fiber/normal and fabric roughness. Soft but not dirty or plastic.",
+      "game_maps": [
+        {
+          "path": "middle/cloth.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 240834,
+          "sha256": "84a3d2375f127efb7434964c7a4b379373bfec18106ddb5bcf90ddf4ebd5fd23",
+          "source_png_sha256": "95a151226c703b63043b31b2fa99a2cce4f4704709a5d75dcd1fb9cf239099f8",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/cloth_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 969852,
+          "sha256": "d55ae7e7c2533f7787169177e5c24e15ee3576fbd7780a4d6fb6cfe064e96764",
+          "source_png_sha256": "985d548007ef88181c3ae93d8ea52dade2a955fc8e0dbe023a3fae98c1504145",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/cloth_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 87490,
+          "sha256": "53f90f58652540687dfcc431ddd43bc2f2febb7fc062452d267e452416a3454a",
+          "source_png_sha256": "b48b4eed609ccbfd28af5ef310ec760f7a48095c5f9080f3af92441a344995a3",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/linen",
+      "source_ids": [
+        "stretch_poplin",
+        "cotton_jersey"
+      ],
+      "physical_repeat_metres": [
+        0.291,
+        0.281
+      ],
+      "recipe": "V6 clean Middle pressure pillowcase and sheet, physically measured poplin/cotton-jersey weave, no legacy cloudy albedo or normals. Existing vertex tint and geometry remain exactly as original. Matte iodine-free warm ivory.",
+      "game_maps": [
+        {
+          "path": "middle/linen.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 308364,
+          "sha256": "646d92fbd736c1ded8c2b69a4dee9265fdf8402008ebfbd3cfd90b837251896e",
+          "source_png_sha256": "63236ae8fd0cfc5a09e4ecc32c3fbd936fd45e3af0c0e5f8630ca6fa7ffa224b",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/linen_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 637586,
+          "sha256": "ec7e27b1d9babc1725f8e11bf1f050802bb2e16b86f34c6c1e515f28db73edd3",
+          "source_png_sha256": "a9979ca97e5f5d04d99193450efccece054198d3a450b1179f5e3bc34e1c9c3a",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/linen_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 67423,
+          "sha256": "13cf071a92f9463b7259ee7d3534640da44cc3c5dd0613270857debbe22aaf5d",
+          "source_png_sha256": "fa3ed3d0c25613387f7826468374df6688245177d2b88de2aea4eda78281d8ff",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/curtain",
+      "source_ids": [
+        "rough_linen"
+      ],
+      "physical_repeat_metres": [
+        0.27,
+        0.27
+      ],
+      "recipe": "Woven curtain fibers/fold response; no baked cast shadow and no change to curtain motion.",
+      "game_maps": [
+        {
+          "path": "middle/curtain.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 445522,
+          "sha256": "b36f4e83b505becf7ecfd894a9cb2c5f08b4a5ce90fc78629c7e1bf10cc081a9",
+          "source_png_sha256": "227599477d6c2ad2669b06c3311d54f649b67dad849056fd97dfdf82c6e7c143",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/curtain_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 930070,
+          "sha256": "4c1843fbcdef7c39a1bf1655910964d265429f8317ed8645360d91c0d4ec9972",
+          "source_png_sha256": "b0b20d9ce7acc4f093739002c6e2a142e97cf78420c7f730f509300bba00e89b",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/curtain_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 34436,
+          "sha256": "327a0ca2281d6ab061a1bccfba466298c31ff5fa5fff435dacc9f4394fac9f22",
+          "source_png_sha256": "c433906d6e649af66d8fbe664c5edeba1ca124feb21dc2c4f5866886d98b8555",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/quilt",
+      "source_ids": [
+        "waffle_pique_cotton",
+        "game-original/quilt"
+      ],
+      "physical_repeat_metres": [
+        0.28,
+        0.28
+      ],
+      "recipe": "Retain existing quilt dye/print and actual geometry, add measured waffle/knit micro relief and roughness.",
+      "game_maps": [
+        {
+          "path": "middle/quilt.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 513390,
+          "sha256": "f7c12d2febb98485c6364e78823e09236debc66a1da2dceab4483a008dd3172f",
+          "source_png_sha256": "441a48f9df9b9e48b2b06f4630ea319160ece4db2f0e8b555628625636d82d14",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/quilt_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 834365,
+          "sha256": "410c4051d6621fef6c3cf18c718487a1d1541c046e81513f1b14ba322cace3e7",
+          "source_png_sha256": "4fe47d6934afae0df5a54ac92406bca50dc25a3fbb450d7dacb4033da47d7c49",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/quilt_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 15601,
+          "sha256": "1dfc0ef04c0b6ef829fdc78d9d606115c37c08ea4094cd0fc94e6250c95de5ef",
+          "source_png_sha256": "588f694d7b8f8e26da4b81dcbcafd92b23f9518d891d29c4bc9e72fa421292e1",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/mineral",
+      "source_ids": [
+        "painted_plaster_wall",
+        "game-original/mineral"
+      ],
+      "physical_repeat_metres": [
+        0.85,
+        0.85
+      ],
+      "recipe": "Preserve authored calm room color with real subtle plaster pores and visible low-frequency roller grade; high remains cleaner than Base.",
+      "game_maps": [
+        {
+          "path": "high/mineral.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 371732,
+          "sha256": "e4e8bb7f5d4dda4f537335dd3a81435af5cb1a653fbb474ccba0a71a8fa578bd",
+          "source_png_sha256": "f06ab8e01bdcaff7274abfd4a089aec8cfd6cd44c97d31e012d15bcb673b554e",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/mineral_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 634656,
+          "sha256": "f4045bb30db4c2a91126e8871336d5e549a547e51e0f19d944239893efbd6f1d",
+          "source_png_sha256": "9bf2a28d99da2d466195e41d23b4554ca9a8a38d224b92f84e5d7db8017c6fee",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/mineral_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 65197,
+          "sha256": "da60e732e65761b2372ace07da26cdcc2050d996efb949e6f429ee898548345c",
+          "source_png_sha256": "c38979ac28ee5ee6cf32b0a216f7f2273553f8f78ae910b20260fed79ecf32bb",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/ash",
+      "source_ids": [
+        "ash_veneer"
+      ],
+      "physical_repeat_metres": [
+        1.0,
+        1.0
+      ],
+      "recipe": "Photoscanned natural ash grain. Actual wood texture length preserved, no baked AO.",
+      "game_maps": [
+        {
+          "path": "high/ash.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 1055982,
+          "sha256": "5f343eefbd84c4e2ea985a4933852388f04670ac5ddca835f3f50eddaa2addb7",
+          "source_png_sha256": "524b763c5bd59cc48005a6d7ee7cd06501161095a741fef2e5915e7421624239",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/ash_n.png",
+          "kind": "normal",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 749088,
+          "sha256": "78395a1c7d6a03b71b3693aa3d15f0abecacbd57705d63574b1fa3f6786b315c",
+          "source_png_sha256": "fb30fa573c2db1d49a00cf72669eef9f25f64315192858ef3d567d6b36bca3d5",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/ash_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 131662,
+          "sha256": "0f4658e24c3cf15283bed564c60598fe1b7488273a00a8cbeabf0da7bb159a2c",
+          "source_png_sha256": "28295c463f499b5cc6812e30e32e4c70fa666685380bab7ba1f14ad02ccda7e2",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/floor_oak",
+      "source_ids": [
+        "oak_veneer_01"
+      ],
+      "physical_repeat_metres": [
+        0.85,
+        1.65
+      ],
+      "recipe": "Long oak stave with physically scaled vertical fiber; individual flooring objects keep their measured seams and color variation.",
+      "game_maps": [
+        {
+          "path": "high/floor_oak.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 625702,
+          "sha256": "d410ac06b9c7cd2ee0b3f7004f5c3d71359b8f202d6b4e7d4b39e1357b2b7097",
+          "source_png_sha256": "6aab35808752283bf6ee83a90410b00ad0bec634efa3aad4de35d3a10b4e8901",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/floor_oak_n.png",
+          "kind": "normal",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 570248,
+          "sha256": "70ba2f8169545bbd96680fbe52d37edf7e3f93ee3973c15b32e4de8220915963",
+          "source_png_sha256": "ab69efb63172f88ac682eb523e7cb14a27151a46c3a6081d0a869770486d6600",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/floor_oak_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 133954,
+          "sha256": "1b403b75171ce1392f9405a1b42e37780086168312490883e72233736cebfb06",
+          "source_png_sha256": "d75e5c7198a8e8a1f897b20ef90c668bae1bde4e016163d445152bb6e805962a",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/walnut",
+      "source_ids": [
+        "american_walnut_veneer"
+      ],
+      "physical_repeat_metres": [
+        0.72,
+        1.1
+      ],
+      "recipe": "Actual American walnut veneer, warm stained dark cabinetry, realistic narrow pores and satin roughness.",
+      "game_maps": [
+        {
+          "path": "high/walnut.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 965992,
+          "sha256": "5b28648c228bbbc978cc2f6260cf1712d369a0d02060fdf17472248f7f38a1cc",
+          "source_png_sha256": "0d9e1801d7cdd13a43eaf94223e4f0f328124706cfb4f364f70ecbf698b23a5c",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/walnut_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 373150,
+          "sha256": "ae34ecb5f99d3c5713aab335498a26e332892c90d57e6d12a922292f8fc2e96b",
+          "source_png_sha256": "ab1ea307764181b15696b109d83ed0e18be4cfaa74945f487e0b58115e995229",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/walnut_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 72789,
+          "sha256": "1b516b8a55bc1c72b75a5b928b10905f163975e49fa811c189ce915090f3b778",
+          "source_png_sha256": "744892d5b97a4963161bdc9d6ab28eb438646596fdd4dac33bad4fb6e784d90e",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/stone",
+      "source_ids": [
+        "marble_01"
+      ],
+      "physical_repeat_metres": [
+        0.6,
+        0.6
+      ],
+      "recipe": "Honed limestone/marble face, no duplicate grout; actual microfossils and restrained subtle mottling.",
+      "game_maps": [
+        {
+          "path": "high/stone.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 474934,
+          "sha256": "cfba134d6693c18cc632ad001202f47f20b60d9ea2f893320db57c395ee2b398",
+          "source_png_sha256": "77309815fcb0010fc310e2edf22a8cf6dce8c9ade857ecff5d8b9beed56c6952",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/stone_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 65709,
+          "sha256": "40a663b949a92d6868bf7828508938646c1a2d2685e7d8709b4c16759b70e690",
+          "source_png_sha256": "d693e6649bfdf3e9d0288122bd8021114fd6350ddbdf40511db94d870b33d5c1",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/stone_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 13053,
+          "sha256": "13c97be9ec4d11609e08b33245a004f7aa6c63132891a270cd890f482a58f89b",
+          "source_png_sha256": "91cfb3962efceb5fc5d1f2d80140dc9ffc5c4fa3e7ad462f9efd52bb83072f02",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/quartz",
+      "source_ids": [
+        "terrazzo_tiles"
+      ],
+      "physical_repeat_metres": [
+        0.45,
+        0.45
+      ],
+      "recipe": "Honed fine-mineral composite at correct texture scale; subtle small chips and clean counter sheen without sandy albedo.",
+      "game_maps": [
+        {
+          "path": "high/quartz.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 264034,
+          "sha256": "4eb471cfae8970be5d477f81b62c91034878a1e3e0d0eda35af835edccdfda6e",
+          "source_png_sha256": "d1ee7f996df92adc5b3d081148574af6ad51901a46ecad35ba15093c991d3802",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/quartz_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 114393,
+          "sha256": "6d8d176bb6ba373611d09eb7b7fff7251c162a559d048e58baf92aadeda729ba",
+          "source_png_sha256": "93def15a9e17dfac1d08fc92a796e2cecd3f79b03e1d8fb294140c860f0431df",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/quartz_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 22632,
+          "sha256": "7f58114d9c4fac179a7a55a04c347701572b11c198a0377bc9e0ce9fee04fb1b",
+          "source_png_sha256": "414109aafbc7298f50083e7bbc3b94369ac4cc696440ddb1094dd45bc79b683f",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/basalt",
+      "source_ids": [
+        "slate_floor"
+      ],
+      "physical_repeat_metres": [
+        0.55,
+        0.55
+      ],
+      "recipe": "Honed charcoal slate/basalt analogue inside one physical face, refined slightly cooler/brighter after native review so real pore/vein appear in room light, not black paint.",
+      "game_maps": [
+        {
+          "path": "high/basalt.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 320318,
+          "sha256": "c22831af01c686221d6caac8891ff5eb4cb292ef71aef461840fe5eccf0e8794",
+          "source_png_sha256": "2cc869aff1b83bf111adfb7178081bf0ba269ff098ba8f970cb2c65cb90e51bd",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/basalt_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 264115,
+          "sha256": "8f5aba5ae8c6622fd8d8216c70d8de50598b4a472ca87edd2a02fdb055629382",
+          "source_png_sha256": "7c1f864e81aace25ab7b276926b59eb711dbafb84c5230be92c010076887dcbd",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/basalt_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 53469,
+          "sha256": "abdc32f0b8ec07433a6f78ef1f2e41344d3724b924663703190ebdb5f817a160",
+          "source_png_sha256": "4defa9966a3574c21a847ae575f8edc8441362f93426883356ca057ec4964819",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/linen",
+      "source_ids": [
+        "rough_linen"
+      ],
+      "physical_repeat_metres": [
+        0.27,
+        0.27
+      ],
+      "recipe": "Photographed linen for luxury cloth under original designer colors; real texture even close to hand.",
+      "game_maps": [
+        {
+          "path": "high/linen.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 193990,
+          "sha256": "d885d0c13c2fb49f62c40de18c3d6f736d8900ebad7c29dd1ae1c0349935e275",
+          "source_png_sha256": "d22b685e89e8663a692a52b13f6d3f2b63942742a35f31d2d60ee56c4cc52314",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/linen_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 404990,
+          "sha256": "f27141788cdc65cb177da11d0e5473811c52ddda82c1ef62ea98651b81502da3",
+          "source_png_sha256": "10d3e9db34f251d0cfe08a914edbb38dbbbe45c27b56315518540344174335f3",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/linen_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 33703,
+          "sha256": "ea38d65b1bf89d42dcee48900bd2fe6a5d32c5453a5256c826a0bef0169ccd1a",
+          "source_png_sha256": "7d45086c877cc262acdcfd9310487f4aff3c755e3d95eaa9eab2a644b69e3da8",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/felt",
+      "source_ids": [
+        "poly_wool_herringbone"
+      ],
+      "physical_repeat_metres": [
+        0.27,
+        0.276
+      ],
+      "recipe": "Soft grey wool fabric microstructure for felt and furniture pads.",
+      "game_maps": [
+        {
+          "path": "high/felt.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 209904,
+          "sha256": "cbe321f250717997435fa5ef6a07f33e09510edb6d370fd06e2763c640377496",
+          "source_png_sha256": "15d982895aefd06fdf9b698819db97f1fa8ef5f62d53436f346febc56e6768e9",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/felt_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 457034,
+          "sha256": "7b8ec036c2db43192b52d45f9e77bf923e55220ea1f7326ff25f4b9a7e886090",
+          "source_png_sha256": "0668a51aa2b7ce1769bbe2735996100049d6ae0a8101e0c373a05a5d7b8e1093",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/felt_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 30052,
+          "sha256": "aa3f04acb087700e6b32fda031c0831f88a6025a9f6f364611d72b21fbc4f1c8",
+          "source_png_sha256": "d79710df1adedd769246f38ebf7448b566114576e5fa04e0558a35f12881a098",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/leather",
+      "source_ids": [
+        "leather_white"
+      ],
+      "physical_repeat_metres": [
+        0.3,
+        0.3
+      ],
+      "recipe": "Clean matte upholstery leather with photographed pore/fold detail, physical stain color applied by existing material tint.",
+      "game_maps": [
+        {
+          "path": "high/leather.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 432204,
+          "sha256": "187756b3663f6f840cf77bd2e41b35ae1aa5871f3d03ce9deb4279f32493c844",
+          "source_png_sha256": "f89730c0c78a096773ce1f47764068e76a5a3b15198de9533b3ea9be2d5c53ae",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/leather_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 662809,
+          "sha256": "76f7485df22b62d0c873bffd1594960dff96167181a98276129113ad3a8af0f6",
+          "source_png_sha256": "531da999fbe172e2ab67d708aa92c6bd4bb369510be08afc0a5f298907c92336",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/leather_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 66448,
+          "sha256": "82ac6887ed6584031a03b9883fba109ae17db43ad6ded0382a03752e95f6aaa9",
+          "source_png_sha256": "a8a472930b923bb2101a65022d1c10e8441acca9dbfabc89aeb13de3a3c4080b",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/knit",
+      "source_ids": [
+        "knitted_fleece"
+      ],
+      "physical_repeat_metres": [
+        0.267,
+        0.27
+      ],
+      "recipe": "Real knitted fleece fiber for throw/pillows; no change to any cushion geometry.",
+      "game_maps": [
+        {
+          "path": "high/knit.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 224714,
+          "sha256": "1a7348fdcbcfd6d6cb7fc45f38c69bc4cbbdae253fae2e65a16ed34f16d1ac14",
+          "source_png_sha256": "62bfc3eaefc9587eb257e87f8b3d8be1cce238e80e70c5da94d4732257bc1bd7",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/knit_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 498712,
+          "sha256": "ece180fbc17ce4921b523ea3a60553d4fcfe32dc93ed63a22d10a282616fd60f",
+          "source_png_sha256": "d0dd5b5e2759262cf1a7c82e89fef6f154cd71a96b3e65c83f739b5b20c8a345",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/knit_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 32779,
+          "sha256": "bacb79fbb412e7c50e4635c961bb87afb507a09ca7aa62b2856a05001a712d8a",
+          "source_png_sha256": "1afd68f0900fd5432d81de3ba9d50c0978dc57f4d2a25ef4e0f657886d5ffe0f",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "shared/metal",
+      "source_ids": [
+        "blue_metal_plate"
+      ],
+      "physical_repeat_metres": [
+        0.35,
+        0.35
+      ],
+      "recipe": "Real brushed/scratched metal microstructure, normalized neutral; use only as subtle microsurface not rusty outdoor damage.",
+      "game_maps": [
+        {
+          "path": "shared/metal.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 28114,
+          "sha256": "261e213bd49ef113f6bd6d4ab3f44a455667292cdd237f9b359b0db2933ab0b4",
+          "source_png_sha256": "f4412a17dcee705cefbe72cbf7fa1e7897bc2db1d47933a668a03d264b57ad23",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "shared/metal_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 42040,
+          "sha256": "b2662433e7f9587b4dbda27f3994ddd9783ce5b91fcbae53c7c9ae8599d8fab0",
+          "source_png_sha256": "a491a873c36a84b577c60e7a3191ff1f9530ed29e244dcdb597b1a808b27c784",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "shared/metal_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 10332,
+          "sha256": "28c18dc6299dbc62d7e24ccd978895f6fb35649537e7f29aa42f243ebd784ff9",
+          "source_png_sha256": "76628f4f3e2ff86074212372154f895b518119865ff2196b353ca6431bfc1ff8",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "room/cotton",
+      "source_ids": [
+        "stretch_poplin",
+        "game-original/cotton"
+      ],
+      "physical_repeat_metres": [
+        0.27,
+        0.27
+      ],
+      "recipe": "Keep original bed cotton artwork and dyed texture; actual poplin fibers with independent physical normal.",
+      "game_maps": [
+        {
+          "path": "room/cotton.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 263430,
+          "sha256": "6d01237d0b66be4c3c699af2d4975bed9eef7cddada0c08b3de00ffb26be142a",
+          "source_png_sha256": "326dfcca4f1426aa99b9170edd9719851356a5118f8a73a664ee220e119bbbcb",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/cotton_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 346205,
+          "sha256": "c6f13433ee9f080a1337115024678434b3a764d31006e4c6c6ae7a15e9b4f860",
+          "source_png_sha256": "2f26a1f036d313175090939be191bd94527c633e6c8a268a49c65946e6c3f0d5",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/cotton_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 9160,
+          "sha256": "29a310f07ea578da4551301b2714f53d0a06bda08fd8e2d61db15b3cce285925",
+          "source_png_sha256": "6ade8628f04ca9aa64238ba47e1ebe175978f7b3267b0c4be3bde33e4f8a0a09",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "room/linen",
+      "source_ids": [
+        "rough_linen",
+        "game-original/linen"
+      ],
+      "physical_repeat_metres": [
+        0.27,
+        0.27
+      ],
+      "recipe": "Keep existing worn/ticking pattern, actual flax crosshatch and fine thread response.",
+      "game_maps": [
+        {
+          "path": "room/linen.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 723500,
+          "sha256": "cd297c90a21181d45cd218671fbd986613258b33b8aff303204506629ca9612b",
+          "source_png_sha256": "34247a212546ef382c21a868088f3178fab143d23b49463ca9852adb03d2e90c",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/linen_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 879336,
+          "sha256": "781ea9ed2e60305ded83b84fc2250060e6ccc7f622ac6211d5e38150d4afd7b1",
+          "source_png_sha256": "fdf128a3fb7cee2ac2b3a2607ecc876a19e67ca1c0d5178e42bee1c97c73ed91",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/linen_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 14944,
+          "sha256": "9a7774548cbda2633d8bf26852be02470f10c41a00bb57754dde3419a99eca09",
+          "source_png_sha256": "716c730c8a8829a4bcdf39a953f66d4e41a9aed11a355301dfb25bcff7fbd693",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "room/plaid",
+      "source_ids": [
+        "cotton_jersey",
+        "game-original/plaid"
+      ],
+      "physical_repeat_metres": [
+        0.79,
+        0.79
+      ],
+      "recipe": "Retain existing bed plaid colors and stripe registration with the original UVs; genuine cotton knit microshadow.",
+      "game_maps": [
+        {
+          "path": "room/plaid.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 1725676,
+          "sha256": "605ac03d22a7a0e8a02dc7ae6754d8dc383fa5e004212999b8f54fd7c458be74",
+          "source_png_sha256": "ca9ee5b87fa4dec709a351637b230ae808dd3326b6bfad595486ae229885bcdb",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/plaid_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 859165,
+          "sha256": "fb7e2f823f2bfffa2a6619969f07f2842905511f24652d724c2e341d7e7c0ac3",
+          "source_png_sha256": "82f5e9e9a465c1e117728349eccbb20a3a53661a8de01e4cc313f42df5907678",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/plaid_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 22023,
+          "sha256": "0f0cf638c6cf0f86957f12ee570d43dd7629350b4231621d3e9e7b5afd1c2df4",
+          "source_png_sha256": "244625220309f07f03e271ccedb431194f89a3254a6abe9042f1e11be7818060",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "room/drape",
+      "source_ids": [
+        "rough_linen",
+        "game-original/drape"
+      ],
+      "physical_repeat_metres": [
+        0.81,
+        0.81
+      ],
+      "recipe": "Preserve signed old drape tint and fold geometry, physically scanned linen warp/weft.",
+      "game_maps": [
+        {
+          "path": "room/drape.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 756656,
+          "sha256": "9cfe302b43adf28eb5e14cfb084f88aae755bec27a3f1b213576492b24e35fdc",
+          "source_png_sha256": "0c097d1708416821e4c754e6d6f50f0aeb074276e68290f5750a3e3b0dc6880d",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/drape_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 949318,
+          "sha256": "671855376a34d7d7fc10b7922464769db9f630f44691e812437b817e45777fee",
+          "source_png_sha256": "c08e21aae5db4f5d475a67aeb384a328d6e201ee1c8a5798ad75a93f386cf2fa",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/drape_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 33291,
+          "sha256": "e2668603736354576c31a205d8f267a6b0ba02e5c6456c27cb98ac3371a73ca9",
+          "source_png_sha256": "ec839d713d562f9b19622550b6a789a96d93d9b0710b3b170295adf87499bcc3",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "room/kerman",
+      "source_ids": [
+        "dirty_carpet",
+        "game-original/kerman"
+      ],
+      "physical_repeat_metres": [
+        1.8,
+        2.45
+      ],
+      "recipe": "Preserve intact signed carpet atlas (pattern/scale). Add real pile-fiber variation, not a generated image replacement.",
+      "game_maps": [
+        {
+          "path": "room/kerman.webp",
+          "kind": "color",
+          "dimensions": [
+            1408,
+            2112
+          ],
+          "bytes": 4997214,
+          "sha256": "91ce81b782287f3ed0059b902f3c87a93d822878db4a20e2503d83ce54e8f676",
+          "source_png_sha256": "6f5a0512e4c29ea24440d87d3ddf69bedffcbd3734932cf48a3d70cd409ede28",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/kerman_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            1024
+          ],
+          "bytes": 1630615,
+          "sha256": "88082a935d0136d787d1aff8abd7f69cb3dd55e75f580b799bae0477931e11bc",
+          "source_png_sha256": "364d90d558421781e9c0fd05d7a9a824dccef3f2bb003c0bc61ff97325744b75",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/kerman_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            512
+          ],
+          "bytes": 9324,
+          "sha256": "8589bc263b9c76b559c8b2349f5bd957b3fcf12a81e441fbdf4d2ac96638206d",
+          "source_png_sha256": "b31d5a75e3951b345efdd50c5e54d217dbd28da220f5c26fa8842ee27ccecb2d",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "shared/ceramic_face",
+      "source_ids": [
+        "floor_tiles_08"
+      ],
+      "physical_repeat_metres": [
+        0.25,
+        0.25
+      ],
+      "recipe": "Smooth glazed ceramic microsurface, single physical tile face without grout; subtle small glaze roughness variations, not stone.",
+      "game_maps": [
+        {
+          "path": "shared/ceramic_face.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 56720,
+          "sha256": "4a47f8d453e4f0c0cfab6c365cb863387fcb81e259c6d5456b52c9a4be77556f",
+          "source_png_sha256": "28db5ded1a5df6d73ee0a8138f3d78614ecb463492d5e74e172c3f9fe5a97fc1",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "shared/ceramic_face_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 78796,
+          "sha256": "ef59d8ab5cc1be95d78043a0bbae8ee5dcf4b00a623e15532226e061f2eef374",
+          "source_png_sha256": "aa6b33f3ed52ace8f895d99de37c61cb4441f5626092d904ad1881611a6b6ed1",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "shared/ceramic_face_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 10711,
+          "sha256": "3540ed150d213e938a3c53e17a2097dd1c5ad781fc2f7fbc479d44f6f22b22dc",
+          "source_png_sha256": "334df6a265766b9aed7592ae8da34f19cafc3c74a73cda4bab75cd3537cc99db",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/birch",
+      "source_ids": [
+        "white_maple_veneer"
+      ],
+      "physical_repeat_metres": [
+        0.64,
+        0.83
+      ],
+      "recipe": "Pale fine-grain maple/birch furniture veneer analogue; real pore pattern with subtle figure, vertically oriented to cabinet rails.",
+      "game_maps": [
+        {
+          "path": "base/birch.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 454930,
+          "sha256": "6a9eaf3a02ac3d7fa2f741d8a10f0748cb867668077e943a48498fdb4a08340f",
+          "source_png_sha256": "3c1267a906e95bd4b2826d31ea1d179abdefff06b8099ed78c22e3dea18873ab",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/birch_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 108096,
+          "sha256": "7451d687056a9f904f6ed2683cc3c913204779f052194edbc7c87052f761bd3c",
+          "source_png_sha256": "69d83a8630e52c8b0d30caf48bcff78354612a6c7e6a2ade0a260107386f4fd9",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/birch_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 73219,
+          "sha256": "5ae5adf4531c18b6b2888397d90b3c9a8097689e60dcc51d183af693d17cf25b",
+          "source_png_sha256": "d2ca0f48b03be87e49f6eeaa5ef5bb10d8865c3fafcac4a55d8875a2e1072c05",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/cherry",
+      "source_ids": [
+        "lacquered_cherry_wood"
+      ],
+      "physical_repeat_metres": [
+        0.39,
+        0.87
+      ],
+      "recipe": "Genuine lacquered cherry grain, seams removed from source face sampled within board. Clear worn satin, original warm stain tint remains on materials.",
+      "game_maps": [
+        {
+          "path": "base/cherry.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            1024
+          ],
+          "bytes": 582402,
+          "sha256": "9244d81ccef73475d96e098830096ec5b968e08c47328376e603e0a1eaa5b7ee",
+          "source_png_sha256": "0b1a66af0a807bf9c4596cd04a7d610e164596b91e4475b38a1120393bb8ca27",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/cherry_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            768
+          ],
+          "bytes": 198902,
+          "sha256": "ade826b124b3541e03af38ac9c2482fa4b90f973f4f92327e6de5e048eb410b3",
+          "source_png_sha256": "04ce94f52c5b6763f9186c3273e4fb8587bfb79ad2f2a27777aa36713049cde2",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/cherry_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            512
+          ],
+          "bytes": 59512,
+          "sha256": "9f194b1034eddeee667d553aac88313476e0b3f4645549c78a01af9d3461efcf",
+          "source_png_sha256": "afb504bf9ef1c546af515b43cd41b06a87c172294c19671f775cb454216bffee",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/pine",
+      "source_ids": [
+        "coated_pine"
+      ],
+      "physical_repeat_metres": [
+        0.22,
+        0.72
+      ],
+      "recipe": "Real coated pine knots and longitudinal grain from a single board; vertical softwood grain, no double seams.",
+      "game_maps": [
+        {
+          "path": "base/pine.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            768
+          ],
+          "bytes": 309314,
+          "sha256": "ceb0c0e7da2d2be2db1378b055ebc630ae0f9aa35047284c09edf44e438848ed",
+          "source_png_sha256": "3612738a71573a95faa67dfb7695d37d478bd66167c098795bd838f3b2192a52",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/pine_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            768
+          ],
+          "bytes": 219755,
+          "sha256": "1f6bb660a9d352d1e6b6b0525e174dfc4ad1337369832c940d6bc124ab85ae7b",
+          "source_png_sha256": "e3d537a2df34352229b192d1c226b95e897e61b06b113c89c384fff8c05921f2",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/pine_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            384
+          ],
+          "bytes": 32414,
+          "sha256": "64502bdd43aca73ec3bce4dee45ce1219cf9dd8534774225d5a3d61ad39299ac",
+          "source_png_sha256": "dd41348e2f789e2da800738db9e490f5a3c67de17a63a21db776aa8d5c2d91cc",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/walnut",
+      "source_ids": [
+        "american_walnut_veneer"
+      ],
+      "physical_repeat_metres": [
+        0.48,
+        0.85
+      ],
+      "recipe": "Real walnut veneer for secondary dark-trim wood; grain and pore structure distinct from Oak and Birch.",
+      "game_maps": [
+        {
+          "path": "base/walnut.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            768
+          ],
+          "bytes": 411306,
+          "sha256": "4fc99329eda93c34278ec83ccf993ec72a7356d57c77e88d9eab56bc25cd0fcb",
+          "source_png_sha256": "fb91d63d824801ea440c3b60f3badd2dc2d1a9a0ae1b9e24375d4ab9739ef446",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/walnut_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 175093,
+          "sha256": "357084a0cbae8e3f1698dc54a991e63fedf9f442ff302b0c70fa28130bc6864b",
+          "source_png_sha256": "b94c51106c7306acc85765c7272f826a93dcf8f96f7ff3b600171d146964aaa3",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/walnut_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            384
+          ],
+          "bytes": 46538,
+          "sha256": "1bd33c6df54758bb0e59a95801c91cb31d4e8259aef4533a1cc8ed1eaeafaa21",
+          "source_png_sha256": "1e5c98145d5caac91dfa21584a3cc56c92b5c28d31556b73e0f7521e57c60271",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "room/bed_walnut",
+      "source_ids": [
+        "lacquered_cherry_wood",
+        "game-original/walnut"
+      ],
+      "physical_repeat_metres": [
+        0.85,
+        0.85
+      ],
+      "recipe": "Original bed/nightstand wood dye and wear retain their grain layout; additional authentic varnished wood normal and roughness, not computer setup materials.",
+      "game_maps": [
+        {
+          "path": "room/bed_walnut.webp",
+          "kind": "color",
+          "dimensions": [
+            1024,
+            1024
+          ],
+          "bytes": 1062772,
+          "sha256": "042e421dd8e4246089c63e1a5d22c388523acfcad7db7680f403857851027941",
+          "source_png_sha256": "6a1b9352642052a26848c6bf6fe9330a61952052a06e373cdf24fa2df70c98a0",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/bed_walnut_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 484848,
+          "sha256": "b4529af54d03b8ca3eccbdca7cf85a445e3fa89294a7c9e7992d91746fb5f090",
+          "source_png_sha256": "1f5c8b1f98f457d198b02050bcd5ddb182fdf63a8553fd12a2cfcfe91b04d546",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "room/bed_walnut_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 81211,
+          "sha256": "cb2bbc1bcf7113e89c5fc9c86fd4d4d0e2227a6d8e77751d9a4069ced459a502",
+          "source_png_sha256": "9f0008d1a2b73335abc2adb2fc449aacfd3289ee2b53f8ee03baa6ace7173f75",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "middle/denim",
+      "source_ids": [
+        "denim_fabric_03",
+        "dirty_carpet"
+      ],
+      "physical_repeat_metres": [
+        0.271,
+        0.271
+      ],
+      "recipe": "Washed denim warp from real fabric photo plus physically coarse photographed carpet-loop variation. Existing green dye and border retained; natural mid-frequency tactile runner, no artificial macroscopic shadow pattern.",
+      "game_maps": [
+        {
+          "path": "middle/denim.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 559936,
+          "sha256": "e7153a9242ee85b2219d669fd48ccc30591b021fd070ab58da81240a7ccb0e30",
+          "source_png_sha256": "940e14f463aa556652357f84f7a526262bec753522ceb0d9ec00cc2ea115ba69",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/denim_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 1099212,
+          "sha256": "3460fa8ca6ce1d4ac79a318de442690c7a8520cf676abff1df146cfdb0ea9bfe",
+          "source_png_sha256": "b4e0613e0201a9f13c1c7fbb20580fed3fd0acfb9a39d45cb0d2ecc5ea0c9854",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "middle/denim_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 73061,
+          "sha256": "613347a349db4fe43152de3d4c82696b65627c8ee13b2adeb614a4f3e673d501",
+          "source_png_sha256": "ae381394230a88a4833943c6c3f0ba376aebbada7e4e9798e5fcad253c4db374",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "shared/terry",
+      "source_ids": [
+        "terry_cloth"
+      ],
+      "physical_repeat_metres": [
+        0.367,
+        0.363
+      ],
+      "recipe": "Actual cotton terry loops with restrained brightness variance (58% of V4 albedo contrast) and soft matte microrelief, avoiding sparkly highlights in native closeups.",
+      "game_maps": [
+        {
+          "path": "shared/terry.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 305184,
+          "sha256": "adcaa9bf90425d709a02d6ce00d6122cc7dadcf7f56411ffde2c3125e63ac3aa",
+          "source_png_sha256": "89bc95e4eade5dd92cf02438695df58bd889b52db861dfb8ad1e042293991dfd",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "shared/terry_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 1019805,
+          "sha256": "c616964b3ca2a90f44d642b5f3808eb713bb426803c27fe6e429aa0929cd36b1",
+          "source_png_sha256": "1f0431a9e31fed7b1033fe8860c1f7dc785b34fb2cb83c925abae34a7ef6be26",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "shared/terry_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 76077,
+          "sha256": "a8dc06e16c93a58bec7f1b2d635b421d543822dfdadc2a7b5b25807a5cc62485",
+          "source_png_sha256": "c0fe5c67e6dcdc56f5291085216df4707af767281be8b7c5c34ca0130b5c6629",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/rug_pile",
+      "source_ids": [
+        "dirty_carpet"
+      ],
+      "physical_repeat_metres": [
+        0.24,
+        0.15
+      ],
+      "recipe": "Actual dense carpet pile chosen inside stripe-free patch, neutral dyed wool look; no invented fibers or baked shadows.",
+      "game_maps": [
+        {
+          "path": "high/rug_pile.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 379340,
+          "sha256": "e4cbaa1cf99ac69d290513b91793902d38e1bc25c34c5f2d0affb15772b44d4f",
+          "source_png_sha256": "f1fb7a8450ddd1c301b8577a3f3401fc41dc2bf18f430e10de0802ec41d6f993",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/rug_pile_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 754869,
+          "sha256": "a6a0cc5a3461db65e5564480d49e753657ecb8e4ab4f2db9ae5c8942033f698f",
+          "source_png_sha256": "a95634a38091d31faa0f779b0873b6e13abf6fbc7400c7d05af0759baac7f922",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/rug_pile_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 25480,
+          "sha256": "c8d9a93bc50a5e7970ed9e9aff56aa391b22094e2d50f870bfd85b9c0e76081e",
+          "source_png_sha256": "19ece53986c55aa98fb23471c60774db9d1daac0df18eb42e8e45d45e42bba45",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/velvet",
+      "source_ids": [
+        "velour_velvet"
+      ],
+      "physical_repeat_metres": [
+        0.284,
+        0.274
+      ],
+      "recipe": "Real velvet pile and nap reflectance for dark luxury drapes; original moving cloth geometry and color preserved.",
+      "game_maps": [
+        {
+          "path": "high/velvet.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 369932,
+          "sha256": "f8ffb9ff603f59672d49affea2f83a663e375bc6c1196fe247e6c55cf8bda723",
+          "source_png_sha256": "067563b9da6bec77d129260c4077b0d7bb5531464abfc455c0b66b30125299ed",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/velvet_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 720901,
+          "sha256": "71fe58f06c73b943fde3940b4a6440ab0b5aa01121d47b33014c2bfd3fb8b102",
+          "source_png_sha256": "5e975f446713055477c6c68440ad1a13a0ad2b1dc457cff54519991900c6597a",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/velvet_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 95327,
+          "sha256": "b001ba144ab98073f89b7fa5821e11f30f6d7ac25b9689a4cb03ceee80731ac4",
+          "source_png_sha256": "6c10b07412cd06fde05e8e3e7a620c576d7aa9875f4728ead4df7791f42ba0a9",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/matte_laminate",
+      "source_ids": [
+        "PaintedPlaster017",
+        "blue_metal_plate"
+      ],
+      "physical_repeat_metres": [
+        0.6,
+        0.6
+      ],
+      "recipe": "Fine dry matte coated-cabinet finish analogue. Genuine crack-free painted plaster scan selected in a small crop, high-pass photographic roller stipple and clean section of painted metal; no visible wood grain, dirt or coarse plaster relief. Calibrated against IKEA matte anthracite foil cabinet product photos; actual dark tint applied in game. Roughness not baked lighting.",
+      "game_maps": [
+        {
+          "path": "high/matte_laminate.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 248216,
+          "sha256": "40d6fd1777a8acafb98fccc0061f9055d659add2992966cb830e697048ddabaa",
+          "source_png_sha256": "144185f7d12f52e35d5c0c4e75d6d2dbecd8c091ad5e80042b4b02d51e1e94c3",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/matte_laminate_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 293869,
+          "sha256": "113ebcc2fc8d9f935725494c54d88c749caa95ad6272a8e359d33936ae22da28",
+          "source_png_sha256": "37463ce29ab1789389050bb56dc10b27f027596ab9d8ae9621c54dc1703e00ae",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/matte_laminate_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 70013,
+          "sha256": "cb9b61df5a6513a1680f7f861b8aec80fe5ea3f52fc29aba1df2232a7ef765c4",
+          "source_png_sha256": "daab445bb717d23bd64907f9c0c0a5c824fac5f20d1e0740f396d18b6b9e3c25",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "high/appliance_enamel",
+      "source_ids": [
+        "blue_metal_plate"
+      ],
+      "physical_repeat_metres": [
+        0.48,
+        0.48
+      ],
+      "recipe": "Clean crop from real painted steel plate, neutralized scratches and fine orange-peel glaze. Satin dielectric black appliance coating, mild roughness variation and no rust; physical references Bosch HBA572EB3A and HBN331S4B. Shared original appliance surfaces retain their exact mesh/material IDs.",
+      "game_maps": [
+        {
+          "path": "high/appliance_enamel.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 119274,
+          "sha256": "04bddf282b08b99dff7956383c4ee23378377cff31ca286bee94c4f2be798448",
+          "source_png_sha256": "0e38980e35556d553aa8b5478079164c79a803f692f88d5a355e94bafa13f286",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/appliance_enamel_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 71767,
+          "sha256": "3fc47d8835753e2cabc434f96ca7727c04a4c6f3e91476fe022898ffc9cd2050",
+          "source_png_sha256": "a698f2f3684743f706d53c7d14feb4a19cb9926bdbc70699a29131987915d998",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "high/appliance_enamel_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 31895,
+          "sha256": "c75b999e4cf5a03b8e3ea25efda0b0404a7c7b7653b60370856021c29946582d",
+          "source_png_sha256": "9ec01a65d61c7f2c3ba5de23242a46bcfddd9f6c77b3581d28b89a8aabc5e962",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "shared/brushed_satin",
+      "source_ids": [
+        "blue_metal_plate"
+      ],
+      "physical_repeat_metres": [
+        0.48,
+        0.13
+      ],
+      "recipe": "Real clean painted-sheet photo grain isolated, desaturated and directionally filtered along the metal scratch axis to make a subdued brushed stainless/anodized finish analogue. Controlled fine relief and physically calibrated small touchpoint scale, no fake dirt or rust. Product reference Bosch stainless handle and IKEA brushed pull fixtures.",
+      "game_maps": [
+        {
+          "path": "shared/brushed_satin.webp",
+          "kind": "color",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 49576,
+          "sha256": "467b17bd3d95ef1dc0db7090e9db5e9db91683e7e9098e6a120a24348146d1d4",
+          "source_png_sha256": "d2afe04842b90adbb7ca132a536e62c417604c32dd35145048afd97fe0faa493",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "shared/brushed_satin_n.png",
+          "kind": "normal",
+          "dimensions": [
+            512,
+            512
+          ],
+          "bytes": 60786,
+          "sha256": "794669b794c35fa374d99653899c046374587c52dafdf8a317fc073ab6eb27a9",
+          "source_png_sha256": "a604321b87a08c74a8c33411769d050176182e9d8114c24d203fb22f23670bb7",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "shared/brushed_satin_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            256,
+            256
+          ],
+          "bytes": 25583,
+          "sha256": "00d7dbff2bbe8fb43831b84f6b728699ea50fc9cb3d40d7843e180cd2cc9d408",
+          "source_png_sha256": "4dc95efca3d9adbbca4418a303c9d3593fa9edfa1686758f79f8e4aec52c30aa",
+          "lossless_pixels_equal": true
+        }
+      ]
+    },
+    {
+      "id": "base/worn_enamel",
+      "source_ids": [
+        "blue_metal_plate",
+        "painted_plaster_wall",
+        "game-original/paint"
+      ],
+      "physical_repeat_metres": [
+        0.9,
+        0.9
+      ],
+      "recipe": "V7.1 retains original V6 painted enamel RGB age/spot distribution and original signed patina. Genuine painted steel crop adds restrained fine surface microvariation only; the selected V7 physical enamel normal/roughness remain byte-identical. No desaturation of localized gold aging marks, no copied logos or dirt overlays.",
+      "game_maps": [
+        {
+          "path": "base/worn_enamel.webp",
+          "kind": "color",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 302306,
+          "sha256": "0a8feaa522d37cbc6cd817a05cfcab94a94939772804ba3a1819e31aaf5858d9",
+          "source_png_sha256": "ce5e0438fd0d1bc1fa4e04e846a3f5ff8c15cc8bfbb25ec4d8011f7827ae3a53",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/worn_enamel_n.png",
+          "kind": "normal",
+          "dimensions": [
+            768,
+            768
+          ],
+          "bytes": 210941,
+          "sha256": "064cf479f7cc0fdc04de51dc3cbe108fab269ddd008ac5e60eca44c35e70d81b",
+          "source_png_sha256": "7f3680444e1b9245911677dd31a0466ffe2699f09a7ecb4393b850f46749cb81",
+          "lossless_pixels_equal": true
+        },
+        {
+          "path": "base/worn_enamel_r.png",
+          "kind": "roughness",
+          "dimensions": [
+            384,
+            384
+          ],
+          "bytes": 63702,
+          "sha256": "5597cfa7faee50a567cb9d780f759e2627c037b436e3f85d9949a98df6f7fb79",
+          "source_png_sha256": "bc5cde5e56be036d950d1add6cd6e67595170de3514778bba95b6b6997c5ade0",
+          "lossless_pixels_equal": true
+        }
+      ]
+    }
+  ],
+  "visual_references": [
+    {
+      "material": "high matte cabinetry",
+      "reference": "IKEA NICKEBO anthracite matte foil",
+      "url": "https://www.ikea.com/fi/en/p/nickebo-door-matt-anthracite-40537725/",
+      "use": "visual/finish reference only, no copied product imagery"
+    },
+    {
+      "material": "high coated appliance and black glass",
+      "reference": "Bosch HBA572EB3A specification product photo",
+      "url": "https://media3.bosch-home.com/Documents/specsheet/en-NZ/HBA572EB3A.pdf",
+      "use": "visual reference only"
+    },
+    {
+      "material": "middle lacquer painted cabinetry",
+      "reference": "IKEA BODBYN smooth lacquered off-white front",
+      "url": "https://www.ikea.com/fi/en/p/bodbyn-door-off-white-60205485/",
+      "use": "visual/finish reference only"
+    },
+    {
+      "material": "starter old enamel refrigerator",
+      "reference": "Dmitry G Old Soviet refrigerator, CC BY-SA 3.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Old_Soviet_refrigerator.jpg",
+      "use": "visual reference only, no copied image pixels"
+    }
+  ]
+}

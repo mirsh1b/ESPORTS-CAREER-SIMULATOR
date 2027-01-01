@@ -14,8 +14,27 @@ const INTERVALS_X := 94
 const INTERVALS_Z := 104
 
 const Fabric := preload("res://apartment_preview/room/soft_bedding.gd")
+const Photo := preload("res://apartment_preview/assets/photoreal_pbr/photo_materials.gd")
 var fabric := Fabric.new()
 var training_top:=false
+
+# The owned desk/PC can keep the exact material rebuilt in the setup pass.
+# Only the bed/nightstand instance receives the original furniture wood grade.
+func assemble(parent:Node3D,palette:Surfaces,family:String,seed_value:int) -> Node3D:
+	var fitted:=super.assemble(parent,palette,family,seed_value)
+	for item:MeshInstance3D in fitted.find_children("*","MeshInstance3D",true,false):
+		if not item.mesh is ArrayMesh:continue
+		var mesh:=item.mesh as ArrayMesh
+		for i in mesh.get_surface_count():
+			if mesh.surface_get_name(i)!="walnut":continue
+			var old:=item.get_active_material(i) as StandardMaterial3D
+			if not old:continue
+			if old.albedo_texture and old.albedo_texture.resource_path.begins_with(Photo.PATH):continue
+			var wood:=old.duplicate() as StandardMaterial3D
+			if Photo.bind(wood,"room/bed_walnut",.65,1.):
+				wood.resource_name="Bed / old lacquered wood"
+				item.set_surface_override_material(i,wood)
+	return fitted
 
 func populate() -> void:
 	fabric.make(root)

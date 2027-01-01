@@ -1,5 +1,10 @@
 extends "res://apartment_preview/room/kit.gd"
 
+const Photo := preload("res://apartment_preview/assets/photoreal_pbr/photo_materials.gd")
+const CeilingFixtures := preload("res://apartment_preview/art/ceiling_fixtures.gd")
+const WallFixtures := preload("res://apartment_preview/art/wall_fixtures.gd")
+var authored_sconce:=false
+var authored_track:=false
 const BRONZE:=Color("ad8553")
 const EBONY:=Color("312721")
 
@@ -7,8 +12,36 @@ func build(parent:Node3D,palette:Surfaces,_rules:Dictionary) -> void:
 	var bulbs:=palette.get_surface("bulb").duplicate() as StandardMaterial3D
 	bulbs.emission=Color("ffcc80")
 	palette._pool["suite_bulbs"]=bulbs
+	var track_host:=Node3D.new()
+	track_host.name="TrackFixtureHost"
+	authored_track=CeilingFixtures.mount(track_host,"high_track",Vector3(1.17,2.638,2.235),bulbs)
+	var sconce_host:=Node3D.new()
+	sconce_host.name="SconceFixtureHost"
+	authored_sconce=WallFixtures.mount_sconce(sconce_host,"high_reading_sconce",Vector3(3.496,1.32,.825),palette.get_surface("opal"),Basis(UP,-PI*.5))
 	var decor:=assemble(parent,palette,"PanoramaFinishes",715)
+	if authored_sconce:decor.add_child(sconce_host)
+	else:sconce_host.free()
+	if authored_track:decor.add_child(track_host)
+	else:track_host.free()
 	decor.set_meta("bulbs",bulbs)
+	# Rug is the only linen surface in this small furnishing assembly.
+	# Override the material, never duplicate the mesh or modify contact bake.
+	var item:=decor.get_node_or_null("PanoramaFinishes_Solid") as MeshInstance3D
+	if item and item.mesh is ArrayMesh:
+		var mesh:=item.mesh as ArrayMesh
+		for i in mesh.get_surface_count():
+			if mesh.surface_get_name(i)!="linen":continue
+			var old:=item.get_active_material(i) as StandardMaterial3D
+			if not old:continue
+			var pile:=old.duplicate() as StandardMaterial3D
+			if Photo.bind(pile,"high/rug_pile",.76,1.):
+				pile.resource_name="High / rug pile"
+				pile.metallic_specular=.12
+				pile.rim_enabled=true
+				pile.rim=.24
+				pile.rim_tint=.75
+				Photo.projected(pile,Vector3(1./.24,1./.15,1./.15),false)
+				item.set_surface_override_material(i,pile)
 
 func populate() -> void:
 	# Keep the edge clear of the runner that leads from the desk to the window.
@@ -21,14 +54,15 @@ func populate() -> void:
 	# Outer trim runs below the ceiling cove. The inner mouldings belong to the relief.
 	box(Vector3(-1.135,1.32,.004),Vector3(.009,2.635,.008),"metal",BRONZE)
 	# Brass reading lamp with a pull chain mounted beside the pillow.
-	cylinder(Vector3(-.885,1.32,0),Vector3(-.885,1.32,.036),.068,"metal",BRONZE,24)
-	cylinder(Vector3(-.885,1.32,.036),Vector3(-.885,1.32,.112),.013,"metal",BRONZE)
-	cylinder(Vector3(-.885,1.15,.112),Vector3(-.885,1.47,.112),.036,"opal",Color("fff0d9"),24)
-	for y in [1.147,1.473]:
-		cylinder(Vector3(-.885,y-.007,.112),Vector3(-.885,y+.007,.112),.039,"metal",BRONZE,24)
+	if not authored_sconce:
+		cylinder(Vector3(-.885,1.32,0),Vector3(-.885,1.32,.036),.068,"metal",BRONZE,24)
+		cylinder(Vector3(-.885,1.32,.036),Vector3(-.885,1.32,.112),.013,"metal",BRONZE)
+		cylinder(Vector3(-.885,1.15,.112),Vector3(-.885,1.47,.112),.036,"opal",Color("fff0d9"),24)
+		for y in [1.147,1.473]:
+			cylinder(Vector3(-.885,y-.007,.112),Vector3(-.885,y+.007,.112),.039,"metal",BRONZE,24)
 	pop()
 	_planter()
-	_pendant()
+	if not authored_track:_pendant()
 
 func _pendant() -> void:
 	push(Vector3(1.17,2.638,2.235))

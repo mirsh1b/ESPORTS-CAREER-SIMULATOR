@@ -33,6 +33,46 @@ static func _make(script:Script,name_path:String) -> Node:
 	n.name=name_path
 	return n
 
+# Smooth, non-directional wall finishes only. Actual native A/B keeps
+# the anisotropic filter on paper, wood, rugs, tile, fabric and equipment.
+# Per-apartment copies avoid contaminating static material caches or later
+# derivatives when the player revisits a different apartment.
+const PLAIN_TRIPLANAR_WALLS := [
+	"apartment/plaster","apartment/ceiling","apartment/kitchen_lower",
+	"apartment/paint","Middle / paint","Tier finish/plaster","Tier finish/mist_blue"
+]
+static func _filter_plain_walls(room:Node3D) -> void:
+	var selected:Dictionary={}
+	for branch:String in ["Shell","Room"]:
+		var n:=room.get_node_or_null(branch)
+		if not n:continue
+		for mi:MeshInstance3D in n.find_children("*","MeshInstance3D",true,false):
+			if not mi.mesh:continue
+			for i in mi.mesh.get_surface_count():
+				var m:=mi.get_active_material(i) as StandardMaterial3D
+				if not m or not m.uv1_triplanar or m.resource_name not in PLAIN_TRIPLANAR_WALLS:continue
+				if m.texture_filter==BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS:continue
+				var uid:=m.get_instance_id()
+				if selected.has(uid):continue
+				var copy:=m.duplicate() as StandardMaterial3D
+				copy.resource_name=m.resource_name
+				copy.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				selected[uid]=copy
+	if selected.is_empty():return
+	# Match all in-room uses of the selected shared resource, but never mutate
+	# the source resource. No mesh/texture/transform or per-frame work.
+	for mi:MeshInstance3D in room.find_children("*","MeshInstance3D",true,false):
+		if not mi.mesh:continue
+		if mi.material_override:
+			var replacement:Material=selected.get(mi.material_override.get_instance_id())
+			if replacement:mi.material_override=replacement
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m:=mi.get_active_material(i)
+			if not m:continue
+			var replacement:Material=selected.get(m.get_instance_id())
+			if replacement:mi.set_surface_override_material(i,replacement)
+
 static func create(id:StringName) -> Node3D:
 	if not is_ready(id):return null
 	var rules:=Spec.get_spec(id)
@@ -82,6 +122,8 @@ static func create(id:StringName) -> Node3D:
 	result.move_child(chooser,result.get_node("Player").get_index())
 	result.set_meta("tier_id",id)
 	result.set_meta("tier_spec",rules)
+	# Geometry/material builders run in child _ready; apply once after them.
+	result.ready.connect(func(): _filter_plain_walls(result),CONNECT_ONE_SHOT)
 	return result
 
 static func mount(parent:Node,room:Node3D) -> void:

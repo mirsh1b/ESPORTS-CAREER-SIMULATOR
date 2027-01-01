@@ -16,9 +16,16 @@ func get_surface(id:String)->StandardMaterial3D:
 			m.roughness=.87
 		"walnut":
 			m.albedo_color=Color("9d8066")
+			Photo.bind(m,"high/walnut",.60,1.)
 		"drape":
 			m.albedo_texture=_image("cotton")
 			m.albedo_color=Color("49434a")
+			if Photo.bind(m,"high/velvet",.67,1.):
+				m.uv1_scale=Vector3(2.85,2.85,1.)
+				m.rim_enabled=true
+				m.rim=.24
+				m.rim_tint=.56
+				m.metallic_specular=.16
 		"cotton":
 			m.albedo_color=Color("d4c8b3")
 	return m

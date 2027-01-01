@@ -1,4 +1,5 @@
 extends RefCounted
+const Photo := preload("res://apartment_preview/assets/photoreal_pbr/photo_materials.gd")
 
 ## Native Godot materials for the bedroom. No external shader/global resource changes.
 ## Both LCDs start on the in-game browser, including standalone room previews.
@@ -108,6 +109,14 @@ func finish() -> void:
 func _image(id: String) -> Texture2D:
 	if _textures.has(id):
 		return _textures[id]
+	# The fitted bed, curtain and carpet retain their exact original print/UV.
+	# Only the authored PBR surface uses new images; PC/keys/shaders unchanged.
+	if id in ["cotton","linen","plaid","drape","kerman"] or id.ends_with("_photo_n") or id.ends_with("_photo_r"):
+		var key:=id.replace("_photo_n","_n").replace("_photo_r","_r")
+		var actual:=Photo.tex("room/"+key)
+		if actual:
+			_textures[id]=actual
+			return actual
 	var path := PATH + id + ".webp"
 	if id in ["starter_maple","oak_plank_n","oak_plank_r"]:
 		path="res://apartment_preview/tiers/middle/finish/"+("oak_plank" if id=="starter_maple" else id)+".webp"
@@ -356,8 +365,11 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.albedo_texture = _image(id)
 			m.roughness = .959
 			m.metallic_specular = .135
-			n = "weave"
-			m.normal_scale = 0.64 if id == "kerman" else 0.54
+			if Photo.tex("room/"+id+"_n") and Photo.tex("room/"+id+"_r"):
+				n=id+"_photo_n"
+				satin=id+"_photo_r"
+			else:n="weave"
+			m.normal_scale = .68 if id == "kerman" else .64
 			m.rim_enabled = true
 			m.rim = .21
 			m.rim_tint = .85

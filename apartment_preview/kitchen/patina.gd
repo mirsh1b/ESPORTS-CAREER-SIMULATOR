@@ -2,6 +2,7 @@
 ## individual faces. The shared room palette is never modified in place.
 extends RefCounted
 const Craft=preload("res://apartment_preview/kitchen/craft.gd")
+const Photo := preload("res://apartment_preview/assets/photoreal_pbr/photo_materials.gd")
 
 static var _satin:Dictionary
 static var _polish:Dictionary
@@ -59,7 +60,8 @@ static func prepare(c:Craft):
 		var finish:=original.duplicate() as StandardMaterial3D
 		finish.resource_name="kitchen/"+key
 		finish.metallic_specular=.28 if key!="enamel_mint" else .34
-		finish.roughness_texture=_satin.rough
+		if not finish.roughness_texture:
+			finish.roughness_texture=_satin.rough
 		finish.roughness=.83 if key!="enamel_mint" else .716
 		finish.normal_scale*=1.33
 		if key=="cherry":
@@ -69,6 +71,8 @@ static func prepare(c:Craft):
 			finish.albedo_color=Color("dfc8a9")
 		if key=="enamel_mint":
 			finish.albedo_color=Color("b1c2b5")
+			if Photo.bind(finish,"base/worn_enamel",.38,1.):
+				Photo.projected(finish,Vector3.ONE/.90,false)
 		c.materials[key]=finish
 	# Yellowed enamel on an old domestic appliance is not mirror-polished.
 	var shell:=c.materials["paint"].duplicate() as StandardMaterial3D
@@ -76,11 +80,16 @@ static func prepare(c:Craft):
 	shell.albedo_color=Color("f7ecd5")
 	shell.uv1_world_triplanar=false
 	shell.uv1_scale=Vector3(1.11,1.07,1.11)
-	shell.roughness_texture=_porcelain.rough
+	if not shell.roughness_texture:
+		shell.roughness_texture=_porcelain.rough
 	shell.roughness=.552
 	shell.metallic=.078
 	shell.metallic_specular=.45
 	shell.normal_scale=.237
+	# Original yellowing/scar decals remain separate and untouched; the
+	# enamel now uses a real worn paint-on-metal finish, not plaster pores.
+	if Photo.bind(shell,"base/worn_enamel",.37,.82):
+		Photo.projected(shell,Vector3.ONE/.90,false)
 	c.materials["worn_enamel"]=shell
 	var edging:=c.materials["oak"].duplicate() as StandardMaterial3D
 	edging.resource_name="kitchen/endgrain"
@@ -97,13 +106,19 @@ static func finish(c:Craft):
 		tile.metallic=.008
 		tile.metallic_specular=.35
 		tile.uv1_offset=Vector3(.326*i,.184*i,.128*i)
-		_texture(tile,_porcelain,Vector3.ONE*(3.52+.21*i),.53+.052*i)
+		if not Photo.bind(tile,"shared/ceramic_face",.12+.016*i):
+			_texture(tile,_porcelain,Vector3.ONE*(3.52+.21*i),.53+.052*i)
+		else:
+			Photo.projected(tile,Vector3.ONE*(3.52+.21*i),false)
 	for key in ["frost","milk_glaze","butter","glaze","chalk","bone","berry","wine","dark_blue","fadedblue","apple","apple_red","vegetable","vegetable2","thermostat","seal_light","crisper_rim"]:
 		var ceramic:StandardMaterial3D=c.materials[key]
 		var eggshell:bool=key in ["milk_glaze","glaze","bone","berry","dark_blue","fadedblue"]
 		ceramic.metallic_specular=.37 if eggshell else .27
 		ceramic.roughness=maxf(ceramic.roughness,.395 if eggshell else .612)
-		_texture(ceramic,_porcelain,Vector3.ONE*4.50,.24 if eggshell else .54)
+		if eggshell and Photo.bind(ceramic,"shared/ceramic_face",.12):
+			Photo.projected(ceramic,Vector3.ONE*4.5,false)
+		else:
+			_texture(ceramic,_porcelain,Vector3.ONE*4.50,.24 if eggshell else .54)
 	for key in ["nickel","brass","chrome","brushed","steel","basin","shadow_steel","wire","patina","screw","tin","tin_dark","cap_gold","iron"]:
 		var brushed:StandardMaterial3D=c.materials[key]
 		var cast:bool=key in ["iron","patina","screw"]
@@ -113,9 +128,17 @@ static func finish(c:Craft):
 		if key in ["basin","brushed","steel","chrome"]:
 			# Grain from drawing the steel is fine and directional; oilier
 			# patches affect the reflected light, not the metal itself.
-			_texture(brushed,_polish,Vector3(1.47,12.7,17.4),.065)
+			var photographed:=Photo.bind(brushed,"shared/brushed_satin",.20)
+			if photographed:
+				Photo.projected(brushed,Vector3(1./.48,1./.13,1./.20),false)
+			else:
+				_texture(brushed,_polish,Vector3(1.47,12.7,17.4),.065)
+				brushed.roughness_texture=_satin.rough
 			brushed.roughness=clampf(brushed.roughness-.083,.232,.614)
-			brushed.roughness_texture=_satin.rough
+			if photographed:
+				# The new actual roughness map mean is .40 rather than .63;
+				# compensate scalar to preserve intended material-level sheen.
+				brushed.roughness=clampf(brushed.roughness*1.575,.32,.94)
 			brushed.metallic=minf(.872,brushed.metallic+.144)
 		else:
 			var grain:=Vector3(2.1,13.,12.7) if not cast else Vector3.ONE*4.23
@@ -124,7 +147,12 @@ static func finish(c:Craft):
 		var fiber:StandardMaterial3D=c.materials[key]
 		fiber.roughness=maxf(fiber.roughness,.745)
 		fiber.metallic_specular=.16
-		_texture(fiber,_satin,Vector3.ONE*6.13,.91)
+		if key=="towel" and Photo.bind(fiber,"shared/terry",.68,1.):
+			Photo.projected(fiber,Vector3(1./.367,1./.363,1./.367),false)
+		elif key in ["sagechair","thread_cord"] and Photo.bind(fiber,"base/cloth",.55):
+			Photo.projected(fiber,Vector3.ONE/.27,false)
+		else:
+			_texture(fiber,_satin,Vector3.ONE*6.13,.91)
 	for key in ["lemon_glass","jar_glass","edge_glass","tumbler","glass_bead","water"]:
 		var clear:StandardMaterial3D=c.materials[key]
 		clear.metallic=0.

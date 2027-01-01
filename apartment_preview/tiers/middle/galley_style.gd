@@ -8,22 +8,33 @@ func _tiles() -> void:
 	var mat:=surfaces.get_surface("porcelain").duplicate() as StandardMaterial3D
 	mat.albedo_color=Color("f7e9d0")
 	mat.vertex_color_use_as_albedo=false
+	# Physical metre-scaled porcelain grain rather than UV stretch.
+	Photo.projected(mat,Vector3.ONE/.38,false)
+	mat.normal_scale=.18
+	mat.roughness=.92
 	for i in 5:
 		c.materials["glazed_%d"%i]=mat.duplicate()
 	c.materials["middle_galley_tile"]=mat
 	c.swatch("middle_joint","929b96",.91,.0)
 	c.swatch("middle_socket","c2c7bf",.78,.09)
-	c.swatch("middle_pull","656e69",.51,.59)
-	c.box(n,Vector3(.854,1.34,.009),Vector3(1.572,.996,.014),"middle_joint")
+	var pull:=c.swatch("middle_pull","656e69",.51,.59)
+	if Photo.bind(pull,"shared/brushed_satin",.19,1.):
+		Photo.projected(pull,Vector3(1./.48,1./.13,1./.20),false)
+	# Middle wall face is local z=.120, unlike the Starter fixture frame.
+	# Flush thin backing and ceramic sit in front of actual wall and stop
+	# at the measured sink rear rim envelope instead of being buried.
+	c.box(n,Vector3(.854,1.34,.1218),Vector3(1.572,.996,.0036),"middle_joint")
 	for row in 4:
 		var y:=.971+float(row)*.227
 		for i in 22:
 			var x:=.092+float(i)*.069
-			c.box(n,Vector3(x,y,.019),Vector3(.066,.223,.009),"middle_galley_tile",.00118)
-	c.box(n,Vector3(.818,.864,.024),Vector3(1.524,.0091,.018),"middle_pull",.0015)
+			c.box(n,Vector3(x,y,.125),Vector3(.066,.223,.0045),"middle_galley_tile",.0010)
+	# Lower sealing profile stays flush with tile face; no protruding lip
+	# into the recessed bowl behind the existing countertop.
+	c.box(n,Vector3(.818,.864,.1259),Vector3(1.524,.0091,.0027),"middle_pull",.0010)
 	# Flush double outlet, not the starter's external conduit and utility rail.
-	var p:=Vector3(1.430,1.214,.034)
-	c.box(n,p,Vector3(.123,.074,.013),"middle_socket",.004)
+	var p:=Vector3(1.430,1.214,.135)
+	c.box(n,p,Vector3(.123,.074,.0155),"middle_socket",.004)
 	for x in [-.028,.028]:
 		c.cyl(n,p+Vector3(x,.0,.008),.021,.0018,"tile",18,ROT_X)
 		for y in [-.006,.006]:
@@ -34,8 +45,17 @@ func _cabinet() -> void:
 	timber.albedo_color=Color("bfaa8e")
 	timber.vertex_color_use_as_albedo=false
 	c.materials["middle_joinery"]=timber
-	c.swatch("middle_front","85977a",.72,.071)
-	c.swatch("middle_cream","ebe3d0",.795,.04)
+	var front:=c.swatch("middle_front","85977a",.91,.04)
+	if Photo.bind(front,"middle/laminate",.34,1.):
+		Photo.projected(front,Vector3.ONE/.32,false)
+	var cream:=c.swatch("middle_cream","ebe3d0",.98,.04)
+	if Photo.bind(cream,"middle/laminate",.31,1.):
+		Photo.projected(cream,Vector3.ONE/.32,false)
+	var stone:=surfaces.get_surface("stone").duplicate() as StandardMaterial3D
+	stone.albedo_color=Color("e3dfd1")
+	stone.vertex_color_use_as_albedo=false
+	Photo.projected(stone,Vector3.ONE/.45,false)
+	c.materials["middle_counter"]=stone
 	c.swatch("middle_kick","636d66",.746,.11)
 	c.swatch("middle_gap","4d5550",.86,.02)
 	c.swatch("butter","b0b4a9",.71,.075)
@@ -67,6 +87,9 @@ func _cabinet() -> void:
 	c.box(n,Vector3(.568,.827,.609),Vector3(.937,.005,.009),"middle_joinery",.0018)
 	c.box(n,Vector3(.568,.876,.041),Vector3(.937,.039,.022),"butter",.0019)
 
+func _counter_material() -> String:
+	return "middle_counter"
+
 func _upper() -> void:
 	for i in 3:
 		var x:=.392+.459*float(i)
@@ -93,15 +116,57 @@ func _upper() -> void:
 
 func _rack() -> void:
 	# Quiet narrow rail with two grey ceramic cups, away from the tap arc.
-	c.rod(n,Vector3(.737,1.165,.101),Vector3(1.389,1.165,.101),.0072,"middle_pull",13)
+	# Physically mounted to Middle's exposed backsplash face z=.12725.
+	# The original Starter coordinates put this rail/cups through the wall.
+	c.rod(n,Vector3(.737,1.165,.156),Vector3(1.389,1.165,.156),.0072,"middle_pull",13)
 	for x in [.737,1.389]:
-		c.rod(n,Vector3(x,1.165,.101),Vector3(x,1.165,.032),.0077,"middle_pull",13)
+		c.rod(n,Vector3(x,1.165,.156),Vector3(x,1.165,.12725),.0077,"middle_pull",13)
 	for x in [1.035,1.214]:
-		c.rod(n,Vector3(x,1.158,.100),Vector3(x,1.078,.101),.0032,"middle_pull",8)
-		c.cyl(n,Vector3(x,1.040,.106),.028,.074,"middle_cream",20)
-		c.cyl(n,Vector3(x,1.080,.106),.025,.0025,"middle_pull",20)
+		c.rod(n,Vector3(x,1.158,.156),Vector3(x,1.078,.161),.0032,"middle_pull",8)
+		c.cyl(n,Vector3(x,1.040,.161),.028,.074,"middle_cream",20)
+		c.cyl(n,Vector3(x,1.0781,.161),.025,.0025,"middle_pull",20)
 
 func _surface_wear() -> void:
 	# Thin bottom quartz joint and faint wipe bands instead of the old
 	# paint chips. No simulated dirt patches on the clean working zone.
 	c.box(n,Vector3(.813,.861,.576),Vector3(.128,.00031,.00081),"middle_joinery",.0)
+
+func _hood_detail() -> void:
+	# This renovated upper unit has a hidden integrated profile light.
+	# The inherited Starter steel hood trim/scar cards float in front of
+	# its different cabinet depth, so only that legacy hood pass is omitted.
+	pass
+
+# Middle wall sits 120mm forward from the Starter fixture envelope.
+# Real compact exposed mixer keeps outlet and gameplay pose unchanged.
+var _imported_wall_mixer:=false
+
+func _sink_tap(tap:Vector3) -> void:
+	_imported_wall_mixer=false
+	const path := "res://apartment_preview/assets/photoreal/fixtures/middle_kitchen_wall_mixer.glb"
+	if ResourceLoader.exists(path,"PackedScene"):
+		var packed:=ResourceLoader.load(path,"PackedScene") as PackedScene
+		if packed!=null:
+			var visual:=packed.instantiate() as Node3D
+			if visual!=null:
+				if visual.find_child("KitchenWallMixerBody",true,false)!=null:
+					visual.name="MiddleKitchenWallMixerVisual"
+					visual.position=Vector3(.455,.956,.126)
+					n.add_child(visual)
+					_imported_wall_mixer=true
+					return
+				visual.free()
+	super._sink_tap(tap)
+
+func _tap_finish(tap:Vector3) -> void:
+	if not _imported_wall_mixer:super._tap_finish(tap)
+
+func _soap_origin() -> Vector3:
+	# Full bottle footprint stays on the narrow left ledge, outside the wall
+	# and ceramic/steel sink rim. No interaction coordinates move.
+	return Vector3(.153,TOP,.205)
+
+func _kettle_enamel_colour(key:String,source:Color) -> Color:
+	# Middle's existing purple glaze is assigned by DiningStyle later during
+	# the old batched kitchen build. Imported mesh gets that same tier now.
+	return Color("392d57") if key=="berry" else source

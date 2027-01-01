@@ -55,10 +55,10 @@ func _set_power(on: bool, ease_in: bool) -> void:
 	reading_pool.visible = lit
 	return_light.visible = lit
 	reading_pool.light_energy = .63 if lit and not ease_in else .0
-	return_light.light_energy = .71 if lit and not ease_in else .0
+	return_light.light_energy = .44 if lit and not ease_in else .0
 	if lit and ease_in:
 		catch_motion.tween_property(reading_pool,"light_energy",.63,.105)
-		catch_motion.tween_property(return_light,"light_energy",.71,.119)
+		catch_motion.tween_property(return_light,"light_energy",.44,.119)
 
 func _milkglass() -> void:
 	# A spot below the lower shoulder gives the clock, book and quilt gentle
@@ -67,25 +67,25 @@ func _milkglass() -> void:
 	reading_pool.name = "ByThePillow"
 	reading_pool.position = Vector3(1.542,1.214,5.207)
 	reading_pool.basis = Basis.looking_at(Vector3(-.69,-.93,-.365).normalized(),Vector3.UP)
-	reading_pool.light_color = Color.html("ffca8c")
+	reading_pool.light_color = Color.html("ffddb5")
 	reading_pool.light_size = .056
 	reading_pool.light_specular = .32
 	reading_pool.spot_angle = 67.
 	reading_pool.spot_range = 1.88
-	reading_pool.spot_attenuation = .84
+	reading_pool.spot_attenuation = 1.10
 	reading_pool.spot_angle_attenuation = .87
 	reading_pool.shadow_enabled = true
-	reading_pool.shadow_normal_bias = .52
-	reading_pool.shadow_bias = .016
+	reading_pool.shadow_normal_bias = .41
+	reading_pool.shadow_bias = .014
 	reading_pool.shadow_blur = 1.09
 	add_child(reading_pool)
 	return_light = OmniLight3D.new()
 	return_light.name = "WarmPaper"
 	return_light.position = Vector3(1.545,1.425,5.213)
-	return_light.light_color = Color.html("ffcb8f")
+	return_light.light_color = Color.html("ffe2c0")
 	return_light.light_specular = .08
 	return_light.omni_range = 1.62
-	return_light.omni_attenuation = .70
+	return_light.omni_attenuation = .97
 	return_light.shadow_enabled = false
 	add_child(return_light)
 

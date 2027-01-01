@@ -89,6 +89,9 @@ func _tap(p: Vector3, color: String, diameter := 1.) -> void:
 
 func _shower() -> void:
 	var c := Vector3(6.417,.947,5.401)
+	if _blender_starter_shower(c):
+		for sign_side:float in [-1.,1.]:g.spot(c+R*.087*sign_side+D*.097,R*.069,U*.069,.40)
+		return
 	for sign_side: float in [-1.,1.]:
 		var f := c+R*.087*sign_side
 		g.tube(f+D*.098,f+D*.068,.043,"chrome",20,.021)
@@ -143,55 +146,78 @@ func _shower() -> void:
 		g.tube(bore,bore+axis*.002,.0028,"rubber",5)
 	g.tube(flower+axis*.016,flower+axis*.019,.005,"chrome",9)
 
+func _blender_starter_shower(at:Vector3) -> bool:
+	const path := "res://apartment_preview/assets/photoreal/fixtures/starter_bath_shower.glb"
+	if not ResourceLoader.exists(path,"PackedScene"):return false
+	var packed:=ResourceLoader.load(path,"PackedScene") as PackedScene
+	if packed==null:return false
+	var visual:=packed.instantiate() as Node3D
+	if visual==null:return false
+	for required in ["StarterShowerMixerBody","StarterShowerBathSpout","StarterShowerFlexibleHose","StarterShowerHolderRosette","StarterShowerHandsetGrip","StarterShowerSprayFace","StarterShowerNozzleArray"]:
+		if visual.find_child(required,true,false)==null:
+			visual.free();return false
+	visual.name="StarterBathShowerVisual"
+	visual.position=at
+	for item:MeshInstance3D in visual.find_children("*","MeshInstance3D",true,false):
+		var material:=item.get_active_material(0)
+		if material==null:continue
+		for key in ["chrome","steel","ivory","rubber","cobalt","carmine"]:
+			if String(material.resource_name).begins_with("StarterShower_"+key):
+				item.material_override=g.materials["steel_old" if key=="steel" else key]
+				break
+	g._zone.add_child(visual)
+	return true
+
 func _wc() -> void:
 	var c := Vector3(6.373,0,4.173)
 	g.collision(c+Vector3(.063,.21,0),Vector3(.681,.424,.378),Basis.IDENTITY,"WC")
 	g.collision(c+Vector3(.31,.606,0),Vector3(.181,.412,.397),Basis.IDENTITY,"Cistern")
 	g.spot(c+U*.001,R*.390,D*.268,.64)
-	g.rim(c,[
-		Vector4(.366,.258,.003,.109), Vector4(.374,.251,.023,.118),
-		Vector4(.340,.230,.052,.109), Vector4(.267,.178,.121,.083),
-		Vector4(.251,.171,.172,.078), Vector4(.279,.210,.228,.102),
-		Vector4(.360,.280,.259,.139), Vector4(.460,.334,.298,.164),
-		Vector4(.488,.357,.340,.17), Vector4(.500,.367,.370,.179),
-		Vector4(.504,.370,.380,.177), Vector4(.495,.362,.392,.177),
-		Vector4(.462,.332,.394,.156), Vector4(.371,.247,.392,.123),
-		Vector4(.356,.235,.386,.117), Vector4(.307,.198,.327,.099),
-		Vector4(.246,.149,.252,.070), Vector4(.147,.094,.238,.041),
-		Vector4(.002,.002,.237,.0003)
-	],"porcelain",7)
-	g.box(c+Vector3(.214,.298,0),Vector3(.29,.144,.146),"porcelain")
+	var tank := c+R*.317
+	if not _blender_starter_wc(c):
+		g.rim(c,[
+			Vector4(.366,.258,.003,.109), Vector4(.374,.251,.023,.118),
+			Vector4(.340,.230,.052,.109), Vector4(.267,.178,.121,.083),
+			Vector4(.251,.171,.172,.078), Vector4(.279,.210,.228,.102),
+			Vector4(.360,.280,.259,.139), Vector4(.460,.334,.298,.164),
+			Vector4(.488,.357,.340,.17), Vector4(.500,.367,.370,.179),
+			Vector4(.504,.370,.380,.177), Vector4(.495,.362,.392,.177),
+			Vector4(.462,.332,.394,.156), Vector4(.371,.247,.392,.123),
+			Vector4(.356,.235,.386,.117), Vector4(.307,.198,.327,.099),
+			Vector4(.246,.149,.252,.070), Vector4(.147,.094,.238,.041),
+			Vector4(.002,.002,.237,.0003)
+		],"porcelain",7)
+		g.box(c+Vector3(.214,.298,0),Vector3(.29,.144,.146),"porcelain")
+		for sz: float in [-1.,1.]:
+			var mount := c+Vector3(.157,.4,.090*sz)
+			g.box(mount,Vector3(.038,.023,.027),"steel")
+			g.tube(mount-D*.022+U*.016,mount+D*.022+U*.016,.010,"chrome")
+			g.tube(c+Vector3(.04,.023,.11*sz),c+Vector3(.04,.035,.11*sz),.008,"brass_worn",6)
+		g.rim(c-R*.016,[
+			Vector4(.469,.351,.398,.171),Vector4(.476,.354,.403,.173),
+			Vector4(.475,.354,.416,.173),Vector4(.454,.34,.422,.165),
+			Vector4(.322,.224,.421,.111),Vector4(.317,.223,.410,.11),
+			Vector4(.329,.226,.399,.113),Vector4(.467,.350,.398,.170)
+		],"ivory",7)
+		g.rim(c-R*.016,[
+			Vector4(.464,.341,.425,.169),Vector4(.48,.359,.427,.178),
+			Vector4(.483,.362,.433,.179),Vector4(.469,.350,.441,.172),
+			Vector4(.43,.312,.447,.151),Vector4(.188,.164,.452,.081),
+			Vector4(.002,.002,.453,.0005)
+		],"enamel",8)
+		# Wall-mounted cistern and mechanical pull knob.
+		g.rim(tank,[
+			Vector4(.113,.292,.386,.037), Vector4(.141,.344,.404,.048),
+			Vector4(.158,.363,.443,.041), Vector4(.177,.387,.756,.035),
+			Vector4(.176,.386,.776,.038)
+		],"porcelain",5)
+		g.rounded_box(tank+U*.791,Vector3(.193,.396*.09,.406),.015,"enamel")
+		g.tube(tank+U*.810,tank+U*.813,.026,"steel",16)
+		g.tube(tank+U*.810,tank+U*.842,.007,"chrome")
+		g.oval(tank+U*.842,Vector3(.029,.020,.029),"ivory")
 	g.tube(c+Vector3(.063,.160,0),c+Vector3(.268,.160,0),.049,"enamel",16)
 	g.tube(c+Vector3(.267,.161,0),c+Vector3(.390,.161,0),.057,"steel_old",16)
 	g.tube(c+Vector3(.384,.161,0),c+Vector3(.43,.161,0),.067,"steel_old",16)
-	for sz: float in [-1.,1.]:
-		var mount := c+Vector3(.157,.4,.090*sz)
-		g.box(mount,Vector3(.038,.023,.027),"steel")
-		g.tube(mount-D*.022+U*.016,mount+D*.022+U*.016,.010,"chrome")
-		g.tube(c+Vector3(.04,.023,.11*sz),c+Vector3(.04,.035,.11*sz),.008,"brass_worn",6)
-	g.rim(c-R*.016,[
-		Vector4(.469,.351,.398,.171),Vector4(.476,.354,.403,.173),
-		Vector4(.475,.354,.416,.173),Vector4(.454,.34,.422,.165),
-		Vector4(.322,.224,.421,.111),Vector4(.317,.223,.410,.11),
-		Vector4(.329,.226,.399,.113),Vector4(.467,.350,.398,.170)
-	],"ivory",7)
-	g.rim(c-R*.016,[
-		Vector4(.464,.341,.425,.169),Vector4(.48,.359,.427,.178),
-		Vector4(.483,.362,.433,.179),Vector4(.469,.350,.441,.172),
-		Vector4(.43,.312,.447,.151),Vector4(.188,.164,.452,.081),
-		Vector4(.002,.002,.453,.0005)
-	],"enamel",8)
-	# Wall-mounted cistern and mechanical pull knob.
-	var tank := c+R*.317
-	g.rim(tank,[
-		Vector4(.113,.292,.386,.037), Vector4(.141,.344,.404,.048),
-		Vector4(.158,.363,.443,.041), Vector4(.177,.387,.756,.035),
-		Vector4(.176,.386,.776,.038)
-	],"porcelain",5)
-	g.rounded_box(tank+U*.791,Vector3(.193,.396*.09,.406),.015,"enamel")
-	g.tube(tank+U*.810,tank+U*.813,.026,"steel",16)
-	g.tube(tank+U*.810,tank+U*.842,.007,"chrome")
-	g.oval(tank+U*.842,Vector3(.029,.020,.029),"ivory")
 	g.line([tank+Vector3(0,.460,-.16),tank+Vector3(0,.421,-.237),
 		tank+Vector3(.028,.293,-.247),tank+Vector3(.029,.288,-.406)],.010,"paint")
 	g.tube(tank+Vector3(.029,.257,-.403),tank+Vector3(.029,.34,-.403),.014,"brass_worn")
@@ -207,6 +233,29 @@ func _wc() -> void:
 	g.tube(valve+R*.078,valve+R*.083,.036,"rust",16)
 	g.tube(valve+U*.068,valve+U*.071,.0036,"chrome",8)
 	g.spot(valve+R*.079,U*.071,D*.071,.43)
+
+func _blender_starter_wc(at:Vector3) -> bool:
+	const path := "res://apartment_preview/assets/photoreal/fixtures/starter_wc.glb"
+	if not ResourceLoader.exists(path,"PackedScene"):return false
+	var scene:=ResourceLoader.load(path,"PackedScene") as PackedScene
+	if scene==null:return false
+	var visual:=scene.instantiate() as Node3D
+	if visual==null:return false
+	for required in ["StarterWCCeramic","StarterWCSeat","StarterWCLid","StarterWCLidHinge","StarterWCWater","StarterWCTrap","StarterCisternShell","StarterCisternLid"]:
+		if visual.find_child(required,true,false)==null:
+			visual.free();return false
+	visual.name="StarterWCVisual"
+	visual.position=at
+	for mesh:MeshInstance3D in visual.find_children("*","MeshInstance3D",true,false):
+		var name_key:=String(mesh.name)
+		var palette_key:=""
+		if name_key.begins_with("StarterWCCeramic") or name_key.begins_with("StarterWCRearShelf") or name_key.begins_with("StarterCisternShell"):palette_key="porcelain"
+		elif name_key.begins_with("StarterCisternLid"):palette_key="enamel"
+		elif name_key.begins_with("StarterWCSeat") or name_key.begins_with("StarterWCLid") or name_key.begins_with("StarterWCHingeMount") or name_key.begins_with("StarterFloorAnchorCap") or name_key.begins_with("StarterFlushKnobCap"):palette_key="ivory"
+		elif name_key.begins_with("StarterWCHingePin") or name_key.begins_with("StarterFlushKnobBase") or name_key.begins_with("StarterFlushKnobShaft"):palette_key="chrome"
+		if not palette_key.is_empty():mesh.material_override=g.materials[palette_key]
+	g._zone.add_child(visual)
+	return true
 
 func _laundry() -> void:
 	# Small enamel utility shelf in the space already occupied by the cistern.

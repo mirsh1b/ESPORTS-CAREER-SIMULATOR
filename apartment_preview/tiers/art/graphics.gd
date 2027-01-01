@@ -2,7 +2,10 @@ extends Node3D
 ## True window-local lighting for both private upgraded apartments. The view
 ## is lit where the real glazing is, not by a camera rig or an exposure filter.
 const WindowLight := preload("res://apartment_preview/art/window_light.gd")
+const CeilingFixtures := preload("res://apartment_preview/art/ceiling_fixtures.gd")
+const WallFixtures := preload("res://apartment_preview/art/wall_fixtures.gd")
 var sky_phase := &"day"
+var practicals:Array[Dictionary]=[]
 const Contract := preload("../spec.gd")
 const District := preload("city.gd")
 const ExteriorStreet := preload("res://apartment_preview/streets/common/street.gd")
@@ -41,6 +44,7 @@ func _ready() -> void:
 	process_physics_priority=-16
 	set_physics_process(false)
 	_environment()
+	practicals=WindowLight.capture_practicals(get_node_or_null("../Room"))
 	city=ExteriorStreet.install(self,profile)
 	if city==null:
 		city=District.new()
@@ -68,30 +72,7 @@ func _environment() -> void:
 	env.fog_depth_begin=39. if night else 17.
 	env.fog_depth_end=568. if night else 188.
 	env.fog_depth_curve=.94 if night else 1.09
-	env.adjustment_enabled=true
-	env.adjustment_saturation=.94
-	env.adjustment_contrast=1.037
-	if advanced:
-		env.ssao_enabled=true
-		env.ssao_radius=.265
-		env.ssao_intensity=1.46 if night else 1.53
-		env.ssao_power=1.32
-		env.ssao_detail=.51
-		env.ssao_horizon=.072
-		env.ssao_sharpness=.947
-		env.ssao_light_affect=.42
-		env.ssil_enabled=true
-		env.ssil_radius=.775 if night else .62
-		env.ssil_intensity=.69 if night else .58
-		env.ssil_sharpness=.962
-		env.ssil_normal_rejection=.968
-		env.glow_enabled=true
-		env.glow_normalized=true
-		env.glow_intensity=.48 if night else .33
-		env.glow_strength=.84
-		env.glow_hdr_threshold=1.14 if night else 1.22
-		env.glow_hdr_scale=1.21
-		env.glow_bloom=.0
+	WindowLight.interior_quality(env,advanced,profile)
 	world.environment=env
 	add_child(world)
 	var sun:=DirectionalLight3D.new()
@@ -99,9 +80,9 @@ func _environment() -> void:
 	sun.basis=Basis.looking_at((Vector3(.36,-.62,1.) if night else Vector3(-.38,-.65,1.)).normalized(),Vector3.UP)
 	sun.light_cull_mask=1
 	sun.shadow_enabled=true
-	sun.shadow_bias=.022
-	sun.shadow_normal_bias=.63
-	sun.shadow_blur=1.18
+	sun.shadow_bias=.016
+	sun.shadow_normal_bias=.44
+	sun.shadow_blur=1.22
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance=12.4
 	add_child(sun)
@@ -151,15 +132,15 @@ func _spot(parent: Node3D,label:String,point:Vector3,axis:Vector3,colour:Color,s
 	l.light_color=colour
 	l.light_energy=strength
 	l.light_size=size
-	l.light_specular=.43
+	l.light_specular=.38
 	l.spot_range=reach
 	l.spot_angle=angle
-	l.spot_attenuation=.93
+	l.spot_attenuation=1.13
 	l.spot_angle_attenuation=.91
 	l.shadow_enabled=shadows
-	l.shadow_bias=.019
-	l.shadow_normal_bias=.48
-	l.shadow_blur=1.16
+	l.shadow_bias=.06 if shadows and parent.name==&"CircuitBath" else .044
+	l.shadow_normal_bias=.85 if shadows and parent.name==&"CircuitBath" else .74
+	l.shadow_blur=1.65
 	parent.add_child(l)
 	return l
 
@@ -177,7 +158,9 @@ func _omni(parent:Node3D,label:String,point:Vector3,colour:Color,strength:float,
 	return l
 
 func set_sky_phase(mode:StringName) -> void:
+	if not WindowLight.POWER.has(mode):return
 	sky_phase=mode
+	WindowLight.practical_phase(practicals,mode)
 	WindowLight.phase(world.environment,$DiffuseWinterSun,profile,mode)
 	for zone:String in daylight:
 		WindowLight.aperture(daylight[zone],mode)
@@ -189,19 +172,23 @@ func _windows() -> void:
 		var o:Dictionary=specification.windows[zone]
 		var area:Rect2=specification[zone]
 		var aperture_width:float=o.to-o.from
-		var point:=Vector3(.5*(o.to+o.from),.5*(o.lintel+o.sill)+.22,.172)
-		# The unshadowed near-aperture lobe must die inside the room's
-		# divider. Native sun + actual wooden/plastic slats cast separately.
-		var reach:=minf(minf(point.x-area.position.x,area.end.x-point.x)+.31,2.0)
-		var strength:float=(.79 if night else 1.12)*aperture_width/1.49
-		var sky:=_omni(self,zone.capitalize()+"Skylight",point,Color.html("b8d3f0" if night else "cbdff0"),strength,reach,.56)
-		var point_bounce:=Vector3(area.get_center().x,1.915,.444)
-		var bounce:=_spot(self,zone.capitalize()+"CeilingReturn",point_bounce,Vector3(.0,-.17,1.),
-			Color.html("aac4e1" if night else "bfd1e0"),.0,minf(area.size.y-.15,3.8),26.,.0,false)
+		var aperture_area:float=aperture_width*(o.lintel-o.sill)
+		var point:=Vector3(.5*(o.to+o.from),.5*(o.lintel+o.sill)+.15,.22)
+		# Near aperture irradiance follows its measured width AND height. Cap
+		# the local sphere at its partition; the soft return lights the far wall.
+		var reach:=minf(minf(point.x-area.position.x,area.end.x-point.x)+.18,1.93)
+		var strength:float=clampf(.96*sqrt(aperture_area/2.1),.68,1.42)
+		var sky:=_omni(self,zone.capitalize()+"Skylight",point,Color("dbe6f5"),strength,reach,.88)
+		var point_bounce:=Vector3(area.get_center().x,minf(specification.ceiling-.29,o.lintel+.07),.38)
+		var bounce_reach:=minf(area.size.y-.25,3.85)
+		var angle:=clampf(rad_to_deg(atan(area.size.x*.59/bounce_reach)),25.,39.)
+		var bounce:=_spot(self,zone.capitalize()+"CeilingReturn",point_bounce,Vector3(.0,-.23,1.),
+			Color("e4e6e5"),.0,bounce_reach,angle,.0,false)
 		bounce.light_specular=.0
-		bounce.spot_attenuation=.39
-		bounce.spot_angle_attenuation=.62
-		daylight[zone]={"sky":sky,"wash":bounce,"strength":strength,"return_power":.309 if night else .382}
+		bounce.spot_attenuation=.50
+		bounce.spot_angle_attenuation=.70
+		daylight[zone]={"sky":sky,"wash":bounce,"strength":strength,"return_power":clampf(.47*sqrt(aperture_area/2.1),.39,.62),
+			"transfer":WindowLight.attach_transfer(self,profile,zone,specification)}
 		WindowLight.aperture(daylight[zone],sky_phase)
 		_transmission(zone)
 
@@ -210,9 +197,10 @@ func _transmission(zone: String) -> void:
 	var x: float=1.-curtains[zone]
 	var aperture:=sin(float(windows[zone])*PI*.5)
 	var a:Dictionary=daylight[zone]
-	var scale_factor:=1.82*float(WindowLight.POWER[sky_phase])
-	a.sky.light_energy=scale_factor*float(a.strength)*(.004+.996*pow(x,1.14)*(1.+.041*aperture))
-	a.wash.light_energy=scale_factor*a.return_power*pow(x,1.31)*(1.+.020*aperture)
+	var scale_factor:=1.57*float(WindowLight.POWER[sky_phase])
+	a.sky.light_energy=scale_factor*float(a.strength)*WindowLight.sky_gain(sky_phase)*(.004+.996*pow(x,1.14)*(1.+.041*aperture))
+	a.wash.light_energy=scale_factor*a.return_power*WindowLight.wash_gain(sky_phase)*pow(x,1.31)*(1.+.020*aperture)
+	WindowLight.transfer(a,sky_phase,x,aperture)
 	a.wash.visible=a.wash.light_energy>.0001
 	_board()
 	if sounds and sounds.has_method("set_window"):
@@ -252,10 +240,10 @@ func _reflections() -> void:
 		p.box_projection=true
 		p.cull_mask=1 | District.DISTRICT_LAYER
 		p.enable_shadows=advanced
-		p.intensity=(.88 if zone=="room" else .79) if night else .72
+		p.intensity=.80 if zone=="bath" else (.78 if night and zone=="room" else .70)
 		p.max_distance=42. if zone!="bath" else 7.4
 		p.update_mode=ReflectionProbe.UPDATE_ONCE
-		p.blend_distance=.145
+		p.blend_distance=.23
 		add_child(p)
 		reflections[zone]=p
 		var delay:=Timer.new()
@@ -269,7 +257,7 @@ func refresh_lighting(zone:String) -> void:
 	if zone=="bed" or zone=="hall":zone="room"
 	if not timers.has(zone):return
 	pending[zone]=true
-	timers[zone].start(.25)
+	timers[zone].start(float({"room":.23,"kitchen":.35,"bath":.47}.get(zone,.25)))
 
 func _refresh_now(zone:String) -> void:
 	if not is_inside_tree() or not reflections.has(zone):return
@@ -361,6 +349,11 @@ func _rocker(zone:String,at:Vector3,normal:Vector3) -> Dictionary:
 	plate.position=at
 	plate.basis=Basis.looking_at(-normal,Vector3.UP)
 	add_child(plate)
+	var locator:=_surface(Color.html("f2aa66"),.51,.0,true)
+	var imported:=WallFixtures.mount_switch(plate,str(profile),locator)
+	if imported:
+		return {"rocker":imported,"target":(at+normal*.029),"approach":(at+normal*.56)*Vector3(1.,.0,1.),
+			"normal":normal,"locator":locator}
 	var face:=_surface(Color.html("dbd6ca" if not night else "47463f"),.61 if not night else .54)
 	var bevel:=_surface(Color.html("f4eee2" if not night else "676357"),.72,.13 if night else .0)
 	var seat:=_surface(Color.html("aaa49a" if not night else "393630"),.78)
@@ -370,7 +363,6 @@ func _rocker(zone:String,at:Vector3,normal:Vector3) -> Dictionary:
 	var key:=_box(plate,"Rocker",Vector3(.0,.0,.024),Vector3(.032,.050,.011),face)
 	for j:int in 3:
 		_box(key,"Land%d"%j,Vector3(.0,-.0155-.002*j,.0057),Vector3(.020,.0012,.0014),bevel)
-	var locator:=_surface(Color.html("f2aa66"),.51,.0,true)
 	_box(key,"Indicator",Vector3(.0,.015,.006),Vector3(.0076,.0017,.00057),locator)
 	return {"rocker":key,"target":(at+normal*.029),"approach":(at+normal*.56)*Vector3(1.,.0,1.),
 		"normal":normal,"locator":locator}
@@ -384,30 +376,35 @@ func _electric() -> void:
 		var group:=Node3D.new()
 		group.name="Circuit"+zone.capitalize()
 		add_child(group)
-		var colour:Color=Color.html({"room":"ffdbb0","kitchen":"ffe5c7","hall":"ffd8a9","bath":"f4efe4"}[zone])
+		var colour:Color=Color.html({"room":"ffd7b3","kitchen":"ffebd4","hall":"ffdfbf","bath":"fff2e5"}[zone])
 		var shade:=_surface(colour,.51,.0,true)
 		var trim:=_surface(Color.html("8e775e" if night else "e0d9ca"),.53,.39 if night else .0)
 		var lamp:SpotLight3D
 		var list:Array[Light3D]=[]
 		var height:float=.20 if zone=="room" and not night else .068
 		if night and zone=="room":
-			lamp=_spot(group,"MainDiffuse",p-Vector3.UP*.51,Vector3(-.134,-1.,.15),colour,1.08,4.36,74.,.132,true)
+			lamp=_spot(group,"MainDiffuse",p-Vector3.UP*.51,Vector3(-.134,-1.,.15),colour,1.16,4.36,74.,.15,true)
 			list.append(_spot(group,"SecondRecess",p+Vector3(.81,-.094,-.76),Vector3(.086,-1.,.12),
-				Color.html("ffdfb4"),.53,3.9,69.,.095,true))
+				Color.html("ffe0bf"),.61,3.9,69.,.15,true))
 			# One cove diffuser and diffuse return; not a row of punctual bulbs.
 			var recess:=Vector3(.48,ceiling-.12,cell.end.y-.62)
 			_box(group,"SoftCove",recess,Vector3(.035,.023,.82),shade)
-			var bounce:=_spot(group,"WallWash",recess,Vector3(.873,.35,-.10),Color.html("ffbf91"),.52,2.44,60.,.0,false)
+			var bounce:=_spot(group,"WallWash",recess,Vector3(.72,.08,.56),Color.html("ffdbb6"),.58,2.58,58.,.0,false)
+			# Aim the existing cove return across the upper rear wall, not only along the ceiling. This removes the dark isolated lobe above the desk. No extra light.
+			bounce.spot_attenuation=.70
 			bounce.light_specular=.0
 			list.append(bounce)
 		else:
 			var radius:=.183 if zone=="room" or zone=="kitchen" else .105
-			_disc(group,"CeilingCap",p-Vector3.UP*.017,radius*.53,.037,trim)
-			if height>.11:_disc(group,"PendantStem",p-Vector3.UP*.081,.016,.147,trim)
-			_disc(group,"Shade",p-Vector3.UP*(height-.031),radius,.048,trim)
-			_disc(group,"LightDiffuser",p-Vector3.UP*(height+.002),radius*.86,.019,shade)
+			if not CeilingFixtures.mount(group,str(profile)+"_"+zone,p,shade):
+				_disc(group,"CeilingCap",p-Vector3.UP*.017,radius*.53,.037,trim)
+				if height>.11:_disc(group,"PendantStem",p-Vector3.UP*.081,.016,.147,trim)
+				_disc(group,"Shade",p-Vector3.UP*(height-.031),radius,.048,trim)
+				_disc(group,"LightDiffuser",p-Vector3.UP*(height+.002),radius*.86,.019,shade)
 			lamp=_spot(group,"MainDiffuse",p-Vector3.UP*(height+.024),Vector3.DOWN,colour,
-				float({"room":2.32,"kitchen":1.22 if night else 1.94,"hall":1.59,"bath":1.68}[zone]),4.1 if zone=="room" else 3.17,72.,.088,true)
+				float({"room":2.22,"kitchen":1.34 if night else 1.88,"hall":1.70,"bath":1.84}[zone]),4.1 if zone=="room" else 3.17,72.,
+				float({"room":.18,"kitchen":.24 if night else .17,"hall":.12,"bath":.13}[zone]),true)
+			if night and zone=="kitchen":lamp.shadow_blur=2.2
 			if night and zone=="kitchen":
 				var cove:=Vector3(cell.end.x-.24,1.53,.84)
 				_box(group,"UnderCabinetOpal",cove,Vector3(.018,.012,.67),shade)
@@ -417,11 +414,11 @@ func _electric() -> void:
 		if zone=="kitchen":
 			var x:=5.605 if night else 5.38
 			for z in [.48,1.27]:
-				list.append(_omni(group,"CounterWash",Vector3(x,1.443,z),Color("ffbc70" if night else "ffd292"),.78 if night else .34,.984,.52))
+				list.append(_omni(group,"CounterWash",Vector3(x,1.443,z),Color("ffe0b9" if night else "ffdfb8"),.3864 if night else .25,1.06 if night else .984,.65 if night else .83))
 			if not night:
-				list.append(_omni(group,"SunReturn",Vector3(3.88,1.69,.874),Color("ffe6bb"),.71,1.68,.56))
+				list.append(_omni(group,"SunReturn",Vector3(3.88,1.69,.874),Color("f5e8d7"),.46,1.68,.86))
 		list.push_front(lamp)
-		list.append(_omni(group,"CeilingReturn",p-Vector3.UP*.24,colour,.234 if night else .281,minf(cell.size.x*.53,1.7),.38))
+		list.append(_omni(group,"CeilingReturn",p-Vector3.UP*.24,colour.lerp(Color("fff1e0"),.27),.25 if night else .29,minf(cell.size.x*.53,1.7),.65))
 		var a:=Vector3.ZERO
 		var normal:=Vector3.LEFT
 		if zone=="room":
@@ -466,7 +463,7 @@ func _electric() -> void:
 		reading_point=Vector3(1.655,1.253,4.053)
 		lamp_point=Vector3(1.655,1.253,4.043)
 		beam=Vector3(.80,.55,3.54)-lamp_point
-	var bulb:=_spot(self,"ReadingLight",lamp_point,beam,Color.html("ffd6a9"),.69,2.21,60.,.052,true)
+	var bulb:=_spot(self,"ReadingLight",lamp_point,beam,Color.html("ffdfba"),.66,2.21,60.,.052,true)
 	var blank:=_surface(Color.html("ffe1b9"),.74,.0,true)
 	var pull_mat:=_surface(Color.html("8d7359"),.56,.42 if night else .12)
 	bed_pull=Node3D.new()

@@ -23,12 +23,13 @@ func _frame():
 	var face:=Color("c2b5a2")
 	box(Vector3(0,.067,4.32),Vector3(1.055,.128,1.886),"walnut",Color("43352a"),.011)
 	box(Vector3(0,.16,4.32),Vector3(1.201,.111,2.046),"linen",body,.014)
-	for side:float in [-1.,1.]:
-		push(Vector3(.421*side,.662,5.156),Basis(RIGHT,.18))
-		box(Vector3.ZERO,Vector3(.238,.382,.134),"cotton",Color("fff5df"),.063)
-		box(Vector3(0,-.111,-.116),Vector3(.208,.204,.102),"linen",Color("37383e"),.048)
-		tube([Vector3(-.061,-.111,-.167),Vector3(.061,-.111,-.167)],.002,"cotton",welt,8)
-		pop()
+	if not _decorative_pillows():
+		for side:float in [-1.,1.]:
+			push(Vector3(.421*side,.662,5.156),Basis(RIGHT,.18))
+			box(Vector3.ZERO,Vector3(.238,.382,.134),"cotton",Color("fff5df"),.063)
+			box(Vector3(0,-.111,-.116),Vector3(.208,.204,.102),"linen",Color("37383e"),.048)
+			tube([Vector3(-.061,-.111,-.167),Vector3(.061,-.111,-.167)],.002,"cotton",welt,8)
+			pop()
 	for x in [-.584,.584]:
 		box(Vector3(x,.239,4.317),Vector3(.041,.276,1.996),"linen",body,.015)
 		box(Vector3(x,.323,4.320),Vector3(.045,.009,1.951),"cotton",welt,.0025)
@@ -58,3 +59,47 @@ func _nightstand():
 		box(Vector3(x,.579,.131),Vector3(.018,.004,.002),"metal",Color("dacebc"),.001)
 	collider("FloatingNightstand",Vector3(0,.47,0),Vector3(.368,.17,.323))
 	pop()
+
+
+# Only the four static decorative cushions are replaced. The deforming centre
+# pillow / pressure skeleton, headboard, mattress and all interaction markers
+# are untouched. The model was authored within the previous pillow envelopes.
+func _decorative_pillows()->bool:
+	const PATH:="res://apartment_preview/assets/photoreal/fixtures/high_decorative_pillows.glb"
+	if not ResourceLoader.exists(PATH,"PackedScene"):return false
+	var packed:=ResourceLoader.load(PATH,"PackedScene") as PackedScene
+	if packed==null:return false
+	var decor:=packed.instantiate() as Node3D
+	if decor==null:return false
+	if decor.find_child("CreamUprightLeft",true,false)==null or decor.find_child("GraphiteThrowRight",true,false)==null:
+		decor.free()
+		return false
+	var cream:=StandardMaterial3D.new()
+	cream.resource_name="High / natural linen cushions"
+	cream.albedo_color=Color("e9d9c0")
+	cream.roughness=.91
+	cream.metallic_specular=.14
+	Photo.bind(cream,"high/linen",.68,1.)
+	cream.uv1_scale=Vector3(1.18,1.18,1.)
+	var graphite:=StandardMaterial3D.new()
+	graphite.resource_name="High / graphite velour throw cushions"
+	graphite.albedo_color=Color("49494d")
+	graphite.roughness=.90
+	graphite.metallic_specular=.16
+	graphite.rim_enabled=true
+	graphite.rim=.19
+	graphite.rim_tint=.35
+	Photo.bind(graphite,"high/velvet",.53,1.)
+	graphite.uv1_scale=Vector3(1.14,1.14,1.)
+	var sew_light:=cream.duplicate() as StandardMaterial3D
+	sew_light.albedo_color=Color("cebea6")
+	var sew_dark:=graphite.duplicate() as StandardMaterial3D
+	sew_dark.albedo_color=Color("343439")
+	for item:MeshInstance3D in decor.find_children("*","MeshInstance3D",true,false):
+		var dark:=String(item.name).begins_with("Graphite")
+		var piping:=String(item.name).ends_with("Piping")
+		item.material_override=sew_dark if dark and piping else graphite if dark else sew_light if piping else cream
+	decor.name="BlenderDecorativePillows"
+	decor.position=Vector3(BED_X,0.,0.)
+	root.add_child(decor)
+	return true

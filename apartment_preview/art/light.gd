@@ -1,6 +1,9 @@
 extends Node3D
 const WindowLight := preload("res://apartment_preview/art/window_light.gd")
+const Contract := preload("res://apartment_preview/tiers/spec.gd")
 var sky_scale := 1.65
+var sky_phase := &"day"
+var practicals:Array[Dictionary]=[]
 ## Sun, window fill and PC spill are independent of the four ceiling switches.
 const Fixture := preload("res://apartment_preview/art/fixtures.gd")
 const Courtyard := preload("res://apartment_preview/art/courtyard.gd")
@@ -10,13 +13,13 @@ const FloorContacts := preload("res://apartment_preview/art/floor_contacts.gd")
 const ReadingLight := preload("res://apartment_preview/art/reading_light.gd")
 const CIRCUITS := {
 	"room": {"name":"комната", "base":Vector3(1.95,2.50,2.75), "switch":Vector3(3.90,1.45,3.155),
-		"normal":Vector3.LEFT, "drop":.290, "color":"ffb977", "power":1.55,"range":4.45,"angle":76.},
+		"normal":Vector3.LEFT, "drop":.290, "color":"ffd0a1", "power":1.82,"range":4.45,"angle":76.},
 	"kitchen": {"name":"кухня", "base":Vector3(5.4,2.50,1.20), "switch":Vector3(5.37,1.45,2.45),
-		"normal":Vector3.FORWARD, "drop":.414, "color":"ffbd7d", "power":1.04,"range":3.35,"angle":73.},
+		"normal":Vector3.FORWARD, "drop":.414, "color":"ffe1b9", "power":1.28,"range":3.35,"angle":73.},
 	"hall": {"name":"прихожая", "base":Vector3(4.59,2.50,3.8), "switch":Vector3(4.0,1.45,5.215),
-		"normal":Vector3.RIGHT,"drop":.128,"color":"ffcb8b", "power":2.04,"range":3.45,"angle":72.},
+		"normal":Vector3.RIGHT,"drop":.128,"color":"ffdbb0", "power":1.89,"range":3.45,"angle":72.},
 	"bath": {"name":"ванная", "base":Vector3(6.,2.50,4.2), "switch":Vector3(5.18,1.45,4.53),
-		"normal":Vector3.LEFT,"drop":.128,"color":"f9edcf","power":1.84,"range":3.15,"angle":71.}
+		"normal":Vector3.LEFT,"drop":.128,"color":"fff2de","power":1.81,"range":3.15,"angle":71.}
 }
 var circuits: Dictionary = {}
 var switches: Dictionary = {}
@@ -46,6 +49,7 @@ func _ready() -> void:
 	advanced = RenderingServer.get_current_rendering_method() == "forward_plus"
 	_environment()
 	_daylight()
+	practicals=WindowLight.capture_practicals(get_node_or_null("../Room"))
 	if ExteriorStreet.install(self,&"starter")==null:
 		Courtyard.new().build(self)
 		set_sky_phase(&"day")
@@ -75,39 +79,14 @@ func _environment() -> void:
 	env.fog_depth_begin = 6.5
 	env.fog_depth_end = 59.0
 	env.fog_depth_curve = 1.02
-	if advanced:
-		env.ssao_enabled = true
-		env.ssao_radius = .343
-		env.ssao_intensity = 1.51
-		env.ssao_power = 1.37
-		env.ssao_detail = .52
-		env.ssao_horizon = .081
-		env.ssao_sharpness = .956
-		env.ssao_light_affect = .42
-		env.ssao_ao_channel_affect = .0
-		# Indirect screen-space colour complements short contact shadows.
-		# Restrict the gather to furniture-scale neighbours: a broad radius
-		# would smear the sunlit curtain across fingers and window reveals.
-		env.ssil_enabled = true
-		env.ssil_radius = .631
-		env.ssil_intensity = .58
-		env.ssil_sharpness = .958
-		env.ssil_normal_rejection = .97
-		# Soft bloom only above display white. A lamp should keep its shape.
-		env.glow_enabled = true
-		env.glow_normalized = true
-		env.glow_intensity = .44
-		env.glow_strength = .87
-		env.glow_hdr_threshold = 1.22
-		env.glow_hdr_scale = 1.20
-		env.glow_bloom = .0
-	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.046
-	env.adjustment_saturation = .93
+	WindowLight.interior_quality(env,advanced,&"starter")
 	world.environment = env
 	add_child(world)
 
 func set_sky_phase(mode: StringName) -> void:
+	if not WindowLight.POWER.has(mode):return
+	sky_phase=mode
+	WindowLight.practical_phase(practicals,mode)
 	sky_scale = 1.65 * float(WindowLight.POWER[mode])
 	WindowLight.phase($WinterSky.environment,$LowSun,&"starter",mode)
 	for zone: String in daylight:
@@ -121,9 +100,9 @@ func _daylight() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.name = "LowSun"
 	sun.shadow_enabled = true
-	sun.shadow_normal_bias = .64
-	sun.shadow_bias = .021
-	sun.shadow_blur = 1.16
+	sun.shadow_normal_bias = .44
+	sun.shadow_bias = .016
+	sun.shadow_blur = 1.22
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 11.
 	sun.basis = Basis.looking_at(Vector3(-.43,-.54,1.).normalized(),Vector3.UP)
@@ -134,8 +113,8 @@ func _daylight() -> void:
 	# These weak fills have no shadow map. Their spheres must die inside
 	# the divider at x=3.90..4.00 and the kitchen return at z=2.45..2.55.
 	# Otherwise a blind in one room would visibly dim its neighbour.
-	_window("room",Vector3(1.60,1.66,.51),Vector3(1.56,1.48,1.93),.49,2.38,.179,2.39)
-	_window("kitchen",Vector3(5.441,1.58,.575),Vector3(5.391,1.366,1.016),.38,1.525,.17,1.48)
+	_window("room",Vector3(1.78,1.66,.51),Vector3(1.68,1.52,1.93),.62,2.11,.251,2.20)
+	_window("kitchen",Vector3(5.441,1.58,.575),Vector3(5.391,1.366,1.016),.46,1.38,.205,1.37)
 	# A broad forward lobe approximates emission from the screen, not an
 	# omnidirectional bulb that shines through its shell onto the paper.
 	# It lives on the same electrical channel, has no shadow atlas and is
@@ -192,24 +171,25 @@ func _surface_return(parent:Node3D, label:String, origin:Vector3, axis:Vector3,
 func _window(id: String,p: Vector3,b: Vector3,power: float,distance: float,
 		spill: float,span: float) -> void:
 	var sky := _fill(self,id.capitalize()+"Sky",p,Color.html("badbfb"),
-		power,distance,.73)
+		power,distance,.96)
 	var wash := _fill(self,id.capitalize()+"Rebound",b,Color.html("a7bdd5"),
-		spill,span,.26)
+		spill,span,.52)
 	wash.light_specular = .0
-	daylight[id] = {"sky":sky,"wash":wash,"strength":power,"bounce":spill}
+	daylight[id] = {"sky":sky,"wash":wash,"strength":power,"bounce":spill,
+		"transfer":WindowLight.attach_transfer(self,&"starter",id,Contract.get_spec(&"starter"))}
 	if id == "kitchen":
 		# The west wall receives the blue-gray window wash above the table.
 		# Equivalent aperture is entirely inside z<2.55, even at full range.
 		daylight[id].plaster = _surface_return(self,"LimewashReturn",
 				Vector3(4.036,1.88,1.86),Vector3(1.,-.28,-.19),
-				.0,"b8d7f0",2.57,24.)
+				.0,"e0e6ea",2.57,24.)
 	else:
 		# The white ceiling between the two panels re-radiates a broad
 		# north-light lobe. At its outer edge x stays below 3.70, so
 		# opening this pair can never brighten the kitchen or corridor.
 		daylight[id].plaster = _surface_return(self,"TransomReturn",
-				Vector3(1.94,1.874,.25),Vector3(-.128,-.046,1.),
-				.0,"b9d8fa",7.49,20.5)
+				Vector3(1.94,2.03,.30),Vector3(-.085,-.18,1.),
+				.0,"e2e8ec",5.17,19.5)
 	_transmission(id)
 
 func set_curtain(id: String,closed_fraction: float) -> void:
@@ -249,13 +229,14 @@ func _transmission(id: String) -> void:
 	var open := 1.-covered
 	# The little vent bypasses one pane, not the blind. Once the curtain
 	# reaches the sill there is no direct transmission through its fabric.
-	source.sky.light_energy = sky_scale*source.strength*(.005+.995*pow(open,1.12)*(1.+.046*aperture))
-	source.wash.light_energy = sky_scale*source.bounce*(.003+.997*pow(open,1.31)*(1.+.023*aperture))
+	source.sky.light_energy = sky_scale*source.strength*WindowLight.sky_gain(sky_phase)*(.005+.995*pow(open,1.12)*(1.+.046*aperture))
+	source.wash.light_energy = sky_scale*source.bounce*WindowLight.wash_gain(sky_phase)*(.003+.997*pow(open,1.31)*(1.+.023*aperture))
+	WindowLight.transfer(source,sky_phase,open,aperture)
 	if source.has("plaster"):
 		# The wall is already dim when the fabric reaches the sill.
-		var strength := .363 if id == "kitchen" else .19
+		var strength := .29 if id == "kitchen" else .29
 		source.plaster.light_energy = strength * maxf(
-				source.wash.light_energy / source.bounce - .003*sky_scale,.0)
+				source.wash.light_energy / source.bounce - .003*sky_scale*WindowLight.wash_gain(sky_phase),.0)
 		source.plaster.visible = source.plaster.light_energy > .0001
 	if id == "room":
 		_board_light()
@@ -315,8 +296,8 @@ func _probe(id: String,center: Vector3,extent: Vector3,offset: Vector3) -> void:
 	probe.box_projection = true
 	probe.interior = true
 	probe.cull_mask = 1
-	probe.intensity = {"room":.72,"kitchen":.85,"bath":.74}[id]
-	probe.blend_distance = .14
+	probe.intensity = {"room":.69,"kitchen":.77,"bath":.80}[id]
+	probe.blend_distance = .23
 	probe.enable_shadows = advanced
 	probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
@@ -339,7 +320,7 @@ func _refresh_probe(id: String) -> void:
 	# Never render six faces on every frame of a sliding blind. Restart the
 	# same debounce timer for a rapid double tap, so the final state wins.
 	refresh_pending[id] = true
-	settle_timers[id].start(.25)
+	settle_timers[id].start(float({"room":.23,"kitchen":.35,"bath":.47}.get(id,.25)))
 
 func _finish_refresh(id: String) -> void:
 	if not is_inside_tree() or not reflections.has(id):
@@ -381,16 +362,16 @@ func _install(id: String, info: Dictionary) -> void:
 	down.basis = Basis.looking_at(Vector3.DOWN,Vector3.FORWARD)
 	down.light_color = warm
 	down.light_energy = info.power
-	down.light_size = .113 if id=="room" else (.076 if id=="kitchen" else .053)
-	down.light_specular = .47
+	down.light_size = .18 if id=="room" else (.17 if id=="kitchen" else (.13 if id=="bath" else .12))
+	down.light_specular = .34
 	down.spot_range = info.range
 	down.spot_angle = info.angle
-	down.spot_attenuation = .96
+	down.spot_attenuation = 1.14
 	down.spot_angle_attenuation = .97
 	down.shadow_enabled = true
-	down.shadow_normal_bias = .48
-	down.shadow_bias = .019
-	down.shadow_blur = 1.39
+	down.shadow_normal_bias = .85 if id=="bath" else .74
+	down.shadow_bias = .06 if id=="bath" else .044
+	down.shadow_blur = 1.65
 	circuit.add_child(down)
 	state["key"] = down
 	# Diffuse return off the whitewashed ceiling: the upper cupboard should
@@ -400,12 +381,12 @@ func _install(id: String, info: Dictionary) -> void:
 	var reach:float = {"room":2.036,"kitchen":1.336,"bath":.806,"hall":.669}[id]
 	var return_energy := .37 if id=="room" else (.285 if id=="kitchen" else .19)
 	state["spill"] = _fill(circuit,"CeilingBounce",Vector3.DOWN*maxf(info.drop,.23),
-		warm,return_energy,reach,.43)
+		warm.lerp(Color("fff0df"),.25),return_energy,reach,.71)
 	state.spill.light_specular = .0
 	state["spill_power"] = state.spill.light_energy
 	if id == "hall":
 		state["door_spill"] = _fill(circuit,"DoorBounce",Vector3(.0,-.993,1.283),
-			Color.html("f4d0a6"),.344,.676,.22)
+			Color.html("eedcc5"),.285,.676,.22)
 		state.door_spill.light_specular = .0
 		# The entrance has a permanent doorless opening. Its painted west
 		# jamb sends a diffuse return into that aperture. It fades with
@@ -417,7 +398,7 @@ func _install(id: String, info: Dictionary) -> void:
 		var living := id=="room"
 		var bounce := _fill(circuit,"PlasterReturn",
 			Vector3(-1.206,-.829,2.104) if living else Vector3(.135,-.797,.063),
-			Color.html("f8e3d3" if living else "f4d4b8"),.433 if living else .106,1.914 if living else 1.276,.244)
+			Color.html("f2e4d8" if living else "eedbcb"),.433 if living else .106,1.914 if living else 1.276,.244)
 		bounce.light_specular = .0
 		state["rebound"] = bounce
 		state["return_power"] = bounce.light_energy
@@ -427,7 +408,7 @@ func _install(id: String, info: Dictionary) -> void:
 		# never reaches the divider on the east side of the room.
 		state["floor_bounce"] = _surface_return(circuit,"OakReturn",
 				Vector3(1.823,.203,3.478),Vector3(-.57,1.,1.02),
-				.283,"ffd4a5",3.3,42.)
+				.31,"e8d2b7",3.3,42.)
 	var plate := Node3D.new()
 	plate.name = "Switch" + id.capitalize()
 	plate.position = info.switch

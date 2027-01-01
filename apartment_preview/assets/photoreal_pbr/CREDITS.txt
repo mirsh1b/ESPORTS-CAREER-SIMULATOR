@@ -1,0 +1,43 @@
+ESPORTS CAREER SIMULATOR — photoreal apartment material credits
+Source scans below are from Poly Haven and ambientCG, CC0 1.0 Universal.
+License https://polyhaven.com/license  |  https://creativecommons.org/publicdomain/zero/1.0/
+The game installation does not need any network access or external textures.
+Each PBR set was graded, cropped, tiled and authored inside Blender 5.3.1;
+only the baked color (lossless WebP), normal (OpenGL +Y) and roughness (PNG)
+maps are imported by Godot. Original apartment motifs and art remain the project assets.
+
+Used photoscans, creators, original reference pages:
+- American Walnut Veneer: Jenelle van Heerden (All). https://polyhaven.com/a/american_walnut_veneer
+- Ash Veneer: Jenelle van Heerden (All). https://polyhaven.com/a/ash_veneer
+- Blue Metal Plate: Rob Tuytel (All). https://polyhaven.com/a/blue_metal_plate
+- Coated Pine: Charlotte Baglioni (Scanning ), Rico Cilliers (Processing ). https://polyhaven.com/a/coated_pine
+- Cotton Jersey: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/cotton_jersey
+- Decrepit Wallpaper: Rob Tuytel (All). https://polyhaven.com/a/decrepit_wallpaper
+- Denim Fabric 03: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/denim_fabric_03
+- Dirty Carpet: Rohit Seervi (All). https://polyhaven.com/a/dirty_carpet
+- Floor Tiles 08: Rob Tuytel (All). https://polyhaven.com/a/floor_tiles_08
+- Herringbone Parquet: Jenelle van Heerden (Processing), Sergej Majboroda (Photography). https://polyhaven.com/a/herringbone_parquet
+- Knitted Fleece: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/knitted_fleece
+- Lacquered Cherry Wood: Jenelle van Heerden (Scanning), Rico Cilliers (Processing). https://polyhaven.com/a/lacquered_cherry_wood
+- Leather White: Rob Tuytel (All). https://polyhaven.com/a/leather_white
+- Marble 01: Rob Tuytel (All). https://polyhaven.com/a/marble_01
+- Oak Veneer 01: Jenelle van Heerden (All). https://polyhaven.com/a/oak_veneer_01
+- Painted Plaster Wall: Amal Kumar (All). https://polyhaven.com/a/painted_plaster_wall
+- Poly Wool Herringbone: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/poly_wool_herringbone
+- Rough Linen: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/rough_linen
+- Slate Floor: Dimitrios Savva (All). https://polyhaven.com/a/slate_floor
+- Stretch Poplin: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/stretch_poplin
+- Terrazzo Tiles: Amal Kumar (All). https://polyhaven.com/a/terrazzo_tiles
+- Terry Cloth: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/terry_cloth
+- Velour Velvet: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/velour_velvet
+- Waffle Pique Cotton: colormass (Photography), Rico Cilliers (Processing). https://polyhaven.com/a/waffle_pique_cotton
+- White Maple Veneer: Jenelle van Heerden (All). https://polyhaven.com/a/white_maple_veneer
+- White Plaster 02: Rob Tuytel (All). https://polyhaven.com/a/white_plaster_02
+
+See PBR_PROVENANCE.json for exact scan channels/hashes, physical tile dimensions, grading recipe and baked game hashes.
+CC0 allows modification and redistribution; credit given for transparency.
+
+Extension V7 additional verified photographed source:
+- Painted Plaster 017: ambientCG (height-field photogrammetry). https://ambientcg.com/a/PaintedPlaster017
+License: https://docs.ambientcg.com/license/
+Product photos (IKEA, Bosch and Dmitry G) used only as visual material references; none copied into texture assets.

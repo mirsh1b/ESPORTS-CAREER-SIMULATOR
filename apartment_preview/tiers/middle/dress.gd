@@ -1,6 +1,7 @@
 extends "res://apartment_preview/tiers/middle/meshkit.gd"
 
 const P := preload("res://apartment_preview/tiers/middle/plan.gd")
+var authored_sconce:=false
 const OAK := Color("bd9b75")
 const LIGHT_OAK := Color("c2ab8d")
 const TEAL := Color("617777")
@@ -38,14 +39,14 @@ func _folded_rug() -> void:
 			rows.append(Vector3(x,h,z))
 			var trim:=clampf(1.-19.*minf(minf(u,1.-u),minf(v,1.-v)),0.,1.)
 			colors.append(Color("818e84").lerp(Color("b1ac95"),trim*.544+.069*sin(v*55.)))
-	drape(rows,23,"cloth",TEAL,Rect2(0,0,1.52,2.93),false,colors)
+	drape(rows,23,"denim_runner",TEAL,Rect2(0,0,1.52,2.93),false,colors)
 	for j in [0,34]:
 		for i in 29:
 			var u:=float(i)/28.
 			var p:=Vector3(1.778+.742*u,.005,1.101 if j==0 else 2.879)
 			var f:float=-1. if j==0 else 1.
 			tube([p,p+Vector3(.0015,.0006,.0105*f),p+Vector3(.0018,-.00015,.017*f)],.00052,
-				"cloth",Color("a4a493"),5)
+				"denim_runner",Color("a4a493"),5)
 
 func _shelf() -> void:
 	var c:=Vector3(2.777,.543,2.315)
@@ -164,6 +165,7 @@ func _reading_shelf() -> void:
 	box(c+Vector3(-.083,.062,-.017),Vector3(.155,.017,.098),"cloth",Color("7c938d"),.004)
 
 func _reading_sconce() -> void:
+	if authored_sconce:return
 	var p:=Vector3(1.655,1.31,4.105)
 	cylinder(p+Vector3(0,.012,.066),p+Vector3(0,.012,.043),.038,
 		"steel",Color("a28f72"),19,.033)
@@ -222,6 +224,47 @@ func _bath_lining() -> void:
 	panel(Vector3(5.586,1.12,3.349),FRONT*1.565,-UP*2.231,"paint",seams)
 	_tile_face(Vector3(5.582,.009,2.573),1.575,2.243,FRONT,Color("b9c3b8"))
 
+
+func _fixture_geometry(path:String,center:Vector3,required:String,node_name:String)->bool:
+	if not ResourceLoader.exists(path,"PackedScene"):return false
+	var scene:=ResourceLoader.load(path,"PackedScene") as PackedScene
+	if scene==null:return false
+	var visual:=scene.instantiate() as Node3D
+	if visual==null:return false
+	if visual.find_child(required,true,false)==null:
+		visual.free()
+		return false
+	# Keep the middle apartment palette, use the authored glaze and polished
+	# metal finish coefficients (same chrome as the already fitted mixer).
+	var material_cache:Dictionary={}
+	for n:Node in visual.find_children("*","MeshInstance3D",true,false):
+		var mi:=n as MeshInstance3D
+		for i:int in mi.mesh.get_surface_count():
+			var source:=mi.mesh.surface_get_material(i) as StandardMaterial3D
+			if source==null:continue
+			var key:=source.resource_name.to_lower()
+			var finish:=""
+			if key.begins_with("fixtureceramic"):finish="ceramic"
+			elif key.begins_with("fixturechrome"):finish="chrome"
+			elif key.begins_with("fixturesteel"):finish="steel"
+			elif key.begins_with("fixturerubber"):finish="rubber"
+			elif key.begins_with("fixturevoids"):finish="void"
+			if finish.is_empty():continue
+			if not material_cache.has(key):
+				var m:=mats.get_surface(finish).duplicate() as StandardMaterial3D
+				m.resource_name="Middle fixture / "+finish
+				m.vertex_color_use_as_albedo=false
+				m.albedo_color=source.albedo_color
+				if finish=="chrome" or finish=="steel":
+					m.metallic=source.metallic
+					m.roughness=source.roughness
+				material_cache[key]=m
+			mi.set_surface_override_material(i,material_cache[key])
+	visual.name=node_name
+	visual.position=center
+	root.add_child(visual)
+	return true
+
 func _shower() -> void:
 	var c:=Vector3(5.182,.064,3.648)
 	box(c,Vector3(.787,.123,.988),"porcelain",Color("c6cec3"),.0131)
@@ -233,15 +276,16 @@ func _shower() -> void:
 	box(Vector3(line_x,1.083,4.061),Vector3(.023,1.866,.031),"steel",STEEL,.0038)
 	box(Vector3(line_x,2.003,3.647),Vector3(.025,.018,.852),"steel",STEEL,.003)
 	panel(Vector3(line_x,1.083,3.904),FRONT*.309,-UP*1.827,"glazing",Color(.71,.854,.912,.49))
-	var ptr:=Vector3(5.568,.992,3.691)
-	cylinder(ptr,ptr-RIGHT*.076,.027,"chrome",STEEL,17,.018)
-	tube([ptr-RIGHT*.075,Vector3(5.494,1.519,3.691),Vector3(5.490,1.881,3.691),
-		Vector3(5.406,2.009,3.691),Vector3(5.277,2.009,3.691)],.012,"chrome",STEEL,15,6)
-	cylinder(Vector3(5.277,2.015,3.691),Vector3(5.277,1.977,3.691),.088,"steel",STEEL,26,.079)
-	for i in 18:
-		var a:=TAU*float(i)/18.
-		cylinder(Vector3(5.277+.063*cos(a),1.979,3.691+.063*sin(a)),
-			Vector3(5.277+.063*cos(a),1.973,3.691+.063*sin(a)),.0032,"rubber",DARK,7)
+	if not _fixture_geometry("res://apartment_preview/assets/photoreal/fixtures/middle_rain_shower.glb",Vector3(5.568,.992,3.691),"MiddleRainHeadHousing","MiddleRainShower"):
+		var ptr:=Vector3(5.568,.992,3.691)
+		cylinder(ptr,ptr-RIGHT*.076,.027,"chrome",STEEL,17,.018)
+		tube([ptr-RIGHT*.075,Vector3(5.494,1.519,3.691),Vector3(5.490,1.881,3.691),
+			Vector3(5.406,2.009,3.691),Vector3(5.277,2.009,3.691)],.012,"chrome",STEEL,15,6)
+		cylinder(Vector3(5.277,2.015,3.691),Vector3(5.277,1.977,3.691),.088,"steel",STEEL,26,.079)
+		for i in 18:
+			var a:=TAU*float(i)/18.
+			cylinder(Vector3(5.277+.063*cos(a),1.979,3.691+.063*sin(a)),
+				Vector3(5.277+.063*cos(a),1.973,3.691+.063*sin(a)),.0032,"rubber",DARK,7)
 	# Step pan and fixed glass edge only: do not close the open aisle.
 	collider("ShowerTray",c,Vector3(.781,.125,.978))
 	collider("ShowerScreen",Vector3(line_x,1.07,3.904),Vector3(.018,1.831,.312))
@@ -254,13 +298,14 @@ func _vanity() -> void:
 		box(Vector3(a.x,y,a.z+.19),Vector3(.668,.146,.039),"oak",OAK,.0056)
 		box(Vector3(a.x,y+.048,a.z+.213),Vector3(.169,.014,.019),"steel",DARK,.0025)
 	box(Vector3(a.x,.918,a.z),Vector3(.713,.038,.417),"stone",Color("d7d7ca"),.0082)
-	var c:=Vector3(a.x,.94,a.z+.017)
-	lathe(c,[Vector2(.181,.001),Vector2(.190,.018),Vector2(.197,.068),Vector2(.185,.080),
-		Vector2(.165,.079),Vector2(.134,.062),Vector2(.089,.035),Vector2(.004,.023)],
-		"ceramic",MILK,34,Basis.IDENTITY.scaled(Vector3(1.,1.,.844)))
-	cylinder(c+UP*.025,c+UP*.030,.019,"chrome",STEEL,18)
-	tube([c+Vector3(0,.009,-.178),c+Vector3(0,.152,-.178),c+Vector3(0,.186,-.154),
-		c+Vector3(0,.184,-.081),c+Vector3(0,.159,-.075)],.0103,"chrome",STEEL,13,5)
+	if not _fixture_geometry("res://apartment_preview/assets/photoreal/fixtures/middle_vessel_basin.glb",Vector3(a.x,.937,a.z+.017),"MiddleVesselGlazedBody","MiddleVesselBasin"):
+		var c:=Vector3(a.x,.94,a.z+.017)
+		lathe(c,[Vector2(.181,.001),Vector2(.190,.018),Vector2(.197,.068),Vector2(.185,.080),
+			Vector2(.165,.079),Vector2(.134,.062),Vector2(.089,.035),Vector2(.004,.023)],
+			"ceramic",MILK,34,Basis.IDENTITY.scaled(Vector3(1.,1.,.844)))
+		cylinder(c+UP*.025,c+UP*.030,.019,"chrome",STEEL,18)
+		tube([c+Vector3(0,.009,-.178),c+Vector3(0,.152,-.178),c+Vector3(0,.186,-.154),
+			c+Vector3(0,.184,-.081),c+Vector3(0,.159,-.075)],.0103,"chrome",STEEL,13,5)
 	var m:=Vector3(a.x,1.544,2.590)
 	box(m,Vector3(.593,.568,.021),"oak",OAK,.009)
 	collider("Vanity",a,Vector3(.705,.421,.424))
@@ -276,7 +321,7 @@ func _towels() -> void:
 			var u:=float(i)/18.
 			var x:=c.x+.013+.274*u+.009*sin(v*7.)*pow(absf(2.*u-1.),4.)
 			cloth.append(Vector3(x,c.y-.383*v,c.z-.051-.025*sin(TAU*2.9*u+v*.49)+.017*v*v))
-	drape(cloth,19,"cloth",LINEN,Rect2(0,0,.69,1.13))
+	drape(cloth,19,"terry_towel",LINEN,Rect2(0,0,.69,1.13))
 
 func _kitchen_rail() -> void:
 	# A wall-fastened herb sill on the common wall, above the worktop

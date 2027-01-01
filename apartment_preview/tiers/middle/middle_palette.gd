@@ -1,4 +1,5 @@
 extends RefCounted
+const Photo := preload("res://apartment_preview/assets/photoreal_pbr/photo_materials.gd")
 ## Room-specific material instances; shader parameters and geometry IDs
 ## never change due to another apartment. Fresh finish, not a luxury kit.
 const PATH := "res://apartment_preview/tiers/middle/finish/"
@@ -7,6 +8,10 @@ var _textures: Dictionary = {}
 
 func _tex(id: String) -> Texture2D:
 	if _textures.has(id):return _textures[id]
+	var actual:=Photo.tex("middle/"+id)
+	if actual:
+		_textures[id]=actual
+		return actual
 	var src := PATH+id+".webp"
 	if ResourceLoader.exists(src):
 		var tx := load(src) as Texture2D
@@ -63,19 +68,21 @@ func get_surface(id: String) -> StandardMaterial3D:
 	m.metallic_specular=.284
 	match id:
 		"paint":
-			_skin(m,"paint",.895,.24)
+			_skin(m,"paint",.895,.39)
 			m.metallic_specular=.20
+			if Photo.tex("middle/paint")==m.albedo_texture:
+				Photo.projected(m,Vector3(1.0,1.0,1.0),true)
 		"floor_oak":
-			_skin(m,"oak_plank",.663,.58)
+			_skin(m,"oak_plank",.663,.76)
 			m.metallic_specular=.39
-			m.roughness=.82
+			m.roughness=.92
 		"oak":
 			_skin(m,"oak_joinery",.653,.46)
 			m.metallic_specular=.293
 		"porcelain":
-			_skin(m,"porcelain",.695,.33)
+			_skin(m,"porcelain",.695,.45)
 		"stone":
-			_skin(m,"counter",.522,.428)
+			_skin(m,"counter",.522,.25)
 		"laminate":
 			_skin(m,"laminate",.674,.265)
 		"cloth","linen","curtain":
@@ -85,6 +92,26 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.rim_enabled=true
 			m.rim=.21
 			m.rim_tint=.86
+		"denim_runner":
+			if Photo.bind(m,"middle/denim",.73,1.):
+				m.uv1_scale=Vector3(1.81,2.24,1.)
+			else:
+				_skin(m,"cloth",.873,.545)
+			m.cull_mode=BaseMaterial3D.CULL_DISABLED
+			m.metallic_specular=.14
+			m.rim_enabled=true
+			m.rim=.24
+			m.rim_tint=.86
+		"terry_towel":
+			if Photo.bind(m,"shared/terry",.74,1.):
+				m.uv1_scale=Vector3(1.09,1.05,1.)
+			else:
+				_skin(m,"cloth",.873,.545)
+			m.cull_mode=BaseMaterial3D.CULL_DISABLED
+			m.metallic_specular=.12
+			m.rim_enabled=true
+			m.rim=.26
+			m.rim_tint=.82
 		"quilt":
 			_skin(m,"quilt",.891,.669)
 			m.metallic_specular=.153
@@ -107,6 +134,8 @@ func get_surface(id: String) -> StandardMaterial3D:
 		"ceramic":
 			m.roughness=.35
 			m.metallic_specular=.407
+			if Photo.bind(m,"shared/ceramic_face",.12):
+				Photo.projected(m,Vector3.ONE/.25,false)
 		"paper":
 			m.roughness=.933
 			m.metallic_specular=.174

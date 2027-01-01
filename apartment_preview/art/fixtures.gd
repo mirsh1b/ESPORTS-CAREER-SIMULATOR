@@ -2,6 +2,7 @@ extends RefCounted
 ## Hand-turned ceiling fixtures. Profiles are specified from the ceiling downward
 ## as radius / drop in metres. The shade is geometry, not a billboard.
 const Art := preload("res://apartment_preview/art/materials.gd")
+const CeilingFixtures := preload("res://apartment_preview/art/ceiling_fixtures.gd")
 
 var brass := _paint("Faded brass", "ad8956", .39, .63)
 var dark := _paint("Burnished bronze", "63412c", .43, .58)
@@ -309,6 +310,8 @@ func build(parent: Node3D, id: String, warm: Color) -> Dictionary:
 	bulb.emission = warm.lerp(Color.WHITE,.40)
 	shade.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bulb.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if CeilingFixtures.mount(parent,"starter_"+id,Vector3.ZERO,shade,bulb):
+		return {"shade":shade,"bulb":bulb}
 	match id:
 		"room": _three_arm(parent)
 		"kitchen": _pendant(parent)

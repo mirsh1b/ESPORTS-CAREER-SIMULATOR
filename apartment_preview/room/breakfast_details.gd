@@ -1,6 +1,9 @@
 extends "res://apartment_preview/room/kit.gd"
 ## Dining wall, table and lighting in breakfast-table coordinates.
 var tier:StringName
+const PremiumKitchenProps:=preload("res://apartment_preview/tiers/high/premium_kitchen_props.gd")
+const PremiumCoffeeAccessories:=preload("res://apartment_preview/tiers/high/premium_coffee_accessories.gd")
+var _coffee_accessories_mounted:=false
 const GOLD:=Color("d8ae77")
 const CREAM:=Color("f7e6be")
 const DARK:=Color("1c3038")
@@ -103,32 +106,35 @@ func _coffee_bar() -> void:
 		box(Vector3(0,y,.131),Vector3(1.08,.025,.225),"iron",DARK,.004)
 		box(Vector3(0,y-.014,.203),Vector3(.997,.006,.014),"lamp_lining",CREAM)
 		_warm_pool(Vector3(0,y-.07,.224))
-	for i in 4:
-		var p:=Vector3(-.386+.157*i,1.328,.12)
-		cylinder(p,p+UP*.171,.062,"enamel",Color("594c45") if i%2 else DARK,24)
-		cylinder(p+UP*.166,p+UP*.19,.064,"metal",GOLD,24)
-		ring(p+UP*.018,UP,.062,.0015,"metal",GOLD,24,5)
-	for i in 3:
-		var p:=Vector3(.22+.092*i,1.328,.146)
-		lathe(p,[Vector2(.03,0),Vector2(.04,.074),Vector2(.035,.075),Vector2(.028,.01)],
-			"ceramic",CREAM,20)
-		ring(p+Vector3(.04,.038,0),FRONT,.019,.004,"ceramic",CREAM,16)
-	# Lever espresso machine with gauge and drip tray behind the saucer.
+	_coffee_accessories_mounted=PremiumCoffeeAccessories.mount(root,_place,"coffee_bar_accessories")
+	if not _coffee_accessories_mounted:
+		for i in 4:
+			var p:=Vector3(-.386+.157*i,1.328,.12)
+			cylinder(p,p+UP*.171,.062,"enamel",Color("594c45") if i%2 else DARK,24)
+			cylinder(p+UP*.166,p+UP*.19,.064,"metal",GOLD,24)
+			ring(p+UP*.018,UP,.062,.0015,"metal",GOLD,24,5)
+		for i in 3:
+			var p:=Vector3(.22+.092*i,1.328,.146)
+			lathe(p,[Vector2(.03,0),Vector2(.04,.074),Vector2(.035,.075),Vector2(.028,.01)],
+				"ceramic",CREAM,20)
+			ring(p+Vector3(.04,.038,0),FRONT,.019,.004,"ceramic",CREAM,16)
+	# Original implementation retained as resource-missing fallback.
 	var base:=Vector3(.083,.74,.138)
-	box(base+UP*.144,Vector3(.319,.286,.179),"iron",DARK,.02)
-	box(base+Vector3(0,.224,.098),Vector3(.32,.107,.116),"metal",GOLD,.017)
-	box(base+Vector3(0,.012,.134),Vector3(.307,.024,.15),"metal",DARK,.009)
-	for i in 17:
-		box(base+Vector3((i-8)*.016,.025,.148),Vector3(.005,.003,.097),"metal",GOLD)
-	var gauge:=base+Vector3(0,.228,.159)
-	cylinder(gauge,gauge+FRONT*.005,.037,"ceramic",CREAM,26)
-	ring(gauge+FRONT*.006,FRONT,.037,.003,"iron",DARK)
-	cylinder(gauge+FRONT*.007,gauge+Vector3(.012,.023,.007),.002,"iron",DARK)
-	for x:float in [-.106,.106]:
-		var knob:=gauge+RIGHT*x
-		cylinder(knob,knob+FRONT*.017,.023,"rubber",DARK)
-	cylinder(base+Vector3(0,.172,.12),base+Vector3(0,.137,.12),.04,"metal",GOLD)
-	cylinder(base+Vector3(0,.148,.12),base+Vector3(.112,.148,.205),.012,"walnut",GOLD)
+	if not PremiumKitchenProps.mount(root,_place*Transform3D(Basis.IDENTITY,base),"espresso"):
+		box(base+UP*.144,Vector3(.319,.286,.179),"iron",DARK,.02)
+		box(base+Vector3(0,.224,.098),Vector3(.32,.107,.116),"metal",GOLD,.017)
+		box(base+Vector3(0,.012,.134),Vector3(.307,.024,.15),"metal",DARK,.009)
+		for i in 17:
+			box(base+Vector3((i-8)*.016,.025,.148),Vector3(.005,.003,.097),"metal",GOLD)
+		var gauge:=base+Vector3(0,.228,.159)
+		cylinder(gauge,gauge+FRONT*.005,.037,"ceramic",CREAM,26)
+		ring(gauge+FRONT*.006,FRONT,.037,.003,"iron",DARK)
+		cylinder(gauge+FRONT*.007,gauge+Vector3(.012,.023,.007),.002,"iron",DARK)
+		for x:float in [-.106,.106]:
+			var knob:=gauge+RIGHT*x
+			cylinder(knob,knob+FRONT*.017,.023,"rubber",DARK)
+		cylinder(base+Vector3(0,.172,.12),base+Vector3(0,.137,.12),.04,"metal",GOLD)
+		cylinder(base+Vector3(0,.148,.12),base+Vector3(.112,.148,.205),.012,"walnut",GOLD)
 
 func _bar_details() -> void:
 	var plant:=Vector3(-.33,1.82,.125)
@@ -139,17 +145,18 @@ func _bar_details() -> void:
 		cylinder(b,e,.002,"leaf",Color("477339"),6)
 		ellipsoid(e,Vector3(.036,.054,.018),"leaf",Color("73953e"),12,7,Basis(FRONT,i*.81))
 	_pendant(Vector3(-.338,1.713,.412))
-	var jar:=Vector3(.312,.74,.393)
-	cylinder(jar,jar+UP*.211,.038,"rubber",Color("29282a"),32)
-	cylinder(jar+UP*.211,jar+UP*.242,.029,"metal",DARK,24)
-	ring(jar+UP*.231,UP,.029,.002,"metal",GOLD,24,6)
-	for i in 3:
-		var p:=jar+Vector3((i-1)*.009,.12,.038)
-		cylinder(p,p+Vector3(.01,.021,0),.0017,"enamel",Color("ceff07"),6)
-	for x:float in [-.30,-.129]:
-		var p:=Vector3(x,.741,.533)
-		cylinder(p,p+UP*.009,.072,"ceramic",DARK,40)
-		lathe(p+UP*.009,[Vector2(.025,0),Vector2(.041,.065),Vector2(.038,.065),Vector2(.022,.012)],"ceramic",DARK,28)
-		ring(p+UP*.074,UP,.039,.001,"metal",GOLD,28,5)
-		ring(p+Vector3(.04,.044,0),FRONT,.016,.003,"ceramic",DARK,18,6)
-		cylinder(p+UP*.06,p+UP*.062,.035,"enamel",Color("b4783e"),28)
+	if not _coffee_accessories_mounted:
+		var jar:=Vector3(.312,.74,.393)
+		cylinder(jar,jar+UP*.211,.038,"rubber",Color("29282a"),32)
+		cylinder(jar+UP*.211,jar+UP*.242,.029,"metal",DARK,24)
+		ring(jar+UP*.231,UP,.029,.002,"metal",GOLD,24,6)
+		for i in 3:
+			var p:=jar+Vector3((i-1)*.009,.12,.038)
+			cylinder(p,p+Vector3(.01,.021,0),.0017,"enamel",Color("ceff07"),6)
+		for x:float in [-.30,-.129]:
+			var p:=Vector3(x,.741,.533)
+			cylinder(p,p+UP*.009,.072,"ceramic",DARK,40)
+			lathe(p+UP*.009,[Vector2(.025,0),Vector2(.041,.065),Vector2(.038,.065),Vector2(.022,.012)],"ceramic",DARK,28)
+			ring(p+UP*.074,UP,.039,.001,"metal",GOLD,28,5)
+			ring(p+Vector3(.04,.044,0),FRONT,.016,.003,"ceramic",DARK,18,6)
+			cylinder(p+UP*.06,p+UP*.062,.035,"enamel",Color("b4783e"),28)

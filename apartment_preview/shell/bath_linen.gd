@@ -181,6 +181,7 @@ func _bottle(c: Vector3, h: float, w: float, body: String, cap: String, band: St
 
 func _paper() -> void:
 	var c := Vector3(6.68,.884,4.554)
+	if _blender_wc_accessories(c):return
 	g.box(c+R*.108,Vector3(.026,.106,.157),"ivory")
 	g.box(c+R*.105,Vector3(.029,.069,.113),"steel")
 	for sz: float in [-1.,1.]:
@@ -204,3 +205,26 @@ func _paper() -> void:
 	g.tube(pot,pot+U*.167,.060,"ceramic",16,.053)
 	g.tube(pot+U*.166,pot+U*.184,.047,"ivory",16,.025)
 	g.tube(pot+U*.169,pot+Vector3(-.028,.393,.042),.012,"ivory",10)
+
+func _blender_wc_accessories(at:Vector3) -> bool:
+	const path := "res://apartment_preview/assets/photoreal/fixtures/starter_wc_accessories.glb"
+	if not ResourceLoader.exists(path,"PackedScene"):return false
+	var packed:=ResourceLoader.load(path,"PackedScene") as PackedScene
+	if packed==null:return false
+	var visual:=packed.instantiate() as Node3D
+	if visual==null:return false
+	for item in ["AccessoryHolderBackplate","AccessoryRollRod","AccessoryWoundPaper","AccessoryCardboardCore","AccessoryHangingPaper","AccessoryBrushCup","AccessoryBrushHandle","AccessoryBrushTuftArray"]:
+		if visual.find_child(item,true,false)==null:
+			visual.free();return false
+	visual.name="StarterWCAccessoriesVisual"
+	visual.position=at
+	for item:MeshInstance3D in visual.find_children("*","MeshInstance3D",true,false):
+		var mat:=item.get_active_material(0)
+		if mat==null:continue
+		var key:=String(mat.resource_name)
+		if key.begins_with("Accessory_steel"):item.material_override=g.materials["steel"]
+		elif key.begins_with("Accessory_ivory"):item.material_override=g.materials["ivory"]
+		elif key.begins_with("Accessory_ceramic"):item.material_override=g.materials["ceramic"]
+		# Paper is intentionally a matte paper material, not the former towel fabric.
+	g._zone.add_child(visual)
+	return true

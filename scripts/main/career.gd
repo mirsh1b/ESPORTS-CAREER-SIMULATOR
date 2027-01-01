@@ -65,6 +65,7 @@ func _show_pro_match(command: State.CareerAction) -> void:
 		await _play_pro_rounds(command)
 	if not scene.is_inside_tree(): return
 	if command.settle_live():
+		scene.clock_advance.pause_after_match()
 		if command.duration > 0:
 			await scene._advance_clock(command.duration, true, command.participants, true)
 		command.record_elapsed()

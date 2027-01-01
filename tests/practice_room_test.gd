@@ -65,9 +65,9 @@ func _prompt(mode: String,slot: Dictionary,why: String,command) -> bool:
 	_answer(mode)
 	if mode=="LIVE":
 		cmd=command
-		await Prompt.broadcast(game,command)
-		return true
-	return await Prompt.ask(game,slot,mode=="REMINDER",why)
+	else:
+		assert(game.clock_running)
+	return await game.clock_advance._scrim_prompt(mode,slot,why,command)
 
 func _skip(_mode,_slot,_why,_command) -> bool:
 	return false
@@ -593,9 +593,13 @@ func _run() -> void:
 	await _manual_checkin(c,slot)
 	var booked:=c.duplicate(true)
 	calendar.minute=569
+	game.clock_running=true
+	game.clock_speed=5.0
+	game.clock_accumulator=0.5
 	await Room.Calendar.advance(c,32,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),_prompt)
 	assert(events==[["REMINDER",570],["CHECKIN",600],["LIVE",600]])
 	assert(Room.upcoming(c).is_empty() and calendar.minute==600+cmd.duration)
+	assert(not game.clock_running and game.clock_accumulator==0.0 and game.clock_speed==5.0)
 	assert(calendar.energy==80)
 	assert(not cmd.settle_live())
 	assert(cmd.participants.size()==10 and cmd.duration>0)

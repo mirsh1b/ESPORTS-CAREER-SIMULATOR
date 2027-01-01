@@ -252,9 +252,21 @@ func _mix_prompt(info: Dictionary,warning: bool,reason: String) -> bool:
 func _cover_prompt(offer: Dictionary) -> String:
 	return await preload("res://scripts/mix_match_prompt.gd").choose(ui,offer,ui.career)
 
+func pause_after_match() -> void:
+	# The calendar finishes reserved minutes (including subsequent maps)
+	# before honoring a stop. Never start a second advance from a broadcast.
+	if ui._morning_requested:
+		ui.clock_morning.cancel_morning_skip()
+	elif ui.planner_running:
+		ui._cancel_calendar_simulation()
+	else:
+		ui._pause_clock(false,true)
+
 func _cup_live(session: Dictionary) -> void:
 	live_match_started.emit()
 	await load("res://scripts/scrim_prompt.gd").broadcast_session(ui,session)
+	if session.get("official",false):
+		pause_after_match()
 
 func _scrim_prompt(stage: String,slot: Dictionary,why: String,action) -> bool:
 	var popup=load("res://scripts/scrim_prompt.gd")
@@ -262,5 +274,6 @@ func _scrim_prompt(stage: String,slot: Dictionary,why: String,action) -> bool:
 		live_match_started.emit()
 		ui._leave_party_for_activity()
 		await popup.broadcast(ui,action)
+		pause_after_match()
 		return true
 	return await popup.ask(ui,slot,stage=="REMINDER",why)

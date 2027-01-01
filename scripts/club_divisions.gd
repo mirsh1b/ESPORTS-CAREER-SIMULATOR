@@ -471,6 +471,29 @@ static func _playoff_form_moves(slots: Dictionary,board: Dictionary,before: Dict
 		_swap(slots,lower,upper,up,down,moved)
 	return moved
 
+# Only a complete, uniquely numbered world table can replace the old slots.
+# Keep fixture rotation stable when two clubs trade places within a tier.
+static func apply_ranking(c: Dictionary,s: Dictionary,rows: Array) -> void:
+	var known:={}
+	for tag in Data.club_tags(): known[tag]=true
+	var ranks:=_ranks(rows,known)
+	if ranks.is_empty(): return
+	var previous:=Data.tier_cycle(c)
+	var tiers:={}
+	var slots:={"T1":[],"T2":[],"T3":[]}
+	var moved:={}
+	for tag in known:
+		var tier:=Data.tier_for_rank(int(ranks[tag].rank))
+		tiers[tag]=tier
+		slots[tier].append(tag)
+		var old:=Data.current_tier(c,tag) if previous.has("tiers") else ""
+		if old in TIERS and old!=tier: moved[tag]=old
+	if previous.get("ranked",false) and previous.get("tiers")==tiers and previous.get("slots")==slots:
+		return
+	s[Data.TIER_CYCLE_KEY]={"ranked":true,"tiers":tiers,"slots":slots,"moved":moved}
+	_apply_current_tiers(c,tiers)
+
+# Legacy cup-cycle policy for historical draws with 16/17/16 slots.
 # One review only after the whole edition settles. Nothing on load, on UI
 # reads, mid-cup, or on observing a partially recovered or repeated edition.
 static func settle(c: Dictionary,s: Dictionary,world_table: Callable = Callable(),points_policy: int = 1) -> void:

@@ -997,6 +997,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var season := Rules.sync_season(c)
 			if int(season["number"]) != previous_season:
 				record(c, "SEASON RESET", stamp(c), "%d · -%d ELO" % [int(season["number"]), int(season.get("last_reset", 0))])
+			# Rolling points decay and expire even on days without a final.
+			Cups.refresh_tiers(c,int(c.day))
 			# Publish qualifiers before the teams plan their new day.
 			Cups.prepare_draw(c,int(c.day))
 			if not npc_only: Battle.prepare(c,int(c.day))

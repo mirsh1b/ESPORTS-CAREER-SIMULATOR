@@ -67,7 +67,6 @@ static func _rank_rows(s: Dictionary,divisions: Array,score: Dictionary) -> Arra
 			var row: Dictionary = s["clubs"][team["tag"]].duplicate()
 			row["tag"] = team["tag"]
 			row["name"] = team["name"]
-			row["tier"] = tier["tier"]
 			row["rating"] = team["rating"]
 			row["points"] = int(score.get(team["tag"],0))
 			rows.append(row)
@@ -81,7 +80,19 @@ static func _rank_rows(s: Dictionary,divisions: Array,score: Dictionary) -> Arra
 		return str(a["tag"]) < str(b["tag"]))
 	for i in range(rows.size()):
 		rows[i]["rank"] = i + 1
+		rows[i]["tier"] = Data.tier_for_rank(i+1)
 	return rows
+
+# Refresh career data on simulation boundaries, never on a directory read.
+static func refresh_tiers(c: Dictionary,review_day: int) -> void:
+	var s:=state(c)
+	if c.get("faceit_players",[]).is_empty(): return
+	# The old eight-team format uses its original divisions to resolve
+	# qualifiers. Keep that draw intact until the last event has closed.
+	for e in s.events:
+		if e is Dictionary and not Circuit.active(e) and not e.get("finished",false): return
+	var scene:=Life.scene(c,Life.UI_ALL_TIERS,true)
+	Divisions.apply_ranking(c,s,_rank_rows(s,scene,_world_points(s.archive,review_day)))
 
 # Use only information available at the draw. Later promotions and
 # changes to the leaderboard must never reprice an old win.
@@ -669,10 +680,8 @@ static func _archive_finished(c: Dictionary,s: Dictionary,e: Dictionary,review_d
 	s["archive"].push_front(e.duplicate(true))
 	while s["archive"].size() > (54 if Schedule.upgraded(s) else 30):
 		s["archive"].pop_back()
-	# Catch-up may be processing a completed edition earlier than c.day.
-	var world_table := func() -> Array:
-		return _rank_rows(s,Life.scene(c,"",true),_world_points(s.archive,review_day))
-	Divisions.settle(c,s,world_table,WORLD_RANK_POINTS_POLICY)
+	# Catch-up may be processing a completed event earlier than c.day.
+	refresh_tiers(c,review_day)
 
 static func _cancel_playoff(c: Dictionary,s: Dictionary,e: Dictionary,reason: String,review_day: int) -> void:
 	if bool(e.get("finished",false)): return

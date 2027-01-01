@@ -68,7 +68,7 @@ static func build(ui) -> void:
 		_mount_view(ui,tier,false,{"teams":[],"source":source,"career":ui.career if tier=="NEWS" else {},"official_maps":Scene.archive_cache(ui).valid if tier=="NEWS" else [],"person":_person.bind(ui),"hint":_profile_hint.bind(ui)})
 		return
 	World.ensure_world(ui.career)
-	var divisions:=Life.scene(ui.career,Life.UI_ALL_TIERS if ranking or tier==Page.ALL_TEAMS else tier,ranking)
+	var divisions:=Life.scene(ui.career,Life.UI_ALL_TIERS,true)
 	mount(ui,divisions,Cups.rankings(ui.career,divisions))
 
 static func mount(ui,divisions: Array,rankings: Array) -> void:
@@ -91,15 +91,15 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 	for person in ui.career.get("faceit_players",[]):
 		if not profiles.has(person.id): profiles[person.id]=person
 	for division in divisions:
-		var t:=str(division.tier)
-		if all_teams and t not in TIERS: continue
-		thresholds[t]=int(division.threshold)
+		if all_teams and division.tier not in TIERS: continue
+		thresholds[division.tier]=int(division.threshold)
 		for club in division.teams:
 			var tag:=str(club.tag)
 			if all_teams:
 				if tag.is_empty() or included_tags.has(tag): continue
 				included_tags[tag]=true
 			var rank:Dictionary=index.get(tag,{})
+			var t:=str(rank.get("tier",division.tier))
 			# Source fields are only a short-lived view; never decorate a save.
 			var item:Dictionary={"tag":tag,"name":str(club.name),"tier":t,"own":tag==own,"lineup":[],"source":club,"human":tag==own and int(pro["bench_since"])==0}
 			var ids:Array=club.get("player_ids",[])
@@ -107,10 +107,7 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 				_lineup(ui,item)
 				ids=item.lineup.map(func(p):return p.id)
 			item.merge(Strength.calculate(ui.career,ids,profiles,t))
-			var record: Dictionary = cycle.get("board",{}).get(tag,{})
-			item["cycle_cups"] = int(record.get("cups",0))
-			item["cycle_points"] = int(record.get("points",0))
-			item["previous_tier"] = str(cycle.get("moved",{}).get(tag,""))
+			item["previous_tier"] = str(cycle.get("moved",{}).get(tag,"")) if cycle.get("tiers",{}).get(tag)==t else ""
 			for field in ["rank","points","wins","series","titles","prize"]:
 				if rank.has(field): item[field]=rank[field]
 			var recorded:Array=titles.get(tag,[])
@@ -120,7 +117,7 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 			# projection here; portraits, details and widgets stay page-budgeted.
 			if not ranking and (tier==t or all_teams): _lineup(ui,item)
 			teams.append(item)
-	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"cycle":int(cycle.get("played",0)),"cycle_length":Cups.Divisions.ROUNDS,"roster":func(club:Dictionary):_lineup(ui,club),"prepare":_prepare.bind(ui,periods),"meetings":_meetings.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
+	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"roster":func(club:Dictionary):_lineup(ui,club),"prepare":_prepare.bind(ui,periods),"meetings":_meetings.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
 
 static func _person(id: String,ui) -> Dictionary:
 	var profile:=World.profile(ui.career,id)

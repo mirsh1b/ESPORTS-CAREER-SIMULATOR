@@ -15,8 +15,9 @@ const News = preload("res://scripts/hltv_teams/news_live.gd")
 const ALL_TEAMS := "ALL_TEAMS"
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],[ALL_TEAMS,"Все команды",176],["MIXES","Миксы",109]]
 const SORT := [["rank","По месту в мире"],["power","По боевой силе"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"],["ovr","По OVR состава"]]
-const CYCLE_HELP := "После 16 выпусков кубков две лучшие команды T3 и T2 поднимаются, две худшие из T1 и T2 вылетают.\nПо три участия на клуб: 100 / 60 / 25 очков за место, без множителя тира.\nПри равенстве: победы в сериях, разница карт, разница раундов, жеребьёвка."
-const POINTS_HELP := "Мировой рейтинг за 112 дней. В новых кубках важны место, призовые и победы над сильными соперниками. Без сыгранных побед очков нет.\nПосле 28 дней вес результата снижается. T1 ×3, T2 ×1, T3 ×0,5. Общий предел T2 и T3 — 240.\nИнвайты получают клубы с очками. T1 — до четырёх, T2 — до двух начиная с №13 в мире. T3 — открытый отбор."
+const TIER_LABEL := "T1  1–10   ·   T2  11–20   ·   T3  21+"
+const TIER_HELP := "Тир клуба зависит от места в мировом рейтинге.\nT1 — места 1–10, T2 — 11–20, T3 — с 21-го места.\nУже объявленные составы участников кубков сохраняются."
+const POINTS_HELP := "Мировой рейтинг за 112 дней. В новых кубках важны место, призовые и победы над сильными соперниками. Без сыгранных побед очков нет.\nПосле 28 дней вес результата снижается. Вес кубка T1 ×3, T2 ×1, T3 ×0,5. Общий предел T2 и T3 — 240.\nНа каждом турнире играют 16 клубов. Посев зависит от места в мире и результатов отбора."
 const RANK_HELP := "Место среди клубов всех тиров определяют турнирные очки. Сортировка меняет только порядок строк.\nПри равенстве очков учитываются трофеи, затем клубный рейтинг с учётом ELO и тег.\n"+POINTS_HELP
 const LEFT_TOP := 136.0
 const FOOT := 63.0
@@ -203,7 +204,7 @@ func _heading() -> void:
 		b.name="PageSection_"+k
 		b.set_meta("hltv_tier_active",active)
 		if k in ["T1","T2","T3"]:
-			b.tooltip_text += "\n"+CYCLE_HELP
+			b.tooltip_text += "\n"+TIER_HELP
 			K.txt(b,k,9 if small else 16,0,29 if small else 34,46,15 if small else (22 if width>2300 else 19),K.SKY if active else K.MUTED,true)
 			K.txt(b,entry[1],35 if small else 53,0,w-(39 if small else 58),46,14 if small else (22 if width>2300 else 18),K.WHITE if active else K.MUTED,active)
 		else: K.txt(b,entry[1],0,0,w,46,16 if small else (22 if width>2300 else 18),K.WHITE if active else K.MUTED,active,K.MID)
@@ -502,10 +503,8 @@ func _base_row(club: Dictionary,h: float) -> Button:
 	b.name="HLTVSceneTeam_"+tag
 	if club.own: b.tooltip_text="Ваш клуб: "+str(club.name)
 	b.tooltip_text+="\n"+Strength.hint(club)
-	if club.has("cycle_cups"):
-		b.tooltip_text += "\nТекущий цикл: кубки %d/3 · %d очк."%[club.cycle_cups,club.cycle_points]
-		if not str(club.previous_tier).is_empty():
-			b.tooltip_text += "\nПоследний переход: %s → %s"%[club.previous_tier,club.tier]
+	if not str(club.get("previous_tier","")).is_empty() and club.previous_tier!=club.tier:
+		b.tooltip_text += "\nПоследний переход: %s → %s"%[club.previous_tier,club.tier]
 	b.accessibility_name=b.tooltip_text
 	b.custom_minimum_size.y=h
 	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -615,8 +614,7 @@ func _pager(first: int,per: int,pages: int) -> void:
 	var note:="По %d на странице"%per
 	if not scope.is_empty() or _filtered_count<data.teams.size():
 		note="Места по всем тирам"
-	if data.has("cycle"):
-		note="Цикл тиров %d/%d"%[data.cycle,data.cycle_length]
+	if leftw>=820: note=TIER_LABEL
 	var info := K.txt(foot,note,315,1,leftw-515,FOOT,17,K.MUTED)
 	info.mouse_filter = Control.MOUSE_FILTER_PASS
 	info.tooltip_text = RANK_HELP

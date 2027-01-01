@@ -61,6 +61,14 @@ func _initialize() -> void:
 	assert(expected_tags.is_empty())
 	_legacy_draw(c,s)
 	assert(s["archive"].size() == 3)
+	var after_draw:=Cups.rankings(c)
+	for i in after_draw.size():
+		var row:Dictionary=after_draw[i]
+		var tier:="T1" if i<10 else ("T2" if i<20 else "T3")
+		assert(row.tier==tier and Data.current_tier(c,row.tag)==tier)
+		assert(c.living_world.clubs[row.tag].tier==tier)
+		assert(c.club_market.clubs[row.tag].tier==Cups.Divisions.TIERS.find(tier))
+	print("WORLD_TIER PASS tournament settlement, career, market and standings agree")
 	var tracked_maps := 0
 	var prize := 0
 	for e in s["events"]:

@@ -141,7 +141,7 @@ func _header()->void:
 		var on:=selected==id
 		g.txt(spec[2],spec[0],142,spec[3],40,18,H.ACTION if on else H.MUTED,H.BOLD if on else H.BODY)
 		if on:g.block(spec[0],184,spec[3]-16,3,H.ACTION)
-		var b:=g.hit(str(spec[2])+("\n"+CYCLE_HELP if id!="" else ""),spec[0]-2,139,spec[3],49,_tier.bind(id),"PageSection_"+id)
+		var b:=g.hit(str(spec[2])+("\n"+TIER_HELP if id!="" else ""),spec[0]-2,139,spec[3],49,_tier.bind(id),"PageSection_"+id)
 		b.set_meta("hltv_tier_active",on)
 	g.txt("Миксы",718,142,102,40,18,H.MUTED,H.BODY)
 	g.hit("Миксы: временные составы",711,139,110,49,_tier.bind("MIXES"),"PageSection_MIXES")
@@ -278,10 +278,10 @@ func _pager(first:int,_per:int,pages:int)->void:
 	var label:="Клубы %d–%d из %d"%[first+1 if _filtered_count else 0,first+rows.size(),_filtered_count]
 	if not scope.is_empty():label=scope+" · "+label
 	g.txt(label,14,15,295,55,18,H.INK,H.BOLD).name="HLTVSceneCount"
-	if data.has("cycle"):
-		var tip:=g.txt("Цикл тиров %d/%d"%[data.cycle,data.cycle_length],318,15,310,55,15,H.MUTED)
-		tip.tooltip_text=CYCLE_HELP
-		tip.mouse_filter=Control.MOUSE_FILTER_PASS
+	var tip:=g.txt(TIER_LABEL,318,15,280,55,15,H.MUTED)
+	g.fit_name(tip,12)
+	tip.tooltip_text=TIER_HELP
+	tip.mouse_filter=Control.MOUSE_FILTER_PASS
 	if scope in ["T1","T2","T3"] and data.get("tiers",{}).has(scope):
 		var gate:=int(data.tiers[scope])
 		var need:=maxi(0,gate-int(data.elo))

@@ -821,6 +821,12 @@ const SCENE_ROSTERS: Array[Dictionary] = [
 # The catalog is only the seed. Never cache a career's promoted clubs globally.
 const TIER_CYCLE_KEY := "club_tier_cycle_v1"
 const _NO_CYCLE := {}
+const TOP_TIER_SIZE := 10
+
+static func tier_for_rank(rank: int) -> String:
+	if rank<1: return ""
+	if rank<=TOP_TIER_SIZE: return "T1"
+	return "T2" if rank<=2*TOP_TIER_SIZE else "T3"
 
 static func tier_cycle(c: Dictionary) -> Dictionary:
 	var cups: Variant = c.get("tournaments",_NO_CYCLE)
@@ -833,8 +839,7 @@ static func current_tier(c: Dictionary,tag: String,fallback: String="") -> Strin
 	if tag=="BCG" and tiers is Dictionary and not tiers.has(tag): return "T2"
 	return str(tiers.get(tag,fallback)) if tiers is Dictionary else fallback
 
-# A division keeps its slot order between completed cycles. Both cup draws
-# and round-robin fixtures use this order, never a presentation sort.
+# Round-robin fixtures use the saved order, never the UI's sort order.
 static func division_slots(c: Dictionary,tier: String,fallback: Array) -> Array:
 	var slots: Variant = tier_cycle(c).get("slots",_NO_CYCLE)
 	if slots is Dictionary and slots.get(tier) is Array:
@@ -845,13 +850,18 @@ static func division_slots(c: Dictionary,tier: String,fallback: Array) -> Array:
 
 static func scene_rosters(c: Dictionary={}) -> Array[Dictionary]:
 	var result: Array[Dictionary] = SCENE_ROSTERS.duplicate(true)
-	if not tier_cycle(c).has("slots"): return result
+	var cycle:=tier_cycle(c)
+	if not cycle.has("slots"): return result
 	var by_tag := {}
 	for division in result:
 		for team in division.teams: by_tag[team.tag] = team
 	for division in result:
 		var order := division_slots(c,division.tier,[])
-		if order.size()!=division.teams.size(): return SCENE_ROSTERS.duplicate(true)
+		var expected: int = division.teams.size()
+		if cycle.get("ranked",false):
+			expected = club_tags().size()-2*TOP_TIER_SIZE if division.tier=="T3" else TOP_TIER_SIZE
+		if order.size()!=expected: return SCENE_ROSTERS.duplicate(true)
+		division.teams.resize(expected)
 		for i in order.size():
 			var tag := str(order[i])
 			if not by_tag.has(tag) or current_tier(c,tag)!=division.tier: return SCENE_ROSTERS.duplicate(true)

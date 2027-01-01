@@ -160,7 +160,7 @@ func _initialize_startup() -> void:
 	scene.startup_stage = "Restoring tournament calendar"
 	scene.startup_progress = 8
 	await _yield_if_busy()
-	State.Tournaments.state(scene.career)
+	State.Tournaments.refresh_tiers(scene.career,int(scene.career["day"]))
 	State.Memories.legacy(scene.career,{"match_archive":State.FaceitAccounts.primary(scene.career,"match_archive",[]),"stats_totals":State.FaceitAccounts.primary(scene.career,"stats_totals",{})})
 	State.Awards.close_before(scene.career, int(scene.career["day"]))
 	scene.career["peak_elo"] = maxi(int(scene.career.get("peak_elo", 650)), int(scene.career.get("elo", 650)))

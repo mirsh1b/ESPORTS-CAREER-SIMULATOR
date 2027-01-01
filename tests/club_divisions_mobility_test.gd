@@ -83,7 +83,50 @@ func _fixture(tag: String) -> Dictionary:
 			"offers":[{"tag":tag,"tier":"T3","daily":64,"duration":80}],"loan":{},
 			"history":[{"tag":tag,"tier":"T3","score":"16:10"}],"appearances":{"T3":2,"T2":0,"T1":0}}}
 
+func _ranked_tiers() -> void:
+	var order:=Data.club_tags()
+	var tag:=order[20]
+	var c:=_fixture(tag)
+	var s:=Cups.state(c)
+	var scene:=Data.scene_rosters()
+	var points:={}
+	for i in order.size(): points[order[i]]=500-10*i
+	var rows:=Cups._rank_rows(s,scene,points)
+	Cups.Schedule.activate(s,88)
+	Cups.Schedule.create_circuit(s,int(s.next_start),rows)
+	var draw:=JSON.stringify(s.events)
+	var deal:=c.pro_career.contract.duplicate(true) as Dictionary
+	for pos in [21,20,11,10,1,11,20,21,49,10]:
+		points[tag]=505-10*(pos-1)-int(pos>21)*10
+		rows=Cups._rank_rows(s,scene,points)
+		assert(rows[pos-1].tag==tag)
+		Divisions.apply_ranking(c,s,rows)
+		var slots:=_slots(c)
+		assert(slots.T1.size()==10 and slots.T2.size()==10 and slots.T3.size()==29)
+		for i in rows.size():
+			var tier:="T1" if i<10 else ("T2" if i<20 else "T3")
+			assert(rows[i].rank==i+1 and rows[i].tier==tier)
+			assert(rows[i].tag in slots[tier] and Data.scene_club(rows[i].tag,c).tier==tier)
+			var other:=Activity.regular_opponent(rows[i].tag,88,c)
+			if other!="":
+				assert(other in slots[tier] and Activity.regular_opponent(other,88,c)==rows[i].tag)
+		var target:String=rows[pos-1].tier
+		deal.tier=target
+		assert(c.pro_career.contract==deal and c.pro_career.offers[0].tier==target)
+		assert(c.pro_career.history[0].tier=="T3" and c.pro_career.balance==371)
+		assert(c.club_market.clubs[tag].tier==Divisions.TIERS.find(target) and c.club_market.clubs[tag].cash==4111)
+		assert(c.living_world.clubs[tag].tier==target and c.faceit_players[0].career_life.club_tier==target)
+		assert(JSON.stringify(s.events)==draw)
+		print("WORLD_TIER PASS rank=",pos," tier=",target," clubs=",rows.size())
+	var restored:Dictionary=JSON.parse_string(JSON.stringify(c))
+	assert(_slots(restored)==_slots(c) and Data.current_tier(restored,tag)=="T1")
+	var saved:=JSON.stringify(restored)
+	Divisions.apply_ranking(restored,restored.tournaments,rows)
+	Divisions.apply_ranking(restored,restored.tournaments,rows.slice(1))
+	assert(JSON.stringify(restored)==saved)
+
 func _initialize() -> void:
+	_ranked_tiers()
 	var seed := _slots({})
 	var fast: String = seed.T3[0]
 	var t2: String = seed.T2[0]

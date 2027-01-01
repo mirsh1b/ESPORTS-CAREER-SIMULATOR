@@ -322,7 +322,7 @@ func _test_world_archive() -> void:
 	var ranked := Cups.rankings(c,scene)
 	var a := _rank_item(ranked,nip)
 	var b := _rank_item(ranked,vitality)
-	_require(a.get("points")==200 and a.get("titles")==2 and a.get("tier")=="T2" and a.get("prize")==36000,"NiP's two archived T2 wins, not raw 400 or a new-tier points multiplier")
+	_require(a.get("points")==200 and a.get("titles")==2 and a.get("rank")==10 and a.get("tier")=="T1" and a.get("prize")==36000,"NiP is now T1 at #10, but its two archived T2 wins are still worth 200. Actual: "+str(a))
 	_require(b.get("points")==300 and int(b.get("rank",0))<int(a.get("rank",0)),"A real T1 world title outranks the NiP case")
 	_require(_rank_item(ranked,str(middle[0])).get("points")==60 and _rank_item(ranked,str(bottom[0])).get("points")==50
 		and _rank_item(ranked,str(bottom[1])).get("points")==30,"T2 runner, T3 champion and runner weights")

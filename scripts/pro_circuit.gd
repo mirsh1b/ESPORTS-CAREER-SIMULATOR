@@ -63,7 +63,13 @@ static func draw(events:Array,rankings:Array)->void:
 		for row in rankings:
 			e.invite_ranks[row.tag]=int(row.rank)
 			e.invite_points[row.tag]=int(row.points)
-	for row in rankings: pool[row.tier].append(row.tag)
+	# Three 16-team brackets and one extra qualifier in the middle draw.
+	# A club's world tier (10/10/29) is independent of the event it enters.
+	var middle_end:=rankings.size()-16
+	for row in rankings:
+		var rank:=int(row.rank)
+		var bracket:="T1" if rank<=16 else ("T2" if rank<=middle_end else "T3")
+		pool[bracket].append(row.tag)
 	var wildcard:bool=int(events[0].edition)%2==0 or major(int(events[0].start))
 	for i in 2:
 		var high:Dictionary=by_tier[TIERS[i]]

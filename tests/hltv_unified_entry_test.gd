@@ -30,6 +30,8 @@ func _run()->void:
 	var world_places:={}
 	for team in board.data.teams:
 		world_places[team.tag]=team.rank
+		var expected:="T1" if team.rank<=10 else ("T2" if team.rank<=20 else "T3")
+		if not check(team.tier==expected and Cups.Data.current_tier(c,team.tag)==expected,"Тир в рейтинге и карьере не совпадает с местом "+str(team.rank)):return
 		if not check(team.get("ovr")!=null and team.get("power")!=null,"Пустые показатели клуба "+str(team.tag)):return
 	for metric in ["ovr","power","rank"]:
 		if not await click(board,"HLTVSort_"+metric):return
@@ -41,8 +43,14 @@ func _run()->void:
 	if not check(board.rows[0].lineup.size()==5 and board.rows[0].lineup[0].has("roles"),"Досье не загрузило игроков"):return
 	print("HLTV PASS: OVR, боевая сила, места в мире и состав клуба")
 	await snap("ranking-1920")
-	if not await window_click(root,"PageSection_T2"):return
-	if not check(board.rows.size()>0 and board.rows.all(func(r):return r.tier=="T2"),"Фильтр тира"):return
+	for tier in ["T1","T3","T2"]:
+		if not await window_click(root,"PageSection_"+tier):return
+		var first:=int({"T1":1,"T2":11,"T3":21}[tier])
+		var count:=initial-20 if tier=="T3" else 10
+		if not check(board.rows.size()==count,"Число клубов в "+tier):return
+		for i in count:
+			if not check(board.rows[i].tier==tier and board.rows[i].rank==first+i,"Нарушен порядок мест в "+tier):return
+		print("HLTV PASS ",tier," ",first,"–",first+count-1)
 	var tag:=str(board.rows[0].tag)
 	if not await window_click(root,"HLTVSceneClub_"+tag):return
 	if not check(game.get_meta("club_focus_tag","")==tag and ranking()==null,"Клуб не открыт"):return

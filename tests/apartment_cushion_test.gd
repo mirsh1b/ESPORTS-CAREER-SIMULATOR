@@ -28,6 +28,16 @@ class ChairProbe extends Chair:
 			for row in range(0,last,cols):
 				for i in [0,cols-1]:
 					assert(points[row+i].is_equal_approx(points[last-row+i]))
+			# Check both triangles of each front quad in pattern space.
+			# A folded corner can be hidden by double-sided fabric.
+			for row in range(0,last>>1,cols):
+				for i in cols-1:
+					var a:=points[row+i]
+					var b:=points[row+i+1]
+					var c:=points[row+i+cols+1]
+					var e:=points[row+i+cols]
+					assert((b-a).cross(c-a).z>0. and (c-a).cross(e-a).z>0.)
+					assert(a.z<=points[last-row+i].z)
 			if root.name=="NeckPillow":
 				# Both lobes stand above the U, with a continuous lower bridge.
 				var top:=20*cols
@@ -48,7 +58,7 @@ class ChairProbe extends Chair:
 		var b:=grid[last]
 		return a.lerp(b,clampf(inverse_lerp(a.x,b.x,x),0.,1.))
 
-	func check_pads(tier:int) -> void:
+	func check_pads(tier:int) -> bool:
 		assert(not front.is_empty() and covers.size()==(1 if tier==3 else 2))
 		assert(not seat.is_empty())
 		var base:PackedVector3Array=_foam.transform*seat
@@ -74,6 +84,7 @@ class ChairProbe extends Chair:
 			if index==1:
 				assert(bottom>.0015 and bottom<.012,"T%d seat clearance %.4f m"%[tier,bottom])
 			assert(distance>=0. and distance<.012,"T%d cushion clearance %.4f m"%[tier,distance])
+		return true
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -87,9 +98,12 @@ func _run() -> void:
 		host.set_meta("pc_setup",{"chair":tier})
 		var chair:=ChairProbe.new()
 		chair.assemble(host,finish,"Chair",9917)
-		for load_weight:float in [0.,.75,1.]:
+		for load_weight:float in [0.,.5,.65,.75,.9,1.]:
 			chair.pose(load_weight)
-			chair.check_pads(tier)
+			# A failed assert aborts the nested call, not the SceneTree.
+			if not chair.check_pads(tier):
+				quit(1)
+				return
 		chair.root.free()
 		print("PASS: neck and lumbar clearance T",tier)
 	for i in BEDS.size():

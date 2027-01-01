@@ -446,7 +446,7 @@ func _starter_seams(d,points:PackedVector3Array,back:bool) -> void:
 
 func _racing_pads(d) -> void:
 	for head:bool in [true,false]:
-		var center:=Vector3(0,.948,.184) if head else Vector3(0,.558,.119)
+		var center:=Vector3(0,.948,.184) if head else Vector3(0,.555,.119)
 		d.push(center,Basis(SIDE,.12 if head else -.08))
 		var cover:=Cover.new(1,head)
 		cover.sew(d,fabric,"starter_leather")

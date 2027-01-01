@@ -21,16 +21,38 @@ static func build(d,head:bool) -> Node3D:
 	d.root=frame
 	return pad
 
+# Follow the concave face one letter stroke at a time. In particular,
+# the baseline must stay level as the upper edge rises towards the wings.
+const GLYPHS:={
+	"E":[[7,0,0,0,0,9,7,9],[0,4.5,6,4.5]],
+	"C":[[7,0,1.5,0,0,1.5,0,7.5,1.5,9,7,9]],
+	"L":[[0,0,0,9,7,9]],
+	"I":[[3.5,0,3.5,9]],
+	"P":[[0,9,0,0,6,0,7,1,7,4,6,5,0,5]],
+	"S":[[7,0,1,0,0,1,0,3.5,1,4.5,6,4.5,7,5.5,7,8,6,9,0,9]]
+}
+
 static func _embroidery(d,cover:Cover) -> void:
-	# Tone-on-tone crescent, centred below the cutout.
-	var crescent:=PackedVector3Array()
-	for j in 33:
-		var a:=TAU*j/32.
-		var arc:=Vector2(cos(a),sin(a))
-		for offset:float in [0.,1.]:
-			var uv:=arc*(1.-.23*offset)+Vector2(.18,.13)*offset
-			crescent.append(cover.point(.137*uv.x,.3*uv.y)-Z*.00125)
-	d.drape(crescent,2,"starter_thread",Color("626168"),Rect2(0,0,.04,.45))
+	var word:="ECLIPSE"
+	for i in word.length():
+		for stroke:Array in GLYPHS[word[i]]:
+			var prev:=Vector3.ZERO
+			for j in range(0,stroke.size(),2):
+				var x:float=(12.*(i-3)+stroke[j]-3.5-.16*(stroke[j+1]-4.5))*.00122
+				var y:float=-.031+(.0045-.001*stroke[j+1])*1.22
+				var u:=-x/.165
+				var v:=0.
+				for step in 3:
+					var lo:=cover.point(u,-1.).y
+					var hi:=cover.point(u,1.).y
+					v=remap(y,lo,hi,-1.,1.)
+					u+=(-x-cover.point(u,v).x)/.165
+				var p:=cover.point(u,v)-Z*.001
+				if j>0:
+					var dir:=prev.direction_to(p)
+					d.panel((prev+p)*.5,p-prev+dir*.00135,dir.cross(-Z)*.00165,
+						"starter_thread",Color("c5c3c6"))
+				prev=p
 
 # Black elastic passes over the headrest and back through each shoulder slot.
 static func straps(d,seat) -> void:

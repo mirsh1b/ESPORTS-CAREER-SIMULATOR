@@ -16,6 +16,11 @@ func _run() -> void:
 		var chair := Chair.new()
 		var base := chair.assemble(host, finish, "Chair", 9917)
 		var seat := base.get_node("Swivel/Seat_centre") as Marker3D
+		var hardware := base.get_node("Swivel/Armrests/arms_%d" % tier) as MeshInstance3D
+		var bounds := hardware.get_aabb()
+		assert(bounds.position.x < -.28 and bounds.end.x > .28)
+		assert(bounds.position.y < .36 and bounds.end.y > .80)
+		assert(bounds.position.z > -.15 and bounds.end.z < .32)
 		var foam := base.get_node("Swivel/FoamCushion") as Node3D
 		var start := seat.global_transform
 		var wheel := base.get_node("Axle_00") as Node3D

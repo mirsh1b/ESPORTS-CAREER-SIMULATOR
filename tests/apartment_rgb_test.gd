@@ -26,6 +26,11 @@ func _check() -> void:
 		assert(not parts.Mouse.position.is_zero_approx())
 		assert(parts.MouseTrim.get_parent()==parts.Mouse and parts.LeftClick.get_parent()==parts.Mouse)
 		var rotors:=station._desk.tower.rotors
+		var vents:=station._desk.tower.root.get_node("AirIntake/chassis_%d"%level) as MeshInstance3D
+		var bounds:=vents.get_aabb()
+		assert(is_equal_approx(bounds.position.y,.755))
+		assert(bounds.end.y>1.25 and bounds.end.y<1.27)
+		assert((vents.mesh.surface_get_material(0) as BaseMaterial3D).vertex_color_use_as_albedo)
 		assert(not rotors.is_empty())
 		var poses:=[]
 		for fan in rotors:poses.append(fan.basis)

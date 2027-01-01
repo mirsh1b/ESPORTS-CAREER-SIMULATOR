@@ -11,7 +11,7 @@ func populate() -> void:
 		&"starter":
 			push(Vector3(4.01,0,.92),wall)
 			_spices()
-			_pendant(Vector3(.113,2.50,.325),Color("a8271d"),.77)
+			_pendant(Vector3(.113,1.73,.325))
 		&"middle":
 			push(Vector3(3.08,0,.958),wall)
 			_prints()
@@ -19,21 +19,24 @@ func populate() -> void:
 			for i in 12:
 				box(Vector3(-.695+i*.101,.0095,1.308),Vector3(.016,.001,.583),"cotton",Color("d4bd96"))
 			_bowl(Vector3(.269,.747,.275))
-			_pendant(Vector3(-.193,2.64,.346),Color("587c72"),.66)
+			_pendant(Vector3(-.193,1.98,.346))
 		&"high":
 			push(Vector3(3.58,0,.917),wall)
 			_coffee_bar()
 			_bar_details()
 	pop()
 
-func _pendant(at:Vector3,tint:Color,length:float) -> void:
-	cylinder(at,at-UP*.039,.045,"iron",DARK)
-	cylinder(at,at-UP*length,.0035,"rubber",DARK,8)
-	var p:=at-UP*length
-	lathe(p,[Vector2(.16,.0),Vector2(.163,.007),Vector2(.133,.025),Vector2(.084,.065),
-		Vector2(.043,.124),Vector2(.026,.13),Vector2(.026,.167),Vector2(.002,.167)],"enamel",tint,36)
-	ring(p+UP*.004,UP,.16,.004,"metal",GOLD,36)
-	ellipsoid(p,Vector3(.126,.027,.126),"bulb",CREAM)
+const PENDANTS:={
+	&"starter":preload("res://apartment_preview/modules/lamp_1.glb"),
+	&"middle":preload("res://apartment_preview/modules/lamp_2.glb"),
+	&"high":preload("res://apartment_preview/modules/lamp_3.glb")
+}
+
+func _pendant(p:Vector3) -> void:
+	var light:Node3D=PENDANTS[tier].instantiate()
+	light.name="DiningPendant"
+	light.transform=_place*Transform3D(Basis.IDENTITY,p)
+	root.add_child(light)
 	_warm_pool(p-UP*.066)
 
 func _warm_pool(p:Vector3) -> void:
@@ -135,11 +138,7 @@ func _bar_details() -> void:
 		var e:=b+Vector3(.043*sin(i*2.39),.068+.057*cos(i*4.7),.062*cos(i*2.39))
 		cylinder(b,e,.002,"leaf",Color("477339"),6)
 		ellipsoid(e,Vector3(.036,.054,.018),"leaf",Color("73953e"),12,7,Basis(FRONT,i*.81))
-	var pendant:=Vector3(-.338,1.713,.412)
-	cylinder(pendant,Vector3(pendant.x,2.64,pendant.z),.004,"rubber",DARK,8)
-	cylinder(pendant,pendant+UP*.252,.037,"metal",GOLD,28)
-	cylinder(pendant-UP*.002,pendant,.031,"bulb",CREAM,28)
-	_warm_pool(pendant-UP*.063)
+	_pendant(Vector3(-.338,1.713,.412))
 	var jar:=Vector3(.312,.74,.393)
 	cylinder(jar,jar+UP*.211,.038,"rubber",Color("29282a"),32)
 	cylinder(jar+UP*.211,jar+UP*.242,.029,"metal",DARK,24)

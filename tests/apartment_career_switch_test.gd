@@ -59,6 +59,10 @@ func _check_resume(home:String) -> void:
 	var bed:Dictionary=player.call("station","bed")
 	var camera:Camera3D=player.get("camera")
 	assert(host.current_tier==StringName(home) and host.state=="room")
+	var room:=host.apartment.get_node("Room")
+	assert(room.has_node("HeadboardWall/"+home))
+	var pendant_id:=["starter","middle","high"].find(home)+1
+	assert(room.has_node("BreakfastDetails/DiningPendant/lamp_%d"%pendant_id))
 	assert(not game.can_process() and not host.back.visible and host.clock.visible)
 	assert(player.get("mode")=="busy" and player.get("phase")=="stand")
 	assert(camera.global_position.is_equal_approx(bed.eye))

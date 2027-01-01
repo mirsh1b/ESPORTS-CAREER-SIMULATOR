@@ -23,7 +23,7 @@ func setup(ui: Control,page: Control) -> void:
 	opening_tab=_section_button(top,"SkinCaseJumpTop","Открытие",-1)
 	contents_tab=_section_button(top,"SkinCaseContents","Состав кейса",1)
 	all_tab=_section_button(top,"SkinCaseJumpCatalog","Все предметы",0)
-	var notice := _label("Только игровые доллары. Цена выше средней стоимости приза. Вывода денег нет.",14,MUTED)
+	var notice := _label("Цена выше средней стоимости приза.",14,MUTED)
 	notice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	notice.custom_minimum_size.x=238
 	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
@@ -400,7 +400,7 @@ func _confirm(count: int = 1) -> void:
 	confirmed_index=choice
 	confirmed_count=count
 	confirmed_price=Cases.price(host.career.get("skin_market",{}),choice)*count
-	confirmation.dialog_text="Открыть «%s» ×%d за %s?\nСумма спишется с игрового баланса. Результат каждого открытия случаен."%[Cases.LABELS[choice],count,page_ui._cash(confirmed_price)]
+	confirmation.dialog_text="Открыть «%s» ×%d за %s?\nРезультат каждого открытия случаен."%[Cases.LABELS[choice],count,page_ui._cash(confirmed_price)]
 	DecisionUI.ask(confirmation,"CASE RUSH",Look.FIRE,"Открыть",504)
 	Look.action(confirmation.get_ok_button(),true,true)
 	Look.action(confirmation.get_cancel_button())

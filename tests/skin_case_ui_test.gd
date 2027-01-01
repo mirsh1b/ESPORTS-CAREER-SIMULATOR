@@ -89,6 +89,7 @@ func _run():
 	assert(not panel.open_button.disabled)
 	# Logging out while a confirmation is open must invalidate the purchase.
 	panel._confirm()
+	assert(panel.confirmation.dialog_text.contains("×1 за $%d?\nРезультат"%panel.confirmed_price))
 	host.career["faceit_accounts"]={"active":"main","own":{"main":{"account_uid":"faceit_you_main","owner":"you"}},"signed_in":false}
 	panel.confirmation.confirmed.emit()
 	panel.confirmation.hide()
@@ -122,6 +123,7 @@ func _run():
 	panel._update()
 	assert(not panel.triple_button.disabled)
 	panel._confirm(3)
+	assert(panel.confirmation.dialog_text.contains("×3 за $%d?\nРезультат"%panel.confirmed_price))
 	panel.confirmation.canceled.emit()
 	panel.confirmation.hide()
 	panel._open()

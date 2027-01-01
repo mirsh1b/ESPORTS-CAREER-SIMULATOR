@@ -1,6 +1,7 @@
 extends SceneTree
 const Position = preload("res://scripts/ct_positions.gd")
 const Roles = preload("res://scripts/role_system.gd")
+const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const Sim = preload("res://scripts/match_simulator.gd")
 const Data = preload("res://scripts/game_data.gd")
 
@@ -9,6 +10,7 @@ func _initialize() -> void:
 	for map_name in Roles.POSITIONS:
 		var types := {}
 		for position in Roles.positions(map_name):
+			assert(InterfaceUI.translate(position,"ru")==position)
 			var kind := Position.kind(map_name,position)
 			assert(not kind.is_empty() and not types.has(kind))
 			types[kind]=true

@@ -394,7 +394,7 @@ func counts(ids: Array,filtered: Array) -> void:
 		for id in filtered:
 			var r: Dictionary=scene.owned_index[id]
 			lots+=int(r.npc_listed)+(int(r.stock) if scene.market_view=="market" else 0)
-		scene.section_count.text=lot_count(lots)+"    ·    Игровые доллары"
+		scene.section_count.text=lot_count(lots)
 
 static func lot_count(n: int) -> String:
 	var suffix:="лотов"

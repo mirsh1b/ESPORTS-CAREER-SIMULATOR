@@ -97,7 +97,7 @@ func _header() -> void:
 	nav.add_child(space)
 	var wallet: HBoxContainer=store.row(_panel(nav,Color("#222737"),Look.EDGE,10),10)
 	wallet.get_parent().size_flags_horizontal=Control.SIZE_SHRINK_END
-	store.text(wallet,"Игровой баланс",15,Look.MUTED)
+	store.text(wallet,"Баланс",15,Look.MUTED)
 	wallet_value=store.text(wallet,"",21,FIRE,true)
 
 func _action(parent: Control,caption: String,path: String,cb: Callable,active: bool=false) -> Button:
@@ -120,7 +120,7 @@ func _banner() -> void:
 	var info: VBoxContainer=store.column(row,3)
 	info.size_flags_horizontal=EXPAND
 	store.text(info,"Каталог кейсов",30,INK,true)
-	store.text(info,"%d кейсов  ·  Только игровые доллары  ·  Без вывода денег"%SupplyCases.LABELS.size(),15,Look.MUTED)
+	store.text(info,"%d кейсов"%SupplyCases.LABELS.size(),15,Look.MUTED)
 	var stats: VBoxContainer=store.column(row,3)
 	stats.alignment=BoxContainer.ALIGNMENT_CENTER
 	totals=store.text(stats,"",21,INK,true)
@@ -287,7 +287,7 @@ func _show_case(index: int) -> void:
 	var head: HBoxContainer=store.row(_panel(detail,Look.PANEL,Look.EDGE,12),22)
 	_action(head,"Все кейсы","M20 12H4m7-7-7 7 7 7",_back,true)
 	store.text(head,str(SupplyCases.LABELS[index]).to_upper(),25,Color(SupplyCases.COLORS[index]),true)
-	var note: Label=store.text(head,"Только игровые доллары. Цена выше средней стоимости приза.",15,Look.MUTED)
+	var note: Label=store.text(head,"Цена выше средней стоимости приза.",15,Look.MUTED)
 	note.size_flags_horizontal=EXPAND
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT

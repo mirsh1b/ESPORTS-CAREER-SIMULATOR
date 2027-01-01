@@ -20,6 +20,7 @@ func _initialize() -> void:
 				assert(not all.has(key))
 				all[key]=true
 	assert(all.size()==Catalog.ITEMS.size()-1)
+	_test_weighted_odds()
 	_test_series(all)
 	_test_case_visits()
 	var price := Cases.price(s,0)
@@ -274,3 +275,45 @@ func _test_case_visits() -> void:
 		if Visits.choose(prices,900,f,p,rng)==expensive: standard+=1
 	assert(premium>standard+30)
 	print("PASS: case preferences, income, budget, batches and migration")
+
+func _test_weighted_odds() -> void:
+	var s := {"prices":{}}
+	for index in Cases.LABELS.size():
+		var cost := Cases.price(s,index)
+		var total := 0.0
+		var expected := 0.0
+		var loss := 0.0
+		for tier in 5:
+			var group := Cases.pool(index,tier)
+			var share := 0.0
+			var reference := -1.0
+			for id in group:
+				var probability := Cases.item_probability(index,id,s)
+				var amount := Cases.quote(s,id)
+				assert(probability>0.0)
+				if reference<0: reference=probability*amount
+				assert(absf(probability*amount-reference)<1e-9)
+				share+=probability
+				expected+=probability*amount
+				if amount<cost: loss+=probability
+			assert(absf(share-Cases.ODDS[index][tier]/10000.0)<1e-10)
+			total+=share
+		assert(absf(total-1.0)<1e-10)
+		assert(absf(expected-Cases.expected_value(s,index))<1e-7)
+		assert(absf(loss-Cases.loss_probability(s,index))<1e-10)
+		print("CASE WEIGHTS ",Cases.LABELS[index]," cost=",cost," mean=",expected," loss=",loss)
+	# Exercise the draw itself in a one-tier case with mutable market quotes.
+	var knife := Cases.LABELS.find("Ножевой")
+	var ids := Cases.pool(knife,3)
+	for id in ids: s.prices[id]=100*(ids.size()-1)
+	s.prices[ids[0]]=100
+	assert(is_equal_approx(Cases.item_probability(knife,ids[0],s),0.5))
+	s.prices[ids[0]]=300
+	assert(is_equal_approx(Cases.item_probability(knife,ids[0],s),0.25))
+	var rng := RandomNumberGenerator.new()
+	rng.seed=1601
+	var hits := 0
+	for i in 4096:
+		if Cases._roll(knife,rng,s).id==ids[0]: hits+=1
+	assert(absi(hits-1024)<160)
+	print("CASE LIVE QUOTES hits=",hits,"/4096")

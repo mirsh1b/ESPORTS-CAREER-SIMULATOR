@@ -3,6 +3,8 @@ extends "res://scripts/skin_case_ui/catalog.gd"
 
 var standalone := false
 var shelf: RefCounted
+var result_panel: PanelContainer
+var odds_badges: Array[PanelContainer]=[]
 
 func loc(ru: String,_en: String) -> String:
 	return ru
@@ -44,11 +46,11 @@ func setup(ui: Control,page: Control) -> void:
 	opening_area.add_theme_constant_override("separation",7)
 	add_child(opening_area)
 	var info_panel := PanelContainer.new()
-	info_panel.add_theme_stylebox_override("panel",page_ui._surface(CASE_BG,CASE_EDGE,7,9))
+	info_panel.add_theme_stylebox_override("panel",Look.box(CASE_BG,CASE_EDGE,14))
 	opening_area.add_child(info_panel)
 	info_panel.visible=standalone or not page_ui.embedded
 	var info := VBoxContainer.new()
-	info.add_theme_constant_override("separation",6)
+	info.add_theme_constant_override("separation",10)
 	info_panel.add_child(info)
 	var overview := HFlowContainer.new()
 	overview.add_theme_constant_override("h_separation",15)
@@ -64,7 +66,7 @@ func setup(ui: Control,page: Control) -> void:
 	odds_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	overview.add_child(odds_label)
 	_build_odds(info)
-	var policy := "Дубликат продаётся за 95% оценки, минимум $1. Результат случайный, прибыль не гарантирована."
+	var policy := "Дубликат автоматически продаётся за 95% оценки, минимум за $1. Результат случайный, прибыль не гарантирована."
 	info.add_child(_label(policy,14,MUTED))
 	_build_opening_controls()
 	if page_ui.embedded and not standalone:
@@ -89,24 +91,15 @@ func setup(ui: Control,page: Control) -> void:
 	strip.add_theme_constant_override("separation",8)
 	reel.add_child(strip)
 	_add_edge_fade(reel)
-	var marker := ColorRect.new()
-	reel_marker=marker
-	marker.color=Color(Cases.COLORS[choice])
-	marker.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	reel.add_child(marker)
-	marker.anchor_left=0.5
-	marker.anchor_right=0.5
-	marker.anchor_bottom=1.0
-	marker.offset_left=-1
-	marker.offset_right=1
+	reel_marker=_add_marker(reel,choice)
 	extra_box=HBoxContainer.new()
 	extra_box.add_theme_constant_override("separation",8)
 	extra_box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	extra_box.size_flags_stretch_ratio=2.0
 	reels_box.add_child(extra_box)
 	extra_box.hide()
-	var result_panel := PanelContainer.new()
-	result_panel.add_theme_stylebox_override("panel",page_ui._surface(CASE_BG,CASE_EDGE,7,8))
+	result_panel=PanelContainer.new()
+	result_panel.add_theme_stylebox_override("panel",Look.box(CASE_BG,CASE_EDGE,12))
 	opening_area.add_child(result_panel)
 	var result_body := VBoxContainer.new()
 	result_body.add_theme_constant_override("separation",6)
@@ -156,7 +149,7 @@ func setup(ui: Control,page: Control) -> void:
 	catalog_search.set_block_signals(false)
 	catalog_scope.select(clampi(int(memory.get("scope",0)),0,1))
 	catalog_rarity.select(clampi(int(memory.get("rarity",0)),0,catalog_rarity.item_count-1))
-	catalog_sort.select(clampi(int(memory.get("sort",0)),0,2))
+	catalog_sort.select(clampi(int(memory.get("sort",0)),0,catalog_sort.item_count-1))
 	catalog_weapon.select(clampi(int(memory.get("weapon",0)),0,catalog_weapon.item_count-1))
 	confirmation=ConfirmationDialog.new()
 	confirmation.title="Подтверждение открытия"
@@ -229,6 +222,7 @@ func _build_odds(parent: Container) -> void:
 		style.content_margin_left=11
 		badge.add_theme_stylebox_override("panel",style)
 		odds_row.add_child(badge)
+		odds_badges.append(badge)
 		var line := HBoxContainer.new()
 		badge.add_child(line)
 		var caption := _label(grade,14,tint.lightened(0.35))
@@ -250,21 +244,21 @@ func _build_opening_controls() -> void:
 	opening_area.add_child(actions)
 	open_button=Button.new()
 	open_button.name="SkinCaseOpen"
-	open_button.custom_minimum_size=Vector2(207,40)
-	page_ui._style_market_action(open_button,true,6,7)
+	open_button.custom_minimum_size=Vector2(236,49)
+	Look.action(open_button,true,true)
 	open_button.add_theme_font_size_override("font_size",16)
 	open_button.pressed.connect(_confirm.bind(1))
 	actions.add_child(open_button)
 	triple_button=Button.new()
 	triple_button.name="SkinCaseOpenTriple"
-	triple_button.custom_minimum_size=Vector2(207,40)
-	page_ui._style_market_action(triple_button,false,6,7)
+	triple_button.custom_minimum_size=Vector2(236,49)
+	Look.action(triple_button,true)
 	triple_button.add_theme_font_size_override("font_size",16)
 	triple_button.pressed.connect(_confirm.bind(3))
 	actions.add_child(triple_button)
 	skip_button=Button.new()
 	skip_button.text="Пропустить анимацию"
-	page_ui._style_market_action(skip_button,false,6,6)
+	Look.action(skip_button)
 	skip_button.pressed.connect(_finish)
 	actions.add_child(skip_button)
 	opening_status=_label("",15,MUTED)
@@ -301,14 +295,15 @@ func _select(index: int) -> void:
 func _update() -> void:
 	var s: Dictionary=host.career.get("skin_market",{})
 	var price := Cases.price(s,choice)
-	cost_label.text="%s   ·   %s   ·   Сегодня доступно: %d / %d   ·   NPC открыли: %d"%[Cases.LABELS[choice],page_ui._cash(price),Cases.remaining(host.career),Cases.MAX_DAILY,int(s.get("case_npc",0))]
+	cost_label.text="Цена открытия  %s     ·     Доступно сегодня  %d из %d     ·     Открытия NPC  %d"%[page_ui._cash(price),Cases.remaining(host.career),Cases.MAX_DAILY,int(s.get("case_npc",0))]
 	open_button.text="Открыть ×1 · "+str(page_ui._cash(price))
 	open_button.tooltip_text=open_button.text
 	triple_button.text="Открыть ×3 · "+str(page_ui._cash(price*3))
 	var odds: Array=Cases.ODDS[choice]
 	for tier in range(odds_values.size()):
-		odds_values[tier].text="%.2f%%"%(float(odds[tier])/100.0)
-	odds_label.text="Средняя стоимость приза: %s   ·   Шанс получить дешевле кейса: %.1f%%"%[page_ui._cash(roundi(Cases.expected_value(s,choice))),Cases.loss_probability(s,choice)*100.0]
+		odds_values[tier].text=("%.2f%%"%(float(odds[tier])/100.0)).replace(".",",")
+		odds_badges[tier].visible=int(odds[tier])>0
+	odds_label.text=("Средняя цена приза  %s     ·     Шанс получить предмет дешевле кейса  %.1f%%"%[page_ui._cash(roundi(Cases.expected_value(s,choice))),Cases.loss_probability(s,choice)*100.0]).replace(".",",")
 	for i in range(case_cards.size()):
 		case_prices[i].text=page_ui._cash(Cases.price(s,i))
 		var total := 0
@@ -320,6 +315,7 @@ func _update() -> void:
 		var tint := Color(Cases.COLORS[i])
 		var skin := SharedUI.surface(CASE_BG.lerp(tint,0.15 if i==choice else 0.035),tint if i==choice else CASE_EDGE,8)
 		skin.border_width_left=4 if i==choice else 1
+		Look.tile(case_cards[i],tint)
 		case_cards[i].add_theme_stylebox_override("normal",skin)
 		case_cards[i].add_theme_stylebox_override("hover",SharedUI.surface(Color("#223448").lerp(tint,0.1),tint,8))
 	var cash := Market.wallet(host.career)
@@ -335,6 +331,7 @@ func _update() -> void:
 	elif remaining<=0: opening_status.text="Дневной лимит исчерпан."
 	elif inventory_size>=Cases.MAX_ITEMS: opening_status.text="Инвентарь заполнен."
 	elif cash<price: opening_status.text="Не хватает "+str(page_ui._cash(price-cash))
+	elif standalone: opening_status.text="Свободно мест в инвентаре  %d из %d"%[Cases.MAX_ITEMS-inventory_size,Cases.MAX_ITEMS]
 	else: opening_status.text="Баланс: %s · Свободно мест: %d · Осталось открытий: %d"%[page_ui._cash(cash),Cases.MAX_ITEMS-inventory_size,remaining]
 	open_button.tooltip_text=opening_status.text if open_button.disabled else open_button.text
 	if triple_button.disabled and not open_button.disabled:
@@ -360,6 +357,9 @@ func _idle_reel() -> void:
 
 func _show_last() -> void:
 	if last.is_empty():
+		if standalone:
+			result_panel.hide()
+			return
 		result_metrics.hide()
 		result_title.text="Примеры предметов"
 		result_label.text="Открытий ещё не было. Посмотри состав кейса, чтобы узнать шанс для каждого предмета."
@@ -400,8 +400,10 @@ func _confirm(count: int = 1) -> void:
 	confirmed_index=choice
 	confirmed_count=count
 	confirmed_price=Cases.price(host.career.get("skin_market",{}),choice)*count
-	confirmation.dialog_text="Открыть %d × %s за %s игровых денег?\nРезультаты случайные."%[count,Cases.LABELS[choice],page_ui._cash(confirmed_price)]
-	DecisionUI.ask(confirmation,"CASE RUSH",DecisionUI.GOLD,"Открыть",504)
+	confirmation.dialog_text="Открыть «%s» ×%d за %s?\nСумма спишется с игрового баланса. Результат каждого открытия случаен."%[Cases.LABELS[choice],count,page_ui._cash(confirmed_price)]
+	DecisionUI.ask(confirmation,"CASE RUSH",Look.FIRE,"Открыть",504)
+	Look.action(confirmation.get_ok_button(),true,true)
+	Look.action(confirmation.get_cancel_button())
 
 func _cancel_confirmation() -> void:
 	confirmed_index=-1
@@ -410,6 +412,7 @@ func _cancel_confirmation() -> void:
 	confirmed_uid=""
 
 func _opening_error(text: String) -> void:
+	result_panel.show()
 	result_title.text="Открытие отменено"
 	result_metrics.hide()
 	result_label.text=text
@@ -447,6 +450,7 @@ func _open() -> void:
 	busy=true
 	_update()
 	result_metrics.hide()
+	result_panel.show()
 	result_title.text="Открытие · "+str(Cases.LABELS[index])
 	result_label.add_theme_color_override("font_color",INK)
 	result_label.text="Результат сохранён. Анимацию можно пропустить."
@@ -518,6 +522,20 @@ func _build_cases() -> void:
 		case_details.append(detail)
 		SharedUI.fit_anchored_button(button,layout,Vector2(20,10))
 
+func _add_marker(lane: Control,case_index: int) -> ColorRect:
+	var marker := ColorRect.new()
+	marker.color=Color(Cases.COLORS[case_index])
+	marker.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	lane.add_child(marker)
+	marker.anchor_left=0.5
+	marker.anchor_right=0.5
+	marker.offset_left=-12
+	marker.offset_right=12
+	marker.offset_bottom=4
+	marker.draw.connect(func():
+		marker.draw_colored_polygon(PackedVector2Array([Vector2(0,4),Vector2(24,4),Vector2(12,16)]),marker.color))
+	return marker
+
 func _new_lane(case_index: int) -> Dictionary:
 	var lane := Control.new()
 	lane.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -533,15 +551,7 @@ func _new_lane(case_index: int) -> Dictionary:
 	belt.add_theme_constant_override("separation",8)
 	lane.add_child(belt)
 	_add_edge_fade(lane)
-	var marker := ColorRect.new()
-	marker.color=Color(Cases.COLORS[case_index])
-	marker.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	lane.add_child(marker)
-	marker.anchor_left=0.5
-	marker.anchor_right=0.5
-	marker.anchor_bottom=1.0
-	marker.offset_left=-1
-	marker.offset_right=1
+	_add_marker(lane,case_index)
 	lane.resized.connect(_center_last)
 	return {"reel":lane,"strip":belt,"winner":null}
 
@@ -566,7 +576,7 @@ func _populate_tracks(animated: bool) -> void:
 		belt.position=Vector2.ZERO
 		for j in range(17 if animated else 1):
 			var is_winner := j==12 or not animated
-			var id := str(result["id"]) if is_winner else str(Cases._roll(int(result["case"]),rng)["id"])
+			var id := str(result["id"]) if is_winner else str(Cases._roll(int(result["case"]),rng,host.career.skin_market)["id"])
 			var card := _card(id,true)
 			belt.add_child(card)
 			if is_winner:

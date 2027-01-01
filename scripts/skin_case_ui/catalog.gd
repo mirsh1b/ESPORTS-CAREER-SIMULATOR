@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const Look = preload("res://scripts/skin_case_ui/style.gd")
+const SPOTLIGHT = preload("res://scripts/skin_case_ui/spotlight.gdshader")
 const DecisionUI = preload("res://scripts/decision_ui.gd")
 
 # The reel is only a cosmetic presentation of a saved result. No second draw.
@@ -7,16 +9,16 @@ const Cases = preload("res://scripts/skin_cases.gd")
 const Market = preload("res://scripts/skin_market.gd")
 const Catalog = preload("res://scripts/skin_catalog.gd")
 const CATALOG_PAGE_SIZE := 24
-const CATALOG_MIN_WIDTH := 250
-const REEL_HEIGHT := 150
+const CATALOG_MIN_WIDTH := 280
+const REEL_HEIGHT := 160
 const SharedUI = preload("res://scripts/interface_ui.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
-const ACCENT := Color("#bef56e")
+const ACCENT := Color("#83e5bb")
 const INK := Color("#edf5ff")
 const MUTED := Color("#aabed2")
-const CASE_EDGE := Color("#2c3034")
-const CASE_BG := Color("#191c1f")
-const CASE_ACTIVE := Color("#bef56e")
+const CASE_EDGE := Look.EDGE
+const CASE_BG := Look.PANEL
+const CASE_ACTIVE := Look.FIRE
 const HEADER_FONT = preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
 var host
 var page_ui
@@ -92,9 +94,9 @@ var bottom_navigation: HBoxContainer
 
 func _sync_sections() -> void:
 	var visible_scope := catalog_scope.selected if catalog_panel.visible else -1
-	page_ui._style_market_action(opening_tab,visible_scope==-1,6,6)
-	page_ui._style_market_action(contents_tab,visible_scope==1,6,6)
-	page_ui._style_market_action(all_tab,visible_scope==0,6,6)
+	Look.action(opening_tab,visible_scope==-1)
+	Look.action(contents_tab,visible_scope==1)
+	Look.action(all_tab,visible_scope==0)
 	contents_tab.text="Состав · "+str(Cases.LABELS[choice])
 	contents_tab.tooltip_text="Только предметы, которые могут выпасть из выбранного кейса"
 	catalog_title.text="Состав кейса "+str(Cases.LABELS[choice]) if catalog_scope.selected==1 else "Все предметы"
@@ -103,14 +105,23 @@ func _sync_sections() -> void:
 		tab.disabled=busy
 		tab.accessibility_name=tab.text+(" · выбран раздел" if tab==current else "")
 
+func _case_index(id: String) -> int:
+	return choice if catalog_scope.selected==1 else Cases.item_case(id)
+
+func _chance(id: String) -> float:
+	return Cases.item_probability(_case_index(id),id,host.career.get("skin_market",{}))
+
+func _percent(id: String) -> String:
+	var value := _chance(id)*100.0
+	if value>0 and value<0.0001: return "<0,0001%"
+	return ("%.4f%%"%value).replace(".",",")
+
 func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContainer:
 	var row := Market.item(id)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size=Vector2(CATALOG_MIN_WIDTH,158) if catalogue else Vector2(232 if wide else 192,REEL_HEIGHT)
+	panel.custom_minimum_size=Vector2(CATALOG_MIN_WIDTH,212) if catalogue else Vector2(232 if wide else 192,REEL_HEIGHT)
 	var tint := Color(str(row.get("color","#64748b")))
-	var surface := page_ui._surface(CASE_BG.lerp(tint,0.07),tint,6,6) as StyleBoxFlat
-	surface.set_border_width_all(0)
-	surface.border_width_top=3
+	var surface := Look.box(CASE_BG.lerp(tint,.045),CASE_EDGE.lerp(tint,.32),0 if catalogue else 6)
 	panel.add_theme_stylebox_override("panel",surface)
 	var title := str(row.get("name",id))
 	var grade: String=page_ui._rarity(str(row.get("rarity","")))
@@ -118,41 +129,75 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 	var price: String=page_ui._cash(Market.price(host.career,id))
 	panel.tooltip_text="%s · %s · %s · %s"%[title,grade,wear,price]
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation",2)
+	col.add_theme_constant_override("separation",4 if catalogue else 2)
 	col.alignment=BoxContainer.ALIGNMENT_CENTER
 	col.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	panel.add_child(col)
+	if catalogue:
+		var padding := MarginContainer.new()
+		for side in ["top","left","right","bottom"]:
+			padding.add_theme_constant_override("margin_"+side,12)
+		panel.add_child(padding)
+		padding.add_child(col)
+		panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var head := HBoxContainer.new()
+		col.add_child(head)
+		var rarity: Label=page_ui._tile_text("●  "+grade,14,tint.lightened(.32))
+		rarity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		rarity.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		head.add_child(rarity)
+		var index := _case_index(id)
+		var odds := _percent(id) if index>=0 else "—"
+		var badge := PanelContainer.new()
+		badge.add_theme_stylebox_override("panel",Look.box(Look.BASE,Color(tint,.4),5,7))
+		head.add_child(badge)
+		var chance := _label(odds,16,INK)
+		chance.name="DropChance"
+		chance.autowrap_mode=TextServer.AUTOWRAP_OFF
+		chance.add_theme_font_override("font",Look.BOLD)
+		badge.add_child(chance)
+		panel.tooltip_text+="\n"+("%s · Шанс за одно открытие — %s"%[Cases.LABELS[index],odds] if index>=0 else "Не выпадает из кейсов")
+		if bool(row.get("archived",false)): panel.tooltip_text+="\nМожно оставить или сдать. Выставить на торги нельзя."
+	else:
+		panel.add_child(col)
+	var stage := PanelContainer.new()
+	stage.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	stage.custom_minimum_size.y=95 if catalogue else 65
+	stage.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	col.add_child(stage)
+	var light := ColorRect.new()
+	var shader := ShaderMaterial.new()
+	shader.shader=SPOTLIGHT
+	shader.set_shader_parameter("tint",tint)
+	light.material=shader
+	stage.add_child(light)
 	var image := TextureRect.new()
 	page_ui._show_art(image,id)
-	image.custom_minimum_size=Vector2(0,94 if catalogue and page_ui.embedded else (55 if catalogue else 49))
-	col.add_child(image)
-	var caption: Label=page_ui._tile_text(title,16 if catalogue else 13,INK)
+	stage.add_child(image)
+	var caption: Label=page_ui._tile_text(title if catalogue else title.replace(" | ","\n"),16 if catalogue else 13,INK)
+	caption.add_theme_font_override("font",Look.BOLD)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	caption.max_lines_visible=2
-	caption.tooltip_text=title
-	if not catalogue:
-		caption.text=title.replace(" | ","\n")
 	col.add_child(caption)
-	if catalogue:
-		panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		col.add_child(page_ui._tile_text(page_ui._tile_condition(grade,wear),14,tint.lightened(0.35)))
-	var value: Label=page_ui._tile_text(price,17 if catalogue else 14,ACCENT)
+	var value: Label=page_ui._tile_text(price,18 if catalogue else 14,ACCENT)
 	value.add_theme_font_override("font",HEADER_FONT)
-	col.add_child(value)
 	if not catalogue:
+		col.add_child(value)
 		caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		value.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		return panel
-	var case_index := choice if catalog_scope.selected==1 else Cases.item_case(id)
-	var detail_text := "Не выпадает из кейсов"
-	var detail_tint := MUTED
-	if case_index>=0:
-		detail_tint=Color(Cases.COLORS[case_index]).lightened(0.28)
-		detail_text=Cases.LABELS[case_index]+" · %.4f%%"%(Cases.item_probability(case_index,id)*100.0)
-	col.add_child(page_ui._tile_text(detail_text+"  ›",14,detail_tint))
-	panel.tooltip_text+="\n"+detail_text
-	if bool(row.get("archived",false)): panel.tooltip_text+="\nМожно оставить или сдать. Выставить на торги нельзя."
-	# Single keyboard and mouse target. PanelContainer stretches both children.
+	if catalog_scope.selected==0:
+		var classic := Cases.item_case(id)
+		var origin := "Кейс "+str(Cases.LABELS[classic]) if classic>=0 else "Не выпадает из кейсов"
+		col.add_child(page_ui._tile_text(origin,14,MUTED))
+	var footer := HBoxContainer.new()
+	col.add_child(footer)
+	var condition: Label=page_ui._tile_text(wear,14,MUTED)
+	condition.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	condition.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	footer.add_child(condition)
+	value.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	footer.add_child(value)
+	# Overlay the whole card, including the content margins, with one focus target.
 	var inspect := Button.new()
 	inspect.name="SkinCaseInspect"
 	inspect.accessibility_name="Подробнее: "+panel.tooltip_text
@@ -160,7 +205,9 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 	inspect.tooltip_text=panel.tooltip_text
 	inspect.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	for state in ["hover","pressed","hover_pressed","focus"]:
-		inspect.add_theme_stylebox_override(state,page_ui._surface(Color(1,1,1,0.045),ACCENT,5,0))
+		var highlight := Look.focus_ring(tint)
+		highlight.bg_color=Color(tint,.12 if state=="pressed" else .05)
+		inspect.add_theme_stylebox_override(state,highlight)
 	inspect.pressed.connect(_inspect_item.bind(id))
 	panel.add_child(inspect)
 	return panel
@@ -187,29 +234,30 @@ func _inspect_item(id: String) -> void:
 		item_body.add_child(_label("Можно оставить в инвентаре или сдать по обычным правилам. Выставить на продажу нельзя.",15,CASE_ACTIVE))
 	else:
 		item_body.add_child(_label("В наличии на рынке: %d"%Market.stock(host.career,id),14))
-	var index := choice if catalog_scope.selected==1 else Cases.item_case(id)
+	var index := _case_index(id)
 	if index<0:
 		item_body.add_child(_label("Предмет не входит в содержимое кейсов.",14))
 	else:
-		item_body.add_child(_label("Кейс: %s · Шанс за одно открытие: %.4f%%"%[Cases.LABELS[index],Cases.item_probability(index,id)*100.0],15,Color(Cases.COLORS[index])))
+		item_body.add_child(_label("Кейс: %s · Шанс за одно открытие: %s"%[Cases.LABELS[index],_percent(id)],15,Color(Cases.COLORS[index])))
 		var opening_price := Cases.price(host.career.get("skin_market",{}),index)
 		item_body.add_child(_label("Цена кейса: %s. Выпадение не гарантировано."%page_ui._cash(opening_price),14,MUTED))
-	DecisionUI.form(item_dialog,item_body,"CASE RUSH",DecisionUI.GOLD)
+	DecisionUI.form(item_dialog,item_body,"CASE RUSH",Look.FIRE)
+	Look.action(item_dialog.get_ok_button(),true,true)
 
 func _build_catalog() -> void:
 	catalog_panel=PanelContainer.new()
 	catalog_panel.name="SkinCaseCatalogue"
-	catalog_panel.add_theme_stylebox_override("panel",page_ui._surface(CASE_BG,CASE_EDGE,7,8))
+	catalog_panel.add_theme_stylebox_override("panel",Look.box(Look.BASE,CASE_EDGE,12))
 	add_child(catalog_panel)
 	catalog_panel.hide()
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation",7)
+	body.add_theme_constant_override("separation",12)
 	catalog_panel.add_child(body)
 	var header := HFlowContainer.new()
 	body.add_child(header)
 	header.add_theme_constant_override("h_separation",12)
 	header.add_theme_constant_override("v_separation",4)
-	catalog_title=_label("Все предметы",18)
+	catalog_title=_label("Все предметы",21)
 	catalog_title.add_theme_font_override("font",HEADER_FONT)
 	catalog_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	catalog_title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -219,6 +267,8 @@ func _build_catalog() -> void:
 	catalog_count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	catalog_count.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	header.add_child(catalog_count)
+	var guide := _label("На карточке указан шанс за одно открытие. Среди скинов одной редкости дорогие выпадают реже.",15,MUTED)
+	body.add_child(guide)
 	var filters := HFlowContainer.new()
 	filters.add_theme_constant_override("h_separation",7)
 	filters.add_theme_constant_override("v_separation",6)
@@ -263,17 +313,17 @@ func _build_catalog() -> void:
 	filters.add_child(catalog_weapon)
 	catalog_sort=OptionButton.new()
 	catalog_sort.name="SkinCaseCatalogSort"
-	for label in ["Цена ↓","Цена ↑","Название A–Z"]:
+	for label in ["Цена ↓","Цена ↑","По названию","Шанс ↓","Шанс ↑"]:
 		catalog_sort.add_item(label)
 	filters.add_child(catalog_sort)
 	var reset := Button.new()
 	reset.text="Сбросить"
-	page_ui._style_market_action(reset,false,5,6)
 	filters.add_child(reset)
 	for field in filters.get_children():
 		field.custom_minimum_size.y=35
 		field.add_theme_font_size_override("font_size",15)
-		if page_ui.embedded: field.add_theme_stylebox_override("normal",page_ui.store.box(CASE_BG,CASE_EDGE,8,7))
+		if field is LineEdit: Look.search(field)
+		else: Look.action(field)
 	reset.pressed.connect(func():
 		catalog_search.set_block_signals(true)
 		catalog_search.text=""
@@ -297,8 +347,7 @@ func _build_catalog() -> void:
 	for selector in [catalog_top_previous,catalog_page_jump,catalog_top_next]:
 		selector.custom_minimum_size.y=34
 		selector.add_theme_font_size_override("font_size",15)
-		if not selector is OptionButton: page_ui._style_market_action(selector,false,5,5)
-		elif page_ui.embedded: selector.add_theme_stylebox_override("normal",page_ui.store.box(CASE_BG,CASE_EDGE,8,7))
+		Look.action(selector)
 	top_navigation.add_child(catalog_top_next)
 	catalog_top_previous.pressed.connect(func(): _select_catalog_page(catalog_page-1))
 	catalog_top_next.pressed.connect(func(): _select_catalog_page(catalog_page+1))
@@ -307,8 +356,8 @@ func _build_catalog() -> void:
 	catalog_grid.name="SkinCaseCatalogGrid"
 	catalog_grid.columns=1
 	catalog_grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	catalog_grid.add_theme_constant_override("h_separation",7)
-	catalog_grid.add_theme_constant_override("v_separation",7)
+	catalog_grid.add_theme_constant_override("h_separation",11)
+	catalog_grid.add_theme_constant_override("v_separation",11)
 	body.add_child(catalog_grid)
 	bottom_navigation=HBoxContainer.new()
 	body.add_child(bottom_navigation)
@@ -327,7 +376,7 @@ func _build_catalog() -> void:
 	catalog_next.text="›"
 	catalog_next.custom_minimum_size=Vector2(48,34)
 	for button in [catalog_previous,catalog_next]:
-		page_ui._style_market_action(button,false,5,5)
+		Look.action(button)
 		button.tooltip_text="Следующая страница" if button==catalog_next else "Предыдущая страница"
 		button.accessibility_name=button.tooltip_text
 	bottom_navigation.add_child(catalog_next)
@@ -346,7 +395,7 @@ func _select_catalog_page(index: int) -> void:
 	catalog_page=target
 	_render_catalog()
 	if catalog_panel.visible and is_instance_valid(page_ui.catalogue_scroll):
-		page_ui.catalogue_scroll.scroll_vertical=0
+		page_ui.catalogue_scroll.ensure_control_visible.call_deferred(catalog_title)
 	if Motion.enabled(host): Motion.reveal(catalog_grid,0.11,0.88)
 
 func _catalog_filter_changed() -> void:
@@ -370,31 +419,31 @@ func _refresh_catalog() -> void:
 		var search := ("%s %s %s %s %s"%[row.get("name",""),row.get("weapon",""),row.get("rarity",""),row.get("wear",""),page_ui._wear(str(row.get("wear","")))]).to_lower()
 		if not needle.is_empty() and not search.contains(needle): continue
 		catalog_ids.append(id)
-	var quotes: Dictionary={}
+	var sort_values: Dictionary={}
 	var mode := catalog_sort.selected
 	if mode!=2:
-		for id in catalog_ids: quotes[id]=Market.price(host.career,id)
+		for id in catalog_ids: sort_values[id]=_chance(id) if mode>=3 else Market.price(host.career,id)
 	catalog_ids.sort_custom(func(a: String,b: String):
 		if mode==2:
 			var first := str(Market.item(a).get("name",""))
 			var second := str(Market.item(b).get("name",""))
 			return a<b if first==second else first<second
-		if quotes[a]==quotes[b]: return a<b
-		return quotes[a]>quotes[b] if mode==0 else quotes[a]<quotes[b])
+		if sort_values[a]==sort_values[b]: return a<b
+		return sort_values[a]>sort_values[b] if mode in [0,3] else sort_values[a]<sort_values[b])
 	_render_catalog()
 
 func _fit_catalog() -> void:
 	if not is_instance_valid(catalog_grid): return
-	var available := size.x-18.0
+	var available := size.x-24.0
 	if is_instance_valid(page_ui.catalogue_scroll):
 		var scroll: ScrollContainer=page_ui.catalogue_scroll
-		available=minf(available,scroll.size.x-maxf(14.0,scroll.get_v_scroll_bar().get_combined_minimum_size().x)-20.0)
+		available=minf(available,scroll.size.x-maxf(14.0,scroll.get_v_scroll_bar().get_combined_minimum_size().x)-24.0)
 	if available<=0: return
-	var columns := 1 if catalog_ids.is_empty() else clampi(floori((available+7.0)/float(CATALOG_MIN_WIDTH+7)),1,10)
+	var columns := 1 if catalog_ids.is_empty() else clampi(floori((available+11.0)/float(CATALOG_MIN_WIDTH+11)),1,10)
 	catalog_grid.columns=columns
 	var short_page := catalog_grid.get_child_count()<columns
 	catalog_grid.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN if short_page else Control.SIZE_EXPAND_FILL
-	var cell_width := floorf((available+7.0)/columns)-7.0 if short_page else float(CATALOG_MIN_WIDTH)
+	var cell_width := floorf((available+11.0)/columns)-11.0 if short_page else float(CATALOG_MIN_WIDTH)
 	for card in catalog_grid.get_children(): card.custom_minimum_size.x=maxf(CATALOG_MIN_WIDTH,cell_width)
 
 func _remember_catalog() -> void:

@@ -12,6 +12,7 @@ static var COLORS := ["#69bfff","#a879ef","#edc16e"]
 const MAX_DAILY := 3
 const MAX_ITEMS := 100
 static var _pools: Array = []
+static var _base_curves: Array = []
 static var _meta: Dictionary = {}
 static var _case_for: Dictionary = {}
 
@@ -49,6 +50,26 @@ static func _prepare() -> void:
 			var tier := _tier(_meta.get(id,{}))
 			if tier>=0: grouped[tier].append(id)
 		_pools.append(grouped)
+	for groups_in_case in _pools:
+		var curves := []
+		for ids in groups_in_case:
+			curves.append(_curve(ids,{}))
+		_base_curves.append(curves)
+
+# Each tier retains its published share. An item occupies an interval of
+# length 1 / quote on that tier's cumulative distribution.
+static func _curve(ids: Array,s: Dictionary) -> PackedFloat64Array:
+	var curve := PackedFloat64Array()
+	var total := 0.0
+	for id in ids:
+		total+=1.0/quote(s,id)
+		curve.append(total)
+	return curve
+
+static func _tier_curve(index: int,tier: int,s: Dictionary) -> PackedFloat64Array:
+	# Market prices can change in place. Only cache immutable catalogue quotes.
+	if s.get("prices",{}).is_empty(): return _base_curves[index][tier]
+	return _curve(_pools[index][tier],s)
 
 static func ensure(s: Dictionary) -> void:
 	if not s.get("case_feed") is Array: s["case_feed"]=[]
@@ -71,15 +92,15 @@ static func pool(index: int,tier: int) -> Array:
 	return _pools[index][tier].duplicate()
 
 # Read-only probability of this exact catalogue ID in a single opening.
-# Mirrors _roll: choose a tier, then uniformly choose one item in that tier.
-static func item_probability(index: int,id: String) -> float:
+static func item_probability(index: int,id: String,s: Dictionary={}) -> float:
 	_prepare()
 	if index<0 or index>=LABELS.size() or not _meta.has(id): return 0.0
 	var tier := _tier(_meta[id])
 	if tier<0: return 0.0
 	var ids: Array=_pools[index][tier]
 	if not ids.has(id): return 0.0
-	return float(ODDS[index][tier])/10000.0/float(ids.size())
+	var curve := _tier_curve(index,tier,s)
+	return float(ODDS[index][tier])/10000.0/quote(s,id)/curve[-1]
 
 static func item_case(id: String) -> int:
 	_prepare()
@@ -93,9 +114,9 @@ static func expected_value(s: Dictionary,index: int) -> float:
 		var ids: Array=_pools[index][tier]
 		if ODDS[index][tier]==0: continue
 		if ids.is_empty(): return 0
-		var sum := 0
-		for id in ids: sum+=quote(s,str(id))
-		expected+=float(sum)/float(ids.size())*float(ODDS[index][tier])/10000.0
+		# With inverse-price weights, the conditional mean is the harmonic mean.
+		var curve := _tier_curve(index,tier,s)
+		expected+=float(ids.size())/curve[-1]*float(ODDS[index][tier])/10000.0
 	return expected
 
 static func price(s: Dictionary,index: int) -> int:
@@ -110,10 +131,12 @@ static func loss_probability(s: Dictionary,index: int) -> float:
 	for tier in range(5):
 		var ids: Array=_pools[index][tier]
 		if ids.is_empty(): continue
-		var below := 0
+		var curve := _tier_curve(index,tier,s)
+		var below := 0.0
 		for id in ids:
-			if quote(s,str(id))<cost: below+=1
-		loss+=float(ODDS[index][tier])*float(below)/float(ids.size())/10000.0
+			var value := quote(s,id)
+			if value<cost: below+=1.0/value
+		loss+=float(ODDS[index][tier])/10000.0*below/curve[-1]
 	return loss
 
 static func remaining(c: Dictionary) -> int:
@@ -152,7 +175,7 @@ static func account_results(c: Dictionary) -> Array:
 	var uid := account_uid(c)
 	return s.get("account_case_results",{}).get(uid,s.get("case_last_batch",[]) if uid=="faceit_you_main" else [])
 
-static func _roll(index: int,rng: RandomNumberGenerator) -> Dictionary:
+static func _roll(index: int,rng: RandomNumberGenerator,s: Dictionary={}) -> Dictionary:
 	_prepare()
 	if index<0 or index>=LABELS.size(): return {}
 	var ticket := rng.randi_range(1,10000)
@@ -162,7 +185,10 @@ static func _roll(index: int,rng: RandomNumberGenerator) -> Dictionary:
 		tier+=1
 	var ids: Array=_pools[index][tier]
 	if ids.is_empty(): return {}
-	return {"id":str(ids[rng.randi_range(0,ids.size()-1)]),"tier":tier}
+	var curve := _tier_curve(index,tier,s)
+	# Half-open ticket range [0, total), including for single-item groups.
+	var draw := float(rng.randi())/4294967296.0*curve[-1]
+	return {"id":str(ids[curve.bsearch(draw,false)]),"tier":tier}
 
 static func _settle(s: Dictionary,ids: Array,index: int,cost: int,rng: RandomNumberGenerator,day: int,owner: String) -> Dictionary:
 	if ids.size()>=MAX_ITEMS or cost<=0 or index<0 or index>=LABELS.size(): return {}
@@ -175,7 +201,7 @@ static func _settle(s: Dictionary,ids: Array,index: int,cost: int,rng: RandomNum
 		for raw in ids:
 			var key := str(raw)
 			if item_probability(index,key)>0.0 and Catalog.resale(quote(s,key))>available: return {}
-	var out := _roll(index,rng)
+	var out := _roll(index,rng,s)
 	if out.is_empty(): return {}
 	var id := str(out["id"])
 	var duplicate := ids.has(id)

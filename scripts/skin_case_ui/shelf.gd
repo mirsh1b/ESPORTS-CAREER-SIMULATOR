@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Look = preload("res://scripts/skin_case_ui/style.gd")
 const Cases = preload("res://scripts/skin_cases.gd")
 const Catalog = preload("res://scripts/skin_catalog.gd")
 const Market = preload("res://scripts/skin_market.gd")
@@ -21,7 +22,7 @@ func _init(parent,top: Container) -> void:
 	remaining=store.text(header,"",16,Storefront.LIME,true)
 	var rush := store.button(header,"Все кейсы  ·  CASE RUSH  ↗",func(): panel.host.browser_shell.open_site("case-rush"))
 	rush.name="OpenCaseRush"
-	store.style(rush,store.box(Color("#302423"),Color("#e27947"),7,10),Color("#ffac6a"),Color.WHITE)
+	Look.action(rush,true)
 	panel.move_child(header,0)
 	shelf=HFlowContainer.new()
 	shelf.add_theme_constant_override("h_separation",18)
@@ -76,7 +77,7 @@ func _init(parent,top: Container) -> void:
 		var avg:=metric(stack,"Средняя оценка дропа",Storefront.INK)
 		var loss:=metric(stack,"Шанс получить дешевле кейса",Color("#ff8c90"))
 		var details:=store.button(stack,"Содержимое · %d"%count,_contents.bind(i))
-		store.style(details,store.box(Storefront.PANEL,Storefront.EDGE,12,12))
+		Look.action(details,false,false,tint)
 		var actions:=store.row(stack)
 		var entry:={"price":price,"avg":avg,"loss":loss,"contents":details}
 		for n in [1,3]:
@@ -84,7 +85,7 @@ func _init(parent,top: Container) -> void:
 			b.name="Open%d_%d"%[i,n]
 			b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			b.custom_minimum_size.y=46
-			store.style(b,store.box(Storefront.LIME if n==1 else Storefront.PANEL,Storefront.EDGE,12,11),Color("#16210d") if n==1 else Storefront.INK)
+			Look.action(b,true,n==1,Storefront.LIME)
 			entry[n]=b
 		cards.append(entry)
 
@@ -124,4 +125,4 @@ func update() -> void:
 			card[n].disabled=panel.busy or cost<=0 or not panel.page_ui._cases_allowed() or left<n or Market.wallet(c)<cost*n or size+n>Cases.MAX_ITEMS
 			card[n].tooltip_text="Проверь баланс, дневной лимит и место в инвентаре." if card[n].disabled else card[n].text
 	panel.reels_box.visible=panel.busy or not panel.last.is_empty()
-	panel.result_title.get_parent().get_parent().visible=panel.reels_box.visible or panel.result_title.text=="Открытие отменено"
+	panel.result_panel.visible=panel.reels_box.visible or panel.result_title.text=="Открытие отменено"

@@ -215,6 +215,20 @@ func _run() -> void:
 	assert(panel.choice==matches[0].index and panel.catalog_scope.selected==1)
 	assert(panel.catalog_panel.visible and panel.open_button.visible)
 	assert(panel.catalog_ids.size()==Market.Cases.Series.ROWS[panel.choice-3].items.size())
+	for sort_mode in [3,4]:
+		panel.catalog_sort.select(sort_mode)
+		panel._catalog_filter_changed()
+		var previous := 1.0 if sort_mode==3 else 0.0
+		for id in panel.catalog_ids:
+			var chance := Market.Cases.item_probability(panel.choice,id,market)
+			assert(chance<=previous if sort_mode==3 else chance>=previous)
+			previous=chance
+		var first: Control=panel.catalog_grid.get_child(0)
+		var label: Label=first.find_child("DropChance",true,false)
+		var odds := Market.Cases.item_probability(panel.choice,panel.catalog_ids[0],market)
+		assert(label.text==("%.4f%%"%(100.0*odds)).replace(".",","))
+		assert(first.find_child("SkinCaseInspect",true,false).tooltip_text.contains(label.text))
+		print("CASE RUSH AWP sort=",sort_mode," first=",label.text)
 	var cash_before:=Market.wallet(c)
 	panel.open_button.pressed.emit()
 	assert(panel.confirmed_price==Market.Cases.price(market,panel.choice))

@@ -83,6 +83,8 @@ func _run():
 	var s:={"player_titles":2,"player_prize":850,"next_start":38,"last_day":32,"events":[event],"archive":[]}
 	var outlook:={"tournaments":{"pro_calendar":{"version":1,"first_anchor":45},"next_start":45,"events":[]}}
 	s["ui_cup_calendar"]=Desk.Cups.calendar_preview(outlook,6)
+	var gsl:=Desk.Cups.Schedule.circuit_draft(129,9,"T1")
+	s.ui_cup_calendar.append(gsl)
 	var before:=s.duplicate(true)
 	host.career["link_channels"]={"registered":true}
 	host.career["tournaments"]=s
@@ -155,6 +157,22 @@ func _run():
 		var picker:=_node("TournamentBracketArchivePicker") as OptionButton
 		_require(is_instance_valid(picker),"Event picker")
 		if is_instance_valid(picker):
+			var gsl_index:=studio.events.find_custom(func(e): return e.source==gsl)
+			_require(gsl_index>=0,"GSL preview")
+			picker.item_selected.emit(gsl_index+1)
+			await _layout("GSL groups")
+			var groups:=_node("TournamentGroups") as GridContainer
+			_require(is_instance_valid(groups),"GSL grid")
+			if is_instance_valid(groups):
+				_require(groups.columns==(4 if width==1940 else 2),"Responsive GSL columns")
+				var cards:=groups.find_children("Game_*","Button",true,false)
+				_require(cards.size()==20,"All group matches")
+				var gap:=groups.get_theme_constant("h_separation")
+				var expected:=floorf((groups.size.x+gap)/groups.columns)-gap
+				print("GSL columns=",groups.columns," grid=",groups.size.x," card=",groups.get_child(0).size.x)
+				for card in cards:
+					_require(absf(card.size.x-expected)<=1,"Group card width %s / %s"%[card.size.x,expected])
+			picker=_node("TournamentBracketArchivePicker") as OptionButton
 			picker.item_selected.emit(studio.events.find(target)+1)
 			_require(studio.current_id==target.id,"Bracket selection")
 			_click("StudioBracketEdition_T1:7:30")

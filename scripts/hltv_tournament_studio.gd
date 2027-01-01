@@ -776,8 +776,10 @@ func _bracket(p: Control,e: Dictionary) -> void:
 	if e.source.get("format")=="GSL_16":
 		_para(p,"Две победы выводят в четвертьфинал. После двух поражений команда покидает турнир.",16,SKY)
 		var groups:=Sheet.grid(p,320,4,10)
+		groups.name="TournamentGroups"
 		for group in 4:
 			var column:=_v(groups,6)
+			_wide(column)
 			_lbl(column,"Группа "+"ABCD"[group],18,SKY,true)
 			for m in e.series:
 				if m.get("group",-1)!=group: continue

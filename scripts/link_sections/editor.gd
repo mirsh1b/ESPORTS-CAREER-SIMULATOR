@@ -314,7 +314,10 @@ static func identity(ui, parent: Control) -> void:
 	label(appearance,"Цвет оформления",12,MUTED)
 	var palette:=OptionButton.new()
 	palette.name="LinkIdentityAccent"
-	for title in ["Аметист","Неон","Закат","Малина","Лёд","Изумруд","Золото","Титан"]: palette.add_item(title)
+	for title in ["Аметист","Неон","Закат","Малина","Лёд","Изумруд","Золото","Титан"]:
+		var chip:=Image.create(16,16,false,Image.FORMAT_RGBA8)
+		chip.fill(LINK_ACCENTS[palette.item_count])
+		palette.add_icon_item(ImageTexture.create_from_image(chip),title)
 	palette.select(accent_index)
 	input_style(palette)
 	appearance.add_child(palette)
@@ -377,7 +380,11 @@ static func identity(ui, parent: Control) -> void:
 	choice.name="LinkIdentityAvatar"
 	choice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	choice.add_item("По умолчанию")
-	for i in range(30): choice.add_item("Аватар %d"%(i+1))
+	for i in range(30):
+		choice.add_item("Аватар %d"%(i+1))
+	choice.get_popup().max_size=Vector2i(1050,340)
+	choice.get_popup().add_theme_constant_override("v_separation",12)
+	choice.get_popup().add_theme_font_override("font",preload("res://scripts/ui_text_readability.gd").overlay_font())
 	choice.select(avatar_index+1)
 	input_style(choice)
 	avatars.add_child(choice)

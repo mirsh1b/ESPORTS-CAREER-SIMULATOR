@@ -1,5 +1,6 @@
 extends Control
 
+const OverlayText = preload("res://scripts/ui_text_readability.gd")
 const K = preload("res://scripts/career_home_kit.gd")
 const R = preload("res://scripts/my_career/results.gd")
 const Profile = preload("res://scripts/my_career/profile.gd")
@@ -51,7 +52,10 @@ func box(parent:Control,x:float,y:float,w:float,h:float,fill:Color=K.PANEL,edge:
 
 func txt(parent:Control,value:String,x:float,y:float,w:float,h:float,pt:int=19,color:Color=INK,bold:bool=false,align:HorizontalAlignment=HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var label:=K.label(parent,value,pt,color,bold,align)
-	if bold: label.add_theme_font_override("font",display_font(pt))
+	if (is_instance_valid(popup) and popup.is_ancestor_of(label)) or (is_instance_valid(tip) and tip.is_ancestor_of(label)):
+		label.add_theme_font_override("font",OverlayText.overlay_font(bold))
+		label.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	elif bold: label.add_theme_font_override("font",display_font(pt))
 	K.place(label,x,y,w,h)
 	return label
 

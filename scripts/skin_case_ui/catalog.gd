@@ -252,6 +252,7 @@ func _build_catalog() -> void:
 	filters.add_child(catalog_rarity)
 	catalog_weapon=OptionButton.new()
 	catalog_weapon.name="SkinCaseCatalogWeapon"
+	catalog_weapon.custom_minimum_size.x=212
 	catalog_weapon.add_item("Любое оружие")
 	var weapons: Array[String]=[]
 	for row in Catalog.ITEMS:

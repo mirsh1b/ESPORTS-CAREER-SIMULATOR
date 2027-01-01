@@ -119,6 +119,60 @@ static func fit_wrapped_label(label: Label) -> float:
 static func supported(node: Node) -> bool:
 	return node is Label or node is Button or node is LineEdit or node is TextEdit or node is Tree or node is ItemList or node is RichTextLabel or node is TabBar or node is TabContainer or node is ProgressBar
 
+# Built-in text menus are rebuilt by Godot when the selection or edit state
+# changes. Preserve IDs, shortcuts, check marks and native editing behaviour.
+const EDIT_CAPTIONS := {
+	"Emoji & Symbols":"Эмодзи и символы",
+	"Cut":"Вырезать", "Copy":"Копировать", "Paste":"Вставить",
+	"Select All":"Выделить всё", "Clear":"Очистить",
+	"Undo":"Отменить", "Redo":"Повторить",
+	"Text Writing Direction":"Направление текста",
+	"Same as Layout Direction":"Как в интерфейсе",
+	"Auto-Detect Direction":"Автоматически",
+	"Left-to-Right":"Слева направо", "Right-to-Left":"Справа налево",
+	"Display Control Characters":"Показать служебные символы",
+	"Insert Control Character":"Вставить служебный символ",
+	"Left-to-Right Mark (LRM)":"Метка слева направо (LRM)",
+	"Right-to-Left Mark (RLM)":"Метка справа налево (RLM)",
+	"Start of Left-to-Right Embedding (LRE)":"Вложение слева направо (LRE)",
+	"Start of Right-to-Left Embedding (RLE)":"Вложение справа налево (RLE)",
+	"Start of Left-to-Right Override (LRO)":"Задать слева направо (LRO)",
+	"Start of Right-to-Left Override (RLO)":"Задать справа налево (RLO)",
+	"Pop Direction Formatting (PDF)":"Сбросить направление (PDF)",
+	"Arabic Letter Mark (ALM)":"Метка арабской буквы (ALM)",
+	"Left-to-Right Isolate (LRI)":"Изоляция слева направо (LRI)",
+	"Right-to-Left Isolate (RLI)":"Изоляция справа налево (RLI)",
+	"First Strong Isolate (FSI)":"Изоляция по первому знаку (FSI)",
+	"Pop Direction Isolate (PDI)":"Завершить изоляцию (PDI)",
+	"Zero-Width Joiner (ZWJ)":"Соединитель нулевой ширины (ZWJ)",
+	"Zero-Width Non-Joiner (ZWNJ)":"Разделитель нулевой ширины (ZWNJ)",
+	"Word Joiner (WJ)":"Соединитель слов (WJ)",
+	"Soft Hyphen (SHY)":"Мягкий перенос (SHY)"
+}
+
+static func _prepare_edit_menu(menu: PopupMenu) -> void:
+	for i in menu.item_count:
+		var caption := menu.get_item_text(i)
+		if EDIT_CAPTIONS.has(caption):
+			menu.set_item_text(i,EDIT_CAPTIONS[caption])
+		var child := menu.get_item_submenu_node(i)
+		if child: _prepare_edit_menu(child)
+	menu.add_theme_font_override("font",overlay_font())
+	menu.add_theme_font_size_override("font_size",17)
+	menu.add_theme_constant_override("v_separation",11)
+	menu.add_theme_constant_override("h_separation",12)
+	if not menu.has_theme_stylebox_override("panel"):
+		var base := menu.get_theme_stylebox("panel")
+		if base is StyleBoxFlat:
+			var panel := base.duplicate() as StyleBoxFlat
+			panel.set_corner_radius_all(9)
+			panel.set_content_margin_all(10)
+			panel.set_border_width_all(1)
+			panel.border_color=panel.bg_color.lightened(0.20)
+			menu.add_theme_stylebox_override("panel",panel)
+	menu.reset_size()
+
+
 static func polish_popup(popup: PopupMenu) -> void:
 	for key in ["font_size","separator_font_size"]:
 		if popup.get_theme_font_size(key)<CONTROL_TEXT:
@@ -218,6 +272,15 @@ func _on_node_added(node: Node) -> void:
 	if node.has_meta(&"nr_exact_design") and bool(node.get_meta(&"nr_exact_design")) and not (node is TabContainer or node is Window): return
 	var root := get_parent()
 	if root==null or not (supported(node) or node is Window) or not root.is_ancestor_of(node): return
+	if node is PopupMenu:
+		var owner_control := node.get_parent()
+		if owner_control is LineEdit or owner_control is TextEdit or owner_control is RichTextLabel:
+			node.about_to_popup.connect(_prepare_edit_menu.bind(node))
+		elif owner_control is OptionButton and (node.max_size.y==0 or node.max_size.y>1200):
+			# Cap unbounded lists, keeping per-screen limits and native keyboard scrolling.
+			node.max_size=Vector2i(node.max_size.x if node.max_size.x>0 else 2133,372)
+			if not node.has_theme_font_override("font"):
+				node.add_theme_font_override("font",overlay_font())
 	_pending.append(node.get_instance_id())
 	if _scheduled: return
 	_scheduled=true

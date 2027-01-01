@@ -399,7 +399,10 @@ static func build(ui,rankings: Array,indices: Array[int],season_ranks: Dictionar
 	var margin:=MarginContainer.new();exact(margin);margin.add_theme_constant_override("margin_left",roundi(u(15)));margin.add_theme_constant_override("margin_right",roundi(u(15)));margin.add_theme_constant_override("margin_top",roundi(u(5)));margin.add_theme_constant_override("margin_bottom",roundi(u(11)));shell.add_child(margin)
 	var content:=box(margin,true);var title_row:=box(content,not wide,4)
 	var title:=label("Все игроки",20,PAPER,true);title.custom_minimum_size.y=u(26);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title_row.add_child(title)
-	var note:=label("Матчи — за карьеру · показатели — последние 20 матчей",12,MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT if wide else HORIZONTAL_ALIGNMENT_LEFT);title_row.add_child(note)
+	var note:=label("Матчи — за карьеру · показатели — последние 20 матчей",12,MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT if wide else HORIZONTAL_ALIGNMENT_LEFT)
+	note.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	if wide: note.size_flags_stretch_ratio=2.0
+	title_row.add_child(note)
 	spacer(content,3);controls(content,ui,wide);spacer(content,5);navigation(content,ui,pages,total,own_rank,"Top",wide);spacer(content,5)
 	table(content,ui,rows,context);spacer(content,9);navigation(content,ui,pages,total,own_rank,"Bottom",wide)
 	var footer:=label("Данные текущей карьеры · Общий рейтинг аккаунтов",12,FAINT);footer.custom_minimum_size.y=u(18);body.add_child(footer)

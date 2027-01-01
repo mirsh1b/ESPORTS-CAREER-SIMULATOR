@@ -177,7 +177,7 @@ func _periods() -> void:
 	for i in 7:
 		var days:int=R.PRESETS[i]
 		var label:=R.caption(days,mode,Vector2i.ZERO)
-		button(p,"Days"+str(days),label,30+(i%3)*230,85+floori(i/3.0)*62,220,50,_apply.bind(days,Vector2i.ZERO),view.period[idx]==days,true,17)
+		button(p,"Days"+str(days),label,30+(i%3)*230,85+floori(i/3.0)*62,680 if i==6 else 220,50,_apply.bind(days,Vector2i.ZERO),view.period[idx]==days,true,17)
 	txt(p,"Свои даты   ·   ДД.ММ.ГГГГ",30,270,680,38,19,INK,true)
 	var span:Vector2i=view.dates[idx] if view.period[idx]==-1 else Vector2i(maxi(1,today-29),today)
 	var start:=_field(p,"From",30,316,204,R.Calendar.date_text(span.x))
@@ -192,7 +192,8 @@ func _periods() -> void:
 			error.add_theme_color_override("font_color",LOSS)
 			return
 		_apply(-1,Vector2i(a,b))
-	button(p,"Apply","Применить",490,316,215,49,apply,false,true)
+	var submit:=button(p,"Apply","Применить",490,316,220,49,apply,false,true)
+	submit.add_theme_stylebox_override("normal",K.skin(Color(A,0.12),Color(A,0.6),9))
 	finish.text_submitted.connect(func(_value):apply.call())
 
 func _field(parent:Control,key:String,x:int,y:int,w:int,value:String) -> LineEdit:
@@ -201,7 +202,7 @@ func _field(parent:Control,key:String,x:int,y:int,w:int,value:String) -> LineEdi
 	field.text=value
 	field.add_theme_stylebox_override("normal",K.skin(K.BG,LINE,8))
 	field.add_theme_stylebox_override("focus",K.skin(CLEAR,A,8))
-	field.add_theme_font_override("font",K.FONT)
+	field.add_theme_font_override("font",OverlayText.overlay_font())
 	field.add_theme_font_size_override("font_size",19)
 	field.add_theme_color_override("font_color",INK)
 	field.alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -661,6 +662,7 @@ func _search() -> void:
 	var p:=dialog("Найти параметр",760,775)
 	var field:=_field(p,"Query",32,84,696,"")
 	field.placeholder_text="Например, клатчи, усталость или ADR"
+	field.clear_button_enabled=true
 	field.grab_focus()
 	var scroll:=ScrollContainer.new()
 	p.add_child(scroll)
@@ -682,9 +684,14 @@ func _search() -> void:
 func _filter(query:String,list:Control,index:Array) -> void:
 	clear_children(list)
 	var q:=query.to_lower().strip_edges().replace("про-уровень","уровень про-игры").replace("-"," ")
+	# Show a starter metric from each section before the first keystroke.
+	var sections:Dictionary={}
 	for entry in index:
 		var d:Array=entry[2]
-		if not (str(entry[1])+" "+d[0]+" "+d[2]).to_lower().replace("-"," ").contains(q): continue
+		if q.is_empty():
+			if sections.has(entry[1]): continue
+			sections[entry[1]]=true
+		elif not (str(entry[1])+" "+d[0]+" "+d[2]).to_lower().replace("-"," ").contains(q): continue
 		var b:=action(list,"Found",d[0],0,0,660,144,_jump.bind(entry[0],d[0],entry[1]))
 		b.custom_minimum_size.y=144
 		txt(b,entry[1],8,5,660,25,16,SUB)

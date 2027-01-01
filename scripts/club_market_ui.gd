@@ -66,6 +66,16 @@ static func _surface(parent: Control,accent: Color=BLUE,padding: int=10,workspac
 	panel.add_child(body)
 	return body
 
+# In a horizontal row a clipped label can shrink to a single pixel. Keep
+# short dates, totals and headings at their natural width. The adjacent
+# description or player name can still use the remaining space.
+static func _fixed_text(parent: Control,value: String,px: int,tint: Color,strong: bool=false) -> Label:
+	var item:=_text(parent,value,px,tint,strong)
+	item.clip_text=false
+	item.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	item.add_theme_font_override("font",Layout.TextReadability.overlay_font(strong))
+	return item
+
 static func _text(parent: Control,value: String,px: int=14,tint: Color=INK,strong: bool=false,wrap: bool=false) -> Label:
 	var item:=Label.new()
 	item.text=value
@@ -254,7 +264,7 @@ static func _breakdown(ui,parent: Control,b: Dictionary,keys: Array,tint: Color,
 		var value:=int(b.get(key,0))
 		var row:=Design.row(card,true,6)
 		_text(row,_category(ui,str(key)),13,MUTED).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var amount:=_text(row,_money(value),14,INK,true)
+		var amount:=_fixed_text(row,_money(value),14,INK,true)
 		amount.custom_minimum_size.x=86
 		amount.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		_bar(card,value,peak,tint)
@@ -285,8 +295,8 @@ static func _finance(ui,parent: Control,b: Dictionary,tag: String) -> void:
 	var outlook:=_surface(parent,runway_color,9)
 	outlook.name="MarketFinancialOutlook"
 	var outlook_line:=Design.row(outlook,Design.width(ui)>=800.0,8)
-	_text(outlook_line,"ФИНАНСОВОЕ СОСТОЯНИЕ",12,MUTED,true)
-	_text(outlook_line,runway_text,14,runway_color,true)
+	_fixed_text(outlook_line,"ФИНАНСОВОЕ СОСТОЯНИЕ",12,MUTED,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	_fixed_text(outlook_line,runway_text,14,runway_color,true)
 	_text(outlook,"Базовый прогноз учитывает спонсорство, операционные расходы и зарплаты; трансферы, призовые и бонусы не включены.",11,MUTED,false,true)
 	var split:=Design.row(parent,Design.width(ui)>=1200.0,7)
 	var ledger:=_surface(split,BLUE,10)
@@ -301,13 +311,13 @@ static func _finance(ui,parent: Control,b: Dictionary,tag: String) -> void:
 	var total:=income-expenses
 	var net:=Design.row(ledger,true,5)
 	_text(net,"Баланс учтённых статей",13,MUTED,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	_text(net,_money(total,true),18,GREEN if total>=0 else RED,true)
+	_fixed_text(net,_money(total,true),18,GREEN if total>=0 else RED,true)
 	var forecast:=_surface(ledger,BLUE,8)
 	_text(forecast,"ЕЖЕДНЕВНЫЙ ДЕНЕЖНЫЙ ПОТОК",12,BLUE,true)
 	for entry in [["Спонсоры",Market.sponsor_daily(b)],["Расходы клуба",-int(Market.OPERATIONS[tier])],["Зарплаты",-payroll]]:
 		var line:=Design.row(forecast,true,4)
 		_text(line,str(entry[0]),13,MUTED).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		_text(line,_money(int(entry[1]),true),14,GREEN if int(entry[1])>=0 else RED,true)
+		_fixed_text(line,_money(int(entry[1]),true),14,GREEN if int(entry[1])>=0 else RED,true)
 	_text(forecast,"Прогноз без трансферов, призовых и бонусов.",11,MUTED,false,true)
 	var history:=_surface(split,GOLD,10)
 	history.name="MarketTransactionHistory"
@@ -320,9 +330,9 @@ static func _finance(ui,parent: Control,b: Dictionary,tag: String) -> void:
 		if not raw is Dictionary: continue
 		var amount:=int(raw.get("amount",0))
 		var line:=Design.row(rows,true,6)
-		_text(line,"День %d"%int(raw.get("day",0)),11,MUTED)
+		_fixed_text(line,"День %d"%int(raw.get("day",0)),11,MUTED).custom_minimum_size.x=84
 		_text(line,_category(ui,str(raw.get("category",""))),13,INK).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var number:=_text(line,_money(amount,true),14,GREEN if amount>=0 else RED,true)
+		var number:=_fixed_text(line,_money(amount,true),14,GREEN if amount>=0 else RED,true)
 		number.custom_minimum_size.x=86
 		number.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		Design.separator(rows)
@@ -390,9 +400,9 @@ static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 	var card:=_surface(parent,BLUE,11)
 	card.name="MarketRosterPanel"
 	var heading:=Design.row(card,Design.width(ui)>=900.0,8)
-	_text(heading,"СОСТАВ И КОНТРАКТЫ",19,INK,true)
+	_fixed_text(heading,"СОСТАВ И КОНТРАКТЫ",19,INK,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var weekly:=_money(payroll*7)
-	_text(heading,"ФОТ / НЕДЕЛЮ  "+weekly,14,GOLD,true)
+	_fixed_text(heading,"ФОТ / НЕДЕЛЮ  "+weekly,14,GOLD,true)
 	var summary:=Design.row(card,Design.width(ui)>=850.0,7)
 	_metric(summary,"ИГРОКОВ",str(valid_deals.size()),BLUE,22)
 	_metric(summary,"СРЕДНИЙ OVR","%.1f"% (overall_total/maxi(1,overall_count)),GREEN,22)
@@ -579,7 +589,7 @@ static func _transfer_row(ui,parent: Control,record: Dictionary,detail: VBoxCont
 	path.size_flags_stretch_ratio=1.6
 	for index in range(2):
 		var club:=origin if index==0 else destination
-		if index==1: _text(path,"→",20,BLUE,true)
+		if index==1: _fixed_text(path,"→",20,BLUE,true)
 		if club!="" and club!="FREE": Design.Portal.picture(path,Art.logo(club),32,32,false)
 		var label:=_text(path,_club_name(ui,club),16,INK,true)
 		label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -590,7 +600,7 @@ static func _transfer_row(ui,parent: Control,record: Dictionary,detail: VBoxCont
 	pick.add_theme_color_override("font_color",GREEN)
 	pick.tooltip_text="Показать переход · "+str(record.name)
 	top.add_child(pick)
-	_text(top,preload("res://scripts/career_calendar.gd").date_text(int(e.get("day",1))),14,MUTED)
+	_fixed_text(top,preload("res://scripts/career_calendar.gd").date_text(int(e.get("day",1))),14,MUTED)
 	return tile.get_parent() as Control
 
 # Wide cards have a 64px image and 7px vertical padding on either side.
@@ -711,14 +721,14 @@ static func _scouting(ui,parent: Control,b: Dictionary,day: int) -> void:
 		if not pending.is_empty():
 			var line:=Design.row(course_panel,Design.width(ui)>=850.0,6)
 			line.add_child(ui._nickname_button(str(trainee["id"]),str(trainee["name"]),14,INK))
-			_text(line,Roles.title(str(pending["role"]),ui.ui_language=="ru"),13,GREEN,true)
+			_fixed_text(line,Roles.title(str(pending["role"]),ui.ui_language=="ru"),13,GREEN,true)
 			_text(course_panel,"Начало: следующий игровой день · оплачено %s"%_money(int(pending.get("cost",0))),12,BLUE,false,true)
 		else: _text(course_panel,"Нет действующего курса. Набор на еженедельном обзоре рынка.",12,MUTED,false,true)
 	else:
 		var line:=Design.row(course_panel,Design.width(ui)>=850.0,6)
 		line.add_child(ui._nickname_button(str(trainee["id"]),str(trainee["name"]),14,INK))
-		_text(line,Roles.title(str(course["role"]),ui.ui_language=="ru"),13,GREEN,true)
-		_text(line,"%d дн. осталось"%maxi(0,int(course["until"])-day),12,BLUE,true)
+		_fixed_text(line,Roles.title(str(course["role"]),ui.ui_language=="ru"),13,GREEN,true)
+		_fixed_text(line,"%d дн. осталось"%maxi(0,int(course["until"])-day),12,BLUE,true)
 		var duration:=maxi(1,int(course["until"])-int(course["start"]))
 		var elapsed:=clampi(day-int(course["start"]),0,duration)
 		_text(course_panel,"КУРС · %d / %d ДНЕЙ"%[elapsed,duration],12,GREEN,true)
@@ -776,7 +786,7 @@ static func _scouting(ui,parent: Control,b: Dictionary,day: int) -> void:
 			continue
 		var results:=Design.row(strip,Design.width(ui)>=1000.0,6)
 		results.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		_text(results,"Кандидатов в обзоре: %d"%available.size(),13,BLUE)
+		_fixed_text(results,"Кандидатов в обзоре: %d"%available.size(),13,BLUE)
 		slots.append([results,available])
 	if slots.is_empty(): return
 	controls.show()

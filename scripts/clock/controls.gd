@@ -132,7 +132,9 @@ func mount_clock_speed_scope(toggle: Button, scope: int) -> void:
 		button.name=("GlobalTimeSpeed" if global else "LocalTimeSpeed")+suffix
 		button.toggle_mode=true
 		button.focus_mode=Control.FOCUS_ALL
-		button.custom_minimum_size=Vector2(42,32)
+		button.custom_minimum_size=Vector2(54 if maximum else 42,32)
+		button.clip_text=false
+		button.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		if global:
 			CyberDesign.action(button,false,Color("#8cb3d7"))
 			button.add_theme_font_size_override("font_size",16)

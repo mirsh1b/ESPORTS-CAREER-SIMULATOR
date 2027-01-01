@@ -226,6 +226,11 @@ func _integration(sample_data:Dictionary) -> void:
 	assert(site.data.pro_level>0)
 	site._search()
 	var search:=site.popup.find_child("Query",true,false) as LineEdit
+	assert(site.popup.find_child("Found",true,false)!=null)
+	search.text_changed.emit("несуществующий_параметр")
+	assert(site.popup.find_child("Found",true,false)==null)
+	search.text_changed.emit("")
+	assert(site.popup.find_child("Found",true,false)!=null)
 	search.text_changed.emit("штраф T2")
 	site.popup.find_child("Found",true,false).pressed.emit()
 	await _settle()

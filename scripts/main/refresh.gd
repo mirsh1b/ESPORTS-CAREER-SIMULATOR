@@ -85,8 +85,23 @@ func _live_page_safe() -> bool:
 		if child is Window and child.visible: return false
 	return true
 
+# These pages are read-only visual projections of already committed career
+# data. Rebuilding a large hidden leaderboard/statistics while the apartment
+# owns the viewport competes with the 3D frame for no visible result.
+# Interactive pages, mail synchronization, market and live-match flows
+# retain their original admission/settlement paths.
+static func defer_hidden_apartment_page(page:String,apartment_clock:bool,desktop_disabled:bool)->bool:
+	return apartment_clock and desktop_disabled and page in [
+		"LADDER","FACEIT_MONTHLY","FACEIT_SEASON","STATS"]
+
 func _flush_live_page_refresh() -> bool:
 	if not scene.clock_refresh_due: return false
+	# Keep the pending flag and all timestamps. The normal flush after
+	# returning to the desktop renders the latest committed data once.
+	if is_instance_valid(scene.clock_idle) and defer_hidden_apartment_page(
+			scene.active_page,scene.clock_idle.apartment_clock,
+			scene.process_mode==Node.PROCESS_MODE_DISABLED):
+		return false
 	var now := Time.get_ticks_msec()
 	# Heavy profile and training pages may contain a full archive or many
 	# controls. Coalesce successive settlements; live match cadence is unchanged.

@@ -6,6 +6,7 @@ const Home=preload("res://scripts/career_home_view.gd")
 const Summary=preload("res://scripts/start_page_summary.gd")
 const Rank=preload("res://scripts/faceit_level_badge.gd")
 const Kit=preload("res://scripts/career_home_kit.gd")
+const Mipmaps=preload("res://apartment_preview/room/capture_mipmaps.gd")
 
 static func _view(parent:Node,logical:Vector2i,pixels:Vector2i) -> SubViewport:
 	var view:=SubViewport.new()
@@ -21,10 +22,11 @@ static func _view(parent:Node,logical:Vector2i,pixels:Vector2i) -> SubViewport:
 static func _read(view:SubViewport) -> ImageTexture:
 	await RenderingServer.frame_post_draw
 	if not is_instance_valid(view):return null
+	var tree:=view.get_tree()
 	var pixels:=view.get_texture().get_image()
 	view.queue_free()
 	if not pixels or pixels.is_empty():return null
-	pixels.generate_mipmaps()
+	await Mipmaps.prepare(tree,pixels)
 	return ImageTexture.create_from_image(pixels)
 
 static func main_frame(parent:Node) -> ImageTexture:

@@ -348,11 +348,19 @@ func _seated_gaze_step(delta:float) -> void:
 		_manual_look = _seated_gaze_end
 		_settle_seated_look()
 
+# Same collision mask, actor exclusion and synchronously evaluated ray.
+# Reuse this per-player query across the 60 Hz reticle scan and interactions.
+var _station_visibility_query:PhysicsRayQueryParameters3D
+
 func _can_see(entry:Dictionary,destination:Vector3=Vector3.INF) -> bool:
 	if destination == Vector3.INF:
 		destination = entry.target
-	var query := PhysicsRayQueryParameters3D.create(_eye,destination,1,[get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if _station_visibility_query==null:
+		_station_visibility_query=PhysicsRayQueryParameters3D.create(_eye,destination,1,[get_rid()])
+	else:
+		_station_visibility_query.from=_eye
+		_station_visibility_query.to=destination
+	var hit := get_world_3d().direct_space_state.intersect_ray(_station_visibility_query)
 	if hit.is_empty():
 		return true
 	if entry.get("kind","")=="panel":
@@ -407,13 +415,23 @@ func _candidate() -> String:
 		if precise and s.get("blocked",false):
 			continue
 		var toggle:bool = id not in ["desk","bed","fridge"]
+		var radius:=float(s.get("radius",1.75))
+		var radius_squared:=(radius+.0001)*(radius+.0001)
+		var bonus := .026 if precise else (.012 if curtain else (.20 if toggle else 0.))
 		for point:Vector3 in s._aim:
 			var diff := point - _eye
+			# Reject distant points without sqrt. The extra margin preserves
+			# the original floating-point threshold at the exact boundary.
+			if diff.length_squared()>radius_squared:continue
 			var distance := diff.length()
-			if distance > float(s.get("radius",1.75)) or distance < .001:
+			if distance > radius or distance < .001:
 				continue
 			var alignment := forward.dot(diff/distance)
-			var flat_dot := flat_forward.dot(Vector2(diff.x,diff.z).normalized())
+			var flat_dot := 1.
+			# Tight controls require >.936 alignment; the final .88 test
+			# can never reject them. Only drapes and broad targets need XZ.
+			if curtain or not toggle:
+				flat_dot=flat_forward.dot(Vector2(diff.x,diff.z).normalized())
 			# Narrow picks at the actual drape edges or pull chain. Never
 			# materialise an interaction over the entire window wall.
 			if precise:
@@ -438,7 +456,6 @@ func _candidate() -> String:
 				continue
 			if flat_dot < .34 and alignment < .88:
 				continue
-			var bonus := .026 if precise else (.012 if curtain else (.20 if toggle else 0.))
 			var s_score := alignment - .106*distance + bonus
 			# When the reticle is on a small object, choose the actual
 			# aim vector rather than the nearest broad desk/bed volume.

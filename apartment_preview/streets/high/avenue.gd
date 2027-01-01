@@ -41,6 +41,17 @@ func _batch(batch: MultiMesh, mesh: Mesh, count: int) -> MultiMeshInstance3D:
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.mesh = mesh
 	batch.instance_count = count
+	# Cars beyond |X|=103 are deliberately sent to Y=-800, below every
+	# supported camera/road. They must not expand the automatic AABB by
+	# 800m (or force a GPU bounds readback on every pose). The authored
+	# visible envelope includes all lane positions, slopes and full mesh.
+	var local:=mesh.get_aabb()
+	var pad_x:=maxf(absf(local.position.x),absf(local.end.x))+2.
+	var pad_z:=maxf(absf(local.position.z),absf(local.end.z))+2.
+	var bottom:=-47.825+local.position.y-2.
+	var top:=-42.825+local.end.y+2.
+	batch.custom_aabb=AABB(Vector3(-103.-pad_x,bottom,LANES[2]-pad_z),
+		Vector3(206.+2.*pad_x,top-bottom,LANES[0]-LANES[2]+2.*pad_z))
 	var renderer := MultiMeshInstance3D.new()
 	renderer.multimesh = batch
 	renderer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

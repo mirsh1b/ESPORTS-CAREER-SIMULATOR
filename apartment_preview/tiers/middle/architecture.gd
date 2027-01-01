@@ -34,6 +34,8 @@ func populate() -> void:
 func _floor() -> void:
 	box(Vector3(P.WIDTH*.5,-.064,P.DEPTH*.5),Vector3(P.WIDTH,.121,P.DEPTH),"void",GROUT)
 	collider("Floor",Vector3(P.WIDTH*.5,-.071,P.DEPTH*.5),Vector3(P.WIDTH,.142,P.DEPTH))
+	# Match the opaque visual slab, not the slightly thicker collider.
+	Occlusion.add_wall(root,Transform3D(Basis.IDENTITY,Vector3(P.WIDTH*.5,-.064,P.DEPTH*.5)),Vector3(P.WIDTH,.121,P.DEPTH))
 	# Wide, staggered matt oak boards, not the old herringbone parquet.
 	var x := P.WALL
 	var row := 0
@@ -120,6 +122,7 @@ func _paint_shell() -> void:
 		Vector3(s.y-s.x,P.DOOR_HEAD,.044))
 	box(Vector3(P.WIDTH*.5,P.CEILING+.052,P.DEPTH*.5),Vector3(P.WIDTH,.104,P.DEPTH),"paint",MILK,.004)
 	collider("Ceiling",Vector3(P.WIDTH*.5,P.CEILING+.063,P.DEPTH*.5),Vector3(P.WIDTH,.126,P.DEPTH))
+	Occlusion.add_wall(root,Transform3D(Basis.IDENTITY,Vector3(P.WIDTH*.5,P.CEILING+.052,P.DEPTH*.5)),Vector3(P.WIDTH-.02,.104,P.DEPTH-.02))
 
 func _slice_x(x:float,lo:float,hi:float,y0:float,y1:float,k:Color) -> void:
 	_part(Vector3(x,(y0+y1)*.5,(lo+hi)*.5),Vector3(.096,y1-y0,hi-lo),k,"PartitionX")

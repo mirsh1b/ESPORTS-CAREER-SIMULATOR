@@ -10,6 +10,7 @@ const RoomFit:=preload("res://apartment_preview/tiers/common/room_adapter.gd")
 const KitchenFit:=preload("res://apartment_preview/tiers/common/kitchen_adapter.gd")
 const Fold:=preload("res://apartment_preview/shell/fold.gd")
 const Palette:=preload("res://apartment_preview/shell/palette.gd")
+const StreetVisibility:=preload("res://apartment_preview/art/street_visibility.gd")
 
 static func _script(path:String) -> Script:
 	if not ResourceLoader.exists(path,"Script"):return null
@@ -123,7 +124,14 @@ static func create(id:StringName) -> Node3D:
 	result.set_meta("tier_id",id)
 	result.set_meta("tier_spec",rules)
 	# Geometry/material builders run in child _ready; apply once after them.
-	result.ready.connect(func(): _filter_plain_walls(result),CONNECT_ONE_SHOT)
+	result.ready.connect(func():
+		_filter_plain_walls(result)
+		if result.has_node("Lighting/Street"):
+			var culler:=StreetVisibility.new()
+			culler.name="StreetWindowVisibility"
+			culler.configure(result)
+			result.get_node("Lighting").add_child(culler)
+	,CONNECT_ONE_SHOT)
 	return result
 
 static func mount(parent:Node,room:Node3D) -> void:

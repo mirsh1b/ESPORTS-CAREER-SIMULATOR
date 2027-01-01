@@ -228,7 +228,11 @@ static func _request(c: Dictionary,rival: String,day: int,start: int,map_name: S
 		var t:=_entry(c,tag if side==0 else rival,side_tier,side==0,context,start,day)
 		if pro and not t.is_empty():
 			var with_guest:=Team.Tryouts.visiting(c,t,day)
-			if with_guest.has("trial_id") and _conflict(c,with_guest,day,start).is_empty():
+			if with_guest.has("trial_id") and not Team.guest_resting(c,with_guest,day) and _conflict(c,with_guest,day,start).is_empty():
+				# Reserve the displaced starter, but never trust a saved lineup
+				# as proof that the player is still contracted and available.
+				if _conflict(c,t,day,start).is_empty():
+					with_guest["backup_id"]=t.ids[with_guest.ids.find(with_guest.trial_id)]
 				t=with_guest
 				t.erase("fallback")
 		var refusal:="Нет свободной пятёрки на это время." if t.is_empty() else _conflict(c,t,day,start)
@@ -261,9 +265,49 @@ static func cancel(c: Dictionary,id: String) -> bool:
 		return true
 	return false
 
+static func _contracted(c: Dictionary,club: Dictionary,tag: String,id: String) -> bool:
+	if not club.get("roster",[]).any(func(row):return row.id==id): return false
+	return Team.A.owner(c,id).get("career_life",{}).get("club")==tag
+
+# Use the same five for calendar cancellations, check-in (including a busy
+# player) and the actual match. Older saves have a trial_id but no backup_id.
+static func booking_reason(c: Dictionary,slot: Dictionary,check_in: bool=false) -> String:
+	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c) if check_in else []
+	for side in slot.teams.size():
+		var team: Dictionary=slot.teams[side]
+		if team.get("tier","AMATEUR")=="AMATEUR": continue
+		var club: Dictionary=c.get("club_market",{}).get("clubs",{}).get(team.key,{})
+		if team.has("backup_id") and not _contracted(c,club,team.key,team.backup_id):
+			team.erase("backup_id")
+		for id in team.ids:
+			if id=="you": continue
+			var guest: bool=id==team.get("trial_id")
+			if _contracted(c,club,team.key,id):
+				if guest:
+					# The club signed its candidate after the booking.
+					for field in ["trial_id","issued","backup_id","fallback"]: team.erase(field)
+				continue
+			if guest:
+				var valid:=Team.Tryouts.valid(c,team,slot.day) and not Team.guest_resting(c,team,slot.day) and Slots.participant_reason(c,slot.day,[id]).is_empty()
+				if valid and check_in:
+					var probe:=team.duplicate(false)
+					probe.ids=[id]
+					valid=Team.lineup(c,probe,slot.day,live,slot.start).size()==1
+				if valid: continue
+			elif not club.has("roster"): continue
+			var cover:=Team._cover(c,team,id,slot.day,slot.start,Slots.LENGTH,live,slot,not check_in)
+			if cover.is_empty():
+				# A vacancy today need not still exist at check-in.
+				if not check_in: continue
+				var tag: String="нас" if side==0 else slot.name
+				return "У %s нет свободной замены для игрока на просмотре."%tag if guest else "У %s изменился состав. Не удалось собрать пятёрку."%tag
+			team=cover
+			slot.teams[side]=team
+	return Slots.day_reason(c,slot.day,slot.teams,slot)
+
 static func ready(c: Dictionary,slot: Dictionary) -> String:
 	if key(c)!=slot.club: return "Ты больше не в этой команде."
-	var blocked:=Slots.day_reason(c,slot.day,slot.teams,slot)
+	var blocked:=booking_reason(c,slot,true)
 	if blocked.is_empty(): blocked=reason(c)
 	if not blocked.is_empty(): return blocked
 	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
@@ -290,7 +334,7 @@ static func prepare(c: Dictionary,id: String) -> Dictionary:
 	var minute:=int(c.calendar.minute)
 	var slot:=Slots.next(c,day,minute)
 	if slot.is_empty() or slot.id!=id or slot.start!=minute or slot.club!=key(c): return {}
-	if not Slots.day_reason(c,day,slot.teams).is_empty(): return {}
+	if not booking_reason(c,slot,true).is_empty(): return {}
 	var home: Dictionary=slot.teams[0]
 	var away: Dictionary=slot.teams[1]
 	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
@@ -341,7 +385,7 @@ static func arrive(c: Dictionary,slot: Dictionary,prompt: Callable,busy: bool) -
 	if slot.club!=key(c):
 		Slots.close(c,slot,"CANCEL","Ты сменил команду и больше не играешь за этот состав.")
 		return
-	var blocked:=Slots.day_reason(c,slot.day,slot.teams,slot)
+	var blocked:=booking_reason(c,slot,c.calendar.minute>=slot.start)
 	if not blocked.is_empty():
 		Slots.close(c,slot,"CANCEL",blocked)
 		return

@@ -102,11 +102,13 @@ static func release_conflicts(c: Dictionary) -> void:
 	var index: Dictionary=c.get("team_life",EMPTY).get("scrim_slots",EMPTY)
 	for slots in index.values():
 		for slot in slots.duplicate():
-			var reason:=day_reason(c,slot.day,slot.teams,slot)
+			var reason: String=load("res://scripts/team_scrims.gd").booking_reason(c,slot)
 			if not reason.is_empty(): close(c,slot,"CANCEL",reason)
 
 static func has(slot: Dictionary,id: String) -> bool:
-	return slot.teams[0].roles.has(id) or slot.teams[1].roles.has(id)
+	for team in slot.teams:
+		if team.roles.has(id) or team.get("backup_id")==id: return true
+	return false
 
 # A later, optional solo signup cannot take a player from a confirmed five.
 static func blocks_aim(c: Dictionary,id: String,draw: int) -> bool:

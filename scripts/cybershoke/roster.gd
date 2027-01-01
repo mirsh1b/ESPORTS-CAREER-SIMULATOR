@@ -111,6 +111,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 		var span:=Slots.span(slot)
 		if minute<span.x or minute>=span.y: continue
 		for team in slot.teams:
+			if team.has("backup_id"): forbidden[team.backup_id]=true
 			for id in team.roles:
 				if id!="you" and (not same_bucket or s.ids.has(id)): forbidden[id]=true
 	var active: Dictionary = s["session"]

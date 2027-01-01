@@ -78,11 +78,11 @@ static func focus_label(session: Dictionary,ru: bool=false) -> String:
 	if focus=="BOOTCAMP" and session.get("kind","")=="SCRIM": label+=" · "+("прак" if ru else "scrim")
 	return label
 
-static func session_spans(c: Dictionary,id: String,day: int,for_scrim: bool=false) -> Array:
+static func session_spans(c: Dictionary,id: String,day: int,for_scrim: bool=false,except_slot: Dictionary={}) -> Array:
 	var p: Dictionary=c.get("team_life",{}).get("plan",{})
 	var spans: Array=[]
 	for slot in Slots.on_day(c,day):
-		if Slots.has(slot,id):
+		if not is_same(slot,except_slot) and Slots.has(slot,id):
 			spans.append(Vector2i(slot.start-Slots.BREAK_MINUTES,slot.start+Slots.LENGTH+Slots.BREAK_MINUTES) if for_scrim else Slots.span(slot))
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return spans
 	var sessions: Array=p.get("sessions",[])
@@ -332,6 +332,11 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 					_book(p,"TRAIN",[team],int(team["training_start"]),duration,focus)
 		_plan_scrims(c,p,teams)
 
+static func guest_resting(c: Dictionary,team: Dictionary,day: int) -> bool:
+	var person:=A.owner(c,team.trial_id)
+	var activity=load("res://scripts/npc_activity.gd")
+	return activity.personal_day_off(person,day) or activity.rating_reaction(person,day)=="REST"
+
 static func _plan_scrims(c: Dictionary,p: Dictionary,teams: Array) -> void:
 	var opponents: Dictionary={}
 	for team in teams: opponents[team.key]=[]
@@ -383,7 +388,9 @@ static func _plan_scrims(c: Dictionary,p: Dictionary,teams: Array) -> void:
 			for side in pair.size():
 				pair[side].remaining-=1
 				pair[side].played+=1
-				pair[side]=Tryouts.visiting(c,pair[side],p.day)
+				var visiting:=Tryouts.visiting(c,pair[side],p.day)
+				if visiting.has("trial_id") and not guest_resting(c,visiting,p.day) and Slots.participant_reason(c,p.day,[visiting.trial_id]).is_empty():
+					pair[side]=visiting
 			if _held(c,p,pair,"SCRIM",at,Slots.LENGTH): continue
 			_book(p,"SCRIM",pair,at,Slots.LENGTH,"BOOTCAMP" if pair[0].bootcamp and pair[1].bootcamp else "SCRIM")
 
@@ -445,6 +452,12 @@ static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=
 		var id:=str(raw)
 		var p: Dictionary=c if id=="you" else A.owner(c,id)
 		if p.is_empty(): return _lineup_failure(failure,id,p,"профиль не найден")
+		# A former player's current activities do not explain a roster change.
+		if id!="you" and t["tier"]!="AMATEUR":
+			if id==t.get("trial_id"):
+				if not Tryouts.valid(c,t,day): return _lineup_failure(failure,id,p,"просмотр больше не действует")
+			elif p.get("career_life",{}).get("club","")!=key:
+				return _lineup_failure(failure,id,p,"больше не в составе клуба")
 		if Injuries.blocked(p,day): return _lineup_failure(failure,id,p,"травма")
 		if p.has("retired_day"): return _lineup_failure(failure,id,p,"завершил карьеру")
 		var fatigue:=float(Form.ensure(p)["fatigue"]) if id=="you" else float(activity.available_fatigue(p,day,minute))
@@ -471,9 +484,6 @@ static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=
 					var amat: Dictionary=c.get("pro_career",{}).get("amateur",{})
 					if id not in amat.get("roster",[]) and id not in amat.get("reserves",[]): return _lineup_failure(failure,id,p,"больше не в составе команды")
 				elif str(life.get("mix",""))!=key: return _lineup_failure(failure,id,p,"покинул микс")
-			elif id==t.get("trial_id"):
-				if not Tryouts.valid(c,t,day): return _lineup_failure(failure,id,p,"просмотр больше не действует")
-			elif str(life.get("club",""))!=key: return _lineup_failure(failure,id,p,"больше не в составе клуба")
 		var snapshot:=CombatInputSnapshot.profile(p)
 		if id=="you":
 			snapshot["elo"]=int(A.primary(c,"elo",650))
@@ -812,8 +822,9 @@ static func recover_lineups(c: Dictionary,lineups: Array,day: int,minute: int) -
 # A scheduled five can go stale between the daily draw and check-in.
 # Cover one missing professional with a free, contracted reserve only.
 # Keep the other four roles, future plans and signed invitations intact.
-static func _cover(c: Dictionary,t: Dictionary,missing: String,day: int,minute: int,duration: int,live: Array) -> Dictionary:
-	if t.tier not in ["T1","T2","T3"] or t.has("trial_id") or t.ids.size()!=5 or missing=="you" or missing not in t.ids: return {}
+static func _cover(c: Dictionary,t: Dictionary,missing: String,day: int,minute: int,duration: int,live: Array,slot: Dictionary={},planning: bool=false) -> Dictionary:
+	if t.tier not in ["T1","T2","T3"] or t.ids.size()!=5 or missing=="you" or missing not in t.ids: return {}
+	if t.has("trial_id") and slot.is_empty(): return {}
 	var role:=str(t.roles.get(missing,""))
 	if role not in Roles.ROLES: return {}
 	var club: Dictionary=c.get("club_market",{}).get("clubs",{}).get(t.key,{})
@@ -822,28 +833,41 @@ static func _cover(c: Dictionary,t: Dictionary,missing: String,day: int,minute: 
 	for contract in club.get("roster",[]):
 		var id:=str(contract.id)
 		if id=="you" or id in t.ids or A.owner_id(id)!=id or id in live: continue
+		if not slot.is_empty() and slot.teams.any(func(other):return other.key!=t.key and id in other.ids): continue
 		var person:=A.owner(c,id)
 		if person.get("career_life",{}).get("club")!=t.key: continue
 		if not transfers.pro_age_eligible(person,day) or transfers._ac_excluded(person) or not transfers.LinkConnections.npc_pro_linkable(person): continue
 		if not Slots.participant_reason(c,day,[id]).is_empty(): continue
-		if session_spans(c,id,day).any(func(span):return span.x<minute+duration and span.y>minute): continue
+		if session_spans(c,id,day,not slot.is_empty(),slot).any(func(span):return span.x<minute+duration and span.y>minute): continue
 		var at:=LifeTime.stamp(day,minute)
 		if LifeTime.entries(person).any(func(row):return row is Dictionary and row.get("start",at+duration)<at+duration and row.get("end",at)>at): continue
 		var activity=load("res://scripts/npc_activity.gd")
 		if activity.cup_overlaps(person,day,minute,duration): continue
+		if not slot.is_empty() and activity.Fixtures._pending_blocks(c,person,day,true).any(func(block):return block.span.x<minute+duration and block.span.y>minute): continue
 		var work:=false
 		for clock in range(minute,minute+duration,15):
 			if not activity.work_status(person,day,clock).is_empty():
 				work=true
 				break
 		if work: continue
-		var probe:={"key":t.key,"tier":t.tier,"ids":[id],"roles":{id:role}}
-		if lineup(c,probe,day,live,minute).size()!=1: continue
-		candidates.append({"person":person,"contract":contract.role,"form":contract.get("form",1.0)})
+		if planning:
+			if not available(c,person,day,true,minute): continue
+		else:
+			var probe:={"key":t.key,"tier":t.tier,"ids":[id],"roles":{id:role}}
+			if lineup(c,probe,day,live,minute).size()!=1: continue
+		var candidate:={"person":person,"contract":contract.role,"form":contract.get("form",1.0)}
+		if missing==t.get("trial_id") and id==t.get("backup_id"):
+			candidates=[candidate]
+			break
+		candidates.append(candidate)
 	var picks: Array=transfers.ClubRoles.select_cover(candidates,[role])
 	if picks.is_empty(): return {}
 	var replacement:=str(picks[0].person.id)
 	var updated:=t.duplicate(true)
+	if missing==updated.get("trial_id"):
+		for field in ["trial_id","issued","backup_id","fallback"]: updated.erase(field)
+	elif replacement==updated.get("backup_id"):
+		updated.erase("backup_id")
 	updated.ids[updated.ids.find(missing)]=replacement
 	updated.roles.erase(missing)
 	updated.roles[replacement]=role

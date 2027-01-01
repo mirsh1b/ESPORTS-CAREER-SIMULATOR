@@ -68,7 +68,5 @@ static func schedule(c:Dictionary,e:Dictionary,first:int)->bool:
 static func release_scrims(c:Dictionary,e:Dictionary)->void:
 	for i in range(int(e.round),3):
 		for slot in Slots.on_day(c,date_of(e,i)).duplicate():
-			for id in e.booked:
-				if Slots.has(slot,id):
-					Slots.close(c,slot,"CANCEL",Slots.Notice.tournament(c,slot,id,"играет в Streamers Battle"))
-					break
+			var reason: String=load("res://scripts/team_scrims.gd").booking_reason(c,slot)
+			if not reason.is_empty(): Slots.close(c,slot,"CANCEL",reason)

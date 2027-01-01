@@ -205,6 +205,11 @@ func _run() -> void:
 	assert(game.active_page=="CASE_RUSH")
 	var rush=game.find_child("CaseRushPage",true,false)
 	assert(rush.cards.size()==30 and rush.gallery.visible)
+	rush.rush_search.text="__empty__"
+	rush.rush_search.text_changed.emit(rush.rush_search.text)
+	assert(rush.empty.visible)
+	rush.empty.find_child("ShowAllResults",true,false).pressed.emit()
+	assert(not rush.empty.visible and rush.rush_search.text.is_empty())
 	rush.filters[2].pressed.emit()
 	rush.rush_search.text="AWP"
 	rush.rush_search.text_changed.emit("AWP")
@@ -214,6 +219,12 @@ func _run() -> void:
 	var panel=rush.active_panel
 	assert(panel.choice==matches[0].index and panel.catalog_scope.selected==1)
 	assert(panel.catalog_panel.visible and panel.open_button.visible)
+	assert(not panel.reels_box.visible and not panel.result_panel.visible)
+	assert(panel.available_value.text=="%d из %d"%[Market.Cases.remaining(c),Market.Cases.MAX_DAILY])
+	assert(panel.average_value.text==rush._cash(roundi(Market.Cases.expected_value(market,panel.choice))))
+	var ticket: Label=matches[0].button.find_child("Cash",true,false)
+	assert(ticket.text==rush._cash(Market.Cases.price(market,panel.choice)))
+	assert(panel.open_button.text.ends_with(ticket.text))
 	assert(panel.catalog_ids.size()==Market.Cases.Series.ROWS[panel.choice-3].items.size())
 	for sort_mode in [3,4]:
 		panel.catalog_sort.select(sort_mode)

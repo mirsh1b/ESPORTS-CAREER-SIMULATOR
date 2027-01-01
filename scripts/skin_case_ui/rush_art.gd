@@ -41,10 +41,20 @@ const CRATE := """<svg xmlns="http://www.w3.org/2000/svg" width="600" height="42
 @sparks
 </g></svg>"""
 
+const CRATE_PATH := "res://assets/cases/rush_case.png"
 static var texture: Texture2D
 
 static func crate() -> Texture2D:
 	if texture==null:
+		# Keep the original vector illustration as a fallback for incomplete installs.
+		if ResourceLoader.exists(CRATE_PATH):
+			texture=load(CRATE_PATH) as Texture2D
+		elif FileAccess.file_exists(CRATE_PATH):
+			var source := Image.load_from_file(CRATE_PATH)
+			if source and not source.is_empty():
+				source.generate_mipmaps()
+				texture=ImageTexture.create_from_image(source)
+		if texture: return texture
 		var tint := Color.RED
 		var sparks := ""
 		for i in 45:

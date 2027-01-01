@@ -1,9 +1,15 @@
 extends "res://scripts/skin_case_ui/catalog.gd"
 
 
+const DUPLICATE_NOTICE := "Дубликат автоматически продаётся за 95% оценки, минимум за $1. Результат случайный, прибыль не гарантирована."
+
 var standalone := false
 var shelf: RefCounted
 var result_panel: PanelContainer
+var average_value: Label
+var loss_value: Label
+var available_value: Label
+var npc_value: Label
 var odds_badges: Array[PanelContainer]=[]
 
 func loc(ru: String,_en: String) -> String:
@@ -13,7 +19,7 @@ func setup(ui: Control,page: Control) -> void:
 	host=ui
 	page_ui=page
 	name="SkinCasesPanel"
-	add_theme_constant_override("separation",7)
+	add_theme_constant_override("separation",16 if standalone else 7)
 	size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var top := HFlowContainer.new()
 	top.name="SkinCaseNavigation"
@@ -45,30 +51,13 @@ func setup(ui: Control,page: Control) -> void:
 	opening_area.name="SkinCaseOpening"
 	opening_area.add_theme_constant_override("separation",7)
 	add_child(opening_area)
-	var info_panel := PanelContainer.new()
-	info_panel.add_theme_stylebox_override("panel",Look.box(CASE_BG,CASE_EDGE,14))
-	opening_area.add_child(info_panel)
-	info_panel.visible=standalone or not page_ui.embedded
-	var info := VBoxContainer.new()
-	info.add_theme_constant_override("separation",10)
-	info_panel.add_child(info)
-	var overview := HFlowContainer.new()
-	overview.add_theme_constant_override("h_separation",15)
-	overview.add_theme_constant_override("v_separation",4)
-	info.add_child(overview)
-	cost_label=_label("",16,INK)
-	cost_label.custom_minimum_size.x=280
-	cost_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	overview.add_child(cost_label)
-	odds_label=_label("",15,MUTED)
-	odds_label.custom_minimum_size.x=300
-	odds_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	odds_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	overview.add_child(odds_label)
-	_build_odds(info)
-	var policy := "Дубликат автоматически продаётся за 95% оценки, минимум за $1. Результат случайный, прибыль не гарантирована."
-	info.add_child(_label(policy,14,MUTED))
-	_build_opening_controls()
+	var memory: Dictionary=page_ui.get_meta("skin_case_catalog_state",{})
+	choice=clampi(int(memory.get("choice",0)),0,picker.item_count-1)
+	picker.select(choice)
+	if standalone:
+		_build_rush_header()
+	else:
+		_build_market_header()
 	if page_ui.embedded and not standalone:
 		open_button.hide()
 		triple_button.hide()
@@ -140,9 +129,6 @@ func setup(ui: Control,page: Control) -> void:
 	item_body.custom_minimum_size.x=390
 	item_body.add_theme_constant_override("separation",8)
 	item_dialog.add_child(item_body)
-	var memory: Dictionary=page_ui.get_meta("skin_case_catalog_state",{})
-	choice=clampi(int(memory.get("choice",0)),0,picker.item_count-1)
-	picker.select(choice)
 	catalog_page=maxi(0,int(memory.get("page",0)))
 	catalog_search.set_block_signals(true)
 	catalog_search.text=str(memory.get("query",""))
@@ -161,12 +147,93 @@ func setup(ui: Control,page: Control) -> void:
 	batch=Cases.account_results(host.career).duplicate(true)
 	last=batch[-1] if not batch.is_empty() else {}
 	if batch.is_empty() and not last.is_empty(): batch=[last]
-	if not batch.is_empty() and (not standalone or int(last.get("case",-1))==choice): _populate_tracks(false)
-	else: _idle_reel()
+	if not batch.is_empty() and (not standalone or int(last.get("case",-1))==choice):
+		_populate_tracks(false)
+	elif standalone:
+		reels_box.hide()
+	else:
+		_idle_reel()
 	_update()
 	_refresh_catalog()
 	_show_last()
 	_set_section(catalog_scope.selected if bool(memory.get("catalog_open",false)) else -1,false)
+
+func _build_market_header() -> void:
+	var info_panel := PanelContainer.new()
+	info_panel.add_theme_stylebox_override("panel",Look.box(CASE_BG,CASE_EDGE,14))
+	opening_area.add_child(info_panel)
+	info_panel.visible=not page_ui.embedded
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation",10)
+	info_panel.add_child(info)
+	var overview := HFlowContainer.new()
+	overview.add_theme_constant_override("h_separation",15)
+	overview.add_theme_constant_override("v_separation",4)
+	info.add_child(overview)
+	cost_label=_label("",16,INK)
+	cost_label.custom_minimum_size.x=280
+	cost_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	overview.add_child(cost_label)
+	odds_label=_label("",15,MUTED)
+	odds_label.custom_minimum_size.x=300
+	odds_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	odds_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	overview.add_child(odds_label)
+	_build_odds(info)
+	info.add_child(_label(DUPLICATE_NOTICE,14,MUTED))
+	_build_opening_controls(opening_area)
+
+func _build_rush_header() -> void:
+	var tint := Color(Cases.COLORS[choice])
+	var hero := PanelContainer.new()
+	hero.name="CaseRushHero"
+	hero.add_theme_stylebox_override("panel",Look.box(Look.PANEL,Look.EDGE,0,14))
+	opening_area.add_child(hero)
+	Look.spotlight(hero,tint,true,.10)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation",24)
+	hero.add_child(body)
+	var art := CenterContainer.new()
+	art.custom_minimum_size.x=344
+	body.add_child(art)
+	page_ui.case_cover(art,choice)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	content.alignment=BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation",13)
+	body.add_child(content)
+	var heading := HFlowContainer.new()
+	heading.add_theme_constant_override("h_separation",24)
+	heading.add_theme_constant_override("v_separation",8)
+	content.add_child(heading)
+	var name_label := _label(str(Cases.LABELS[choice]),36,INK)
+	name_label.autowrap_mode=TextServer.AUTOWRAP_OFF
+	name_label.add_theme_font_override("font",Look.BOLD)
+	name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	heading.add_child(name_label)
+	available_value=_stat(heading,"Доступно сегодня",Look.FIRE)
+	average_value=_stat(heading,"Средняя цена приза",ACCENT)
+	loss_value=_stat(heading,"Шанс приза дешевле кейса",Color("#ffac98"))
+	loss_value.tooltip_text="Шанс получить предмет дешевле стоимости открытия"
+	npc_value=_stat(heading,"Открытия NPC",INK)
+	_build_odds(content)
+	_build_opening_controls(content)
+	content.add_child(_label(DUPLICATE_NOTICE,15,MUTED))
+	body.add_child(Control.new())
+	hero.custom_minimum_size.y=236
+
+func _stat(row: Container,caption: String,ink: Color) -> Label:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation",2)
+	row.add_child(block)
+	var label := _label(caption,15,MUTED)
+	label.autowrap_mode=TextServer.AUTOWRAP_OFF
+	block.add_child(label)
+	var number := _label("",22,ink)
+	number.autowrap_mode=TextServer.AUTOWRAP_OFF
+	number.add_theme_font_override("font",Look.BOLD)
+	block.add_child(number)
+	return number
 
 func _section_button(parent: Container,id: String,caption: String,scope: int) -> Button:
 	var button := Button.new()
@@ -237,21 +304,24 @@ func _build_odds(parent: Container) -> void:
 		line.add_child(value)
 		odds_values.append(value)
 
-func _build_opening_controls() -> void:
+func _build_opening_controls(parent: Container) -> void:
 	var actions := HFlowContainer.new()
-	actions.add_theme_constant_override("h_separation",8)
+	actions.add_theme_constant_override("h_separation",16 if standalone else 8)
 	actions.add_theme_constant_override("v_separation",4)
-	opening_area.add_child(actions)
+	parent.add_child(actions)
 	open_button=Button.new()
 	open_button.name="SkinCaseOpen"
-	open_button.custom_minimum_size=Vector2(236,49)
+	open_button.custom_minimum_size=Vector2(250,52)
 	Look.action(open_button,true,true)
 	open_button.add_theme_font_size_override("font_size",16)
+	if standalone:
+		open_button.icon=page_ui.store.icon("M14 2 3 14h7l-1 8 12-13h-8z",21,true)
+		open_button.add_theme_constant_override("h_separation",9)
 	open_button.pressed.connect(_confirm.bind(1))
 	actions.add_child(open_button)
 	triple_button=Button.new()
 	triple_button.name="SkinCaseOpenTriple"
-	triple_button.custom_minimum_size=Vector2(236,49)
+	triple_button.custom_minimum_size=Vector2(250,52)
 	Look.action(triple_button,true)
 	triple_button.add_theme_font_size_override("font_size",16)
 	triple_button.pressed.connect(_confirm.bind(3))
@@ -295,7 +365,13 @@ func _select(index: int) -> void:
 func _update() -> void:
 	var s: Dictionary=host.career.get("skin_market",{})
 	var price := Cases.price(s,choice)
-	cost_label.text="Цена открытия  %s     ·     Доступно сегодня  %d из %d     ·     Открытия NPC  %d"%[page_ui._cash(price),Cases.remaining(host.career),Cases.MAX_DAILY,int(s.get("case_npc",0))]
+	if standalone:
+		available_value.text="%d из %d"%[Cases.remaining(host.career),Cases.MAX_DAILY]
+		average_value.text=page_ui._cash(roundi(Cases.expected_value(s,choice)))
+		loss_value.text=("%.1f%%"%(Cases.loss_probability(s,choice)*100.0)).replace(".",",")
+		npc_value.text=str(int(s.get("case_npc",0)))
+	else:
+		cost_label.text="Цена открытия  %s     ·     Доступно сегодня  %d из %d     ·     Открытия NPC  %d"%[page_ui._cash(price),Cases.remaining(host.career),Cases.MAX_DAILY,int(s.get("case_npc",0))]
 	open_button.text="Открыть ×1 · "+str(page_ui._cash(price))
 	open_button.tooltip_text=open_button.text
 	triple_button.text="Открыть ×3 · "+str(page_ui._cash(price*3))
@@ -303,7 +379,8 @@ func _update() -> void:
 	for tier in range(odds_values.size()):
 		odds_values[tier].text=("%.2f%%"%(float(odds[tier])/100.0)).replace(".",",")
 		odds_badges[tier].visible=int(odds[tier])>0
-	odds_label.text=("Средняя цена приза  %s     ·     Шанс получить предмет дешевле кейса  %.1f%%"%[page_ui._cash(roundi(Cases.expected_value(s,choice))),Cases.loss_probability(s,choice)*100.0]).replace(".",",")
+	if not standalone:
+		odds_label.text=("Средняя цена приза  %s     ·     Шанс получить предмет дешевле кейса  %.1f%%"%[page_ui._cash(roundi(Cases.expected_value(s,choice))),Cases.loss_probability(s,choice)*100.0]).replace(".",",")
 	for i in range(case_cards.size()):
 		case_prices[i].text=page_ui._cash(Cases.price(s,i))
 		var total := 0
@@ -356,10 +433,10 @@ func _idle_reel() -> void:
 		strip.add_child(_card(str(examples[slot%examples.size()]),true))
 
 func _show_last() -> void:
+	if standalone and int(last.get("case",-1))!=choice:
+		result_panel.hide()
+		return
 	if last.is_empty():
-		if standalone:
-			result_panel.hide()
-			return
 		result_metrics.hide()
 		result_title.text="Примеры предметов"
 		result_label.text="Открытий ещё не было. Посмотри состав кейса, чтобы узнать шанс для каждого предмета."
@@ -380,9 +457,9 @@ func _show_last() -> void:
 		spent+=int(result["cost"])
 		returned+=value
 		var item := Market.item(id)
-		var receipt := "Дубликат продан" if bool(result.get("duplicate",false)) else "Был получен"
+		var receipt := "Дубликат продан" if bool(result.get("duplicate",false)) else "Скин получен"
 		if signed_in:
-			receipt+=" · Такой скин сейчас есть в инвентаре" if current_ids.has(id) else " · Такого скина сейчас нет в инвентаре"
+			receipt+=" · Есть в инвентаре" if current_ids.has(id) else " · Уже нет в инвентаре"
 		lines.append("Выпало: %s · %s · %s"%[str(item.get("name",id)),page_ui._cash(value),receipt])
 	result_values[0].text=page_ui._cash(spent)
 	result_values[1].text=page_ui._cash(returned)
@@ -556,6 +633,7 @@ func _new_lane(case_index: int) -> Dictionary:
 	return {"reel":lane,"strip":belt,"winner":null}
 
 func _populate_tracks(animated: bool) -> void:
+	reels_box.show()
 	for child in strip.get_children():
 		strip.remove_child(child)
 		child.queue_free()

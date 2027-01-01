@@ -1,7 +1,11 @@
 shader_type canvas_item;
+render_mode unshaded;
 
-// The red mask stores light intensity above the neutral metal highlights.
 uniform vec4 tint : source_color;
+
 void fragment() {
-	COLOR.rgb = vec3(COLOR.g) + max(COLOR.r - COLOR.g, 0.0) * tint.rgb;
+	// Preserve the neutral metal and foam. Map the orange paint and hot LEDs separately.
+	float warmth = max(0.0, COLOR.r - COLOR.b);
+	float hot = smoothstep(.38,.93,COLOR.g) * smoothstep(.25,.65,warmth);
+	COLOR.rgb = vec3(COLOR.b) + warmth * mix(tint.rgb, vec3(1.0), hot*.85);
 }

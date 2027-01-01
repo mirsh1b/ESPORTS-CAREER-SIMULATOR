@@ -53,8 +53,8 @@ func _run():
 	panel.catalog_search.text="__not_a_skin__"
 	panel._catalog_filter_changed()
 	assert(panel.catalog_ids.is_empty() and panel.catalog_next.disabled)
-	panel.catalog_search.text=""
-	panel._catalog_filter_changed()
+	panel.catalog_grid.find_child("ShowAllResults",true,false).pressed.emit()
+	assert(panel.catalog_search.text.is_empty())
 	assert(panel.catalog_ids.size()==Catalog.ITEMS.size())
 	# Exact per-item odds must sum to the case's complete probability mass.
 	for index in range(3):

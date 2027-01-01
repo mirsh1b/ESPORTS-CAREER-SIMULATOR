@@ -5,7 +5,6 @@ const Hub = preload("res://scripts/aim_hub_ui.gd")
 const Assets = preload("res://scripts/visual_assets.gd")
 const SHORT_TITLES := {"UTILITY":"Гранаты","MOVEMENT":"Движение","GAME SENSE":"Разбор демо","CLUTCH":"Клатчи","TEAM PLAY":"Командная игра"}
 const MONTHS := ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
-const ILLUSTRATION := preload("res://assets/aim/rifle.webp")
 const GLYPHS := {
 	"AIM": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/>',
 	"UTILITY": '<path d="M12 3 21 12 12 21 3 12Z"/><path fill="#ff993d" d="M12 9 15 12 12 15 9 12Z"/>',
@@ -301,7 +300,7 @@ func _hero(active: Dictionary,total: int) -> void:
 	art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	art.texture=ILLUSTRATION
+	art.texture=Assets.aim_art("RIFLE")
 	hero.add_child(art)
 	var gradient:=GradientTexture2D.new()
 	gradient.gradient=Gradient.new()

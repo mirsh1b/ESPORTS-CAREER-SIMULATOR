@@ -55,7 +55,7 @@ func populate() -> void:
 	root = undercarriage
 	Remodel.attach(root,level)
 	if level == 0:
-		preload("res://apartment_preview/room/accessory_remodel.gd").base_chair(root,get_script().resource_path)
+		preload("res://apartment_preview/room/accessory_remodel.gd").base_chair(root)
 	pose(0.0)
 
 # Keep the standing player clear of the parked chair on the left.

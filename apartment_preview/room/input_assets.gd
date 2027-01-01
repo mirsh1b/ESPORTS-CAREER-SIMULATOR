@@ -4,12 +4,10 @@ extends RefCounted
 const PATH := "res://apartment_preview/assets/realism/inputs/"
 const CIRCUITS := ["keyboard_led", "tournament_light", "setup_rgb"]
 
-static func read(kind: String, tier: int, labels: Array, base_profile := "starter") -> Dictionary:
+static func read(kind: String, tier: int, labels: Array) -> Dictionary:
 	if tier < 0 or tier > 4:
 		return {}
 	var suffix := str(tier)
-	if tier == 0 and base_profile in ["middle", "high"]:
-		suffix = "base_" + base_profile
 	var path := PATH + "%s_%s.glb" % [kind, suffix]
 	if not ResourceLoader.exists(path, "PackedScene"):
 		return {}

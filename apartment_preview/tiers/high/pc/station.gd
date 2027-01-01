@@ -1,10 +1,9 @@
 extends Node3D
 ## Standalone High workstation. Its rigid transform is the shared fixture
 ## frame; nothing here owns beds, ceilings, saves or simulation/game time.
-const Desk := preload("res://apartment_preview/tiers/high/pc/desk.gd")
 const Finish := preload("res://apartment_preview/tiers/high/pc/finish.gd")
-const Chair := preload("res://apartment_preview/tiers/high/pc/chair.gd")
 const Computer := preload("res://apartment_preview/room/old_pc.gd")
+const LAMP_BUTTON := Vector3(.254,.789,1.684)
 const OPEN_TIME := 1.65
 const LIMIT := deg_to_rad(-72.)
 const SEAT := Vector3(.963,1.176,1.075)
@@ -16,9 +15,9 @@ const CASE_FOCUS := Vector3(.506,1.058,.529)
 var _mats := Finish.new()
 const BaseDesk:=preload("res://apartment_preview/room/desk.gd")
 const BaseChair:=preload("res://apartment_preview/room/chair.gd")
-var _desk:BaseDesk=Desk.new()
+var _desk:BaseDesk=BaseDesk.new()
 var _pc := Computer.new()
-var _chair:BaseChair=Chair.new()
+var _chair:BaseChair=BaseChair.new()
 var _lamp_on := true
 var _moving := false
 var _opened := false
@@ -36,6 +35,7 @@ func fit_furniture(desk:BaseDesk,chair:BaseChair) -> void:
 		_mats=preload("res://apartment_preview/tiers/middle/workstation_materials.gd").new()
 
 func _ready() -> void:
+	_desk.top_case=true
 	global_transform=fixture_frame
 	_mats.prepare()
 	_desk.assemble(self,_mats,"StudioDesk",5014)
@@ -73,7 +73,7 @@ func get_apt_stations() -> Array:
 			"label":"Закрыть стеклянную панель" if _opened else "Открыть стеклянную панель"
 		},
 		{
-			"id":"light_desk","radius":1.25,"target":_anchor(Desk.LAMP),"fixture_frame":base,
+			"id":"light_desk","radius":1.25,"target":_anchor(LAMP_BUTTON),"fixture_frame":base,
 			"label":"Выключить настольную лампу" if _lamp_on else "Включить настольную лампу"
 		},
 		{
@@ -84,15 +84,9 @@ func get_apt_stations() -> Array:
 	]
 
 func get_monitor_anchor() -> Dictionary:
-	if _desk.gear.has("monitor"):return Desk.Upgrades.anchor(self,_desk.gear.monitor)
-	if _desk.has_method("monitor_anchor"):return _desk.call("monitor_anchor")
-	if not _desk is Desk:
-		return {"center":_anchor(Vector3(.252,1.002,1.075)),"size":Vector2(.337,.2696),
-			"right":-global_basis.z,"up":global_basis.y,"normal":global_basis.x}
-	return {
-		"center":_anchor(Desk.LCD),"size":Desk.DISPLAY,"normal":global_basis.x,
-		"right":-global_basis.z,"up":global_basis.y
-	}
+	if _desk.gear.has("monitor"):return BaseDesk.Upgrades.anchor(self,_desk.gear.monitor)
+	return {"center":_anchor(Vector3(.252,1.002,1.075)),"size":Vector2(.337,.2696),
+		"right":-global_basis.z,"up":global_basis.y,"normal":global_basis.x}
 
 func set_browser_texture(texture:Texture2D) -> void:
 	_pc.set_browser_texture(texture)
@@ -207,9 +201,9 @@ func apt_interact(player:Node,id:String) -> bool:
 			var room:=get_parent()
 			var ambient:=room.get_parent().get_node_or_null("Lighting/RoomTone") if room.get_parent() else null
 			if ambient and ambient.has_method("switch_click"):
-				ambient.call("switch_click",_anchor(Desk.LAMP),_lamp_on)
+				ambient.call("switch_click",_anchor(LAMP_BUTTON),_lamp_on)
 			elif is_instance_valid(player) and player.has_method("sound_effect"):
-				player.call("sound_effect","power",_anchor(Desk.LAMP),-8.)
+				player.call("sound_effect","power",_anchor(LAMP_BUTTON),-8.)
 		_:
 			return false
 	return true

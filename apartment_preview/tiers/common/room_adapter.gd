@@ -34,25 +34,13 @@ func _ready() -> void:
 			if palette is Palette:_mats=palette
 	_mats.prepare()
 	_style()
-	if _medial:
-		var design:=_bring("res://apartment_preview/tiers/middle/workstation.gd")
-		if is_instance_valid(design) and design.can_instantiate():
-			var candidate:Variant=design.new()
-			if candidate is Desk:_desk=candidate
-		var chair_style:=_bring("res://apartment_preview/tiers/middle/chair_style.gd")
-		if is_instance_valid(chair_style) and chair_style.can_instantiate():
-			var seat:Variant=chair_style.new()
-			if seat is Chair:_chair_art=seat
-	if not _medial or Store.has_pc(get_parent().get_meta("pc_setup",{})):
-		_mount_tower(_rules.frames.desk,_medial)
+	# Equipment follows the owned gear, never the apartment's price.
+	if Store.has_pc(get_parent().get_meta("pc_setup",{})):
+		_mount_tower(_rules.frames.desk,true)
 	if _premium==null:
 		_desk_frame=_fixture("DeskFixture",_rules.frames.desk)
 		_desk.assemble(_desk_frame,_mats,"WritingDesk",5014)
 		_pc.fit(_desk_frame,_desk)
-		if _medial:
-			var case_style:=_bring("res://apartment_preview/tiers/middle/case_style.gd")
-			if is_instance_valid(case_style) and case_style.can_instantiate():
-				_case._art=case_style.new()
 		_case.fit(_desk_frame,_desk)
 		_chair=_chair_art.assemble(_desk_frame,_mats,"OfficeChair",9917)
 		set_seated_weight(0.)
@@ -130,8 +118,7 @@ func _desk_owner() -> Node:
 
 func get_monitor_anchor() -> Dictionary:
 	if is_instance_valid(_premium):return _premium.call("get_monitor_anchor")
-	if _desk.has_method("monitor_anchor"):
-		return _desk.call("monitor_anchor")
+	if _desk.gear.has("monitor"):return Desk.Upgrades.anchor(_desk_frame,_desk.gear.monitor)
 	if _desk.has_method("monitor_fixture"):
 		var preset:Dictionary=_desk.call("monitor_fixture")
 		preset["center"]=_desk_frame.to_global(preset.get("center",Vector3(.252,1.002,1.075)))

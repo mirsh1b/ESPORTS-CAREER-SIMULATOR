@@ -15,9 +15,8 @@ static func _mesh(scene: Node3D, label: String) -> Mesh:
 	var node := scene.find_child(label, true, false) as MeshInstance3D
 	return node.mesh if node != null else null
 
-static func base_chair(undercarriage: Node3D, script_path: String) -> void:
-	var style := "middle" if script_path.contains("/middle/") else ("high" if script_path.contains("/high/") else "low")
-	var scene := _scene("base_chair_"+style)
+static func base_chair(undercarriage: Node3D) -> void:
+	var scene := _scene("base_chair_low")
 	if scene == null:
 		return
 	var targets: Dictionary = {"RunningGear": undercarriage, "Swivel": undercarriage.get_node_or_null("Swivel"), "FoamCushion": undercarriage.get_node_or_null("Swivel/FoamCushion")}

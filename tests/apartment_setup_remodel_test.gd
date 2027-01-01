@@ -3,8 +3,6 @@ extends SceneTree
 const Station=preload("res://apartment_preview/tiers/high/pc/station.gd")
 const BaseDesk=preload("res://apartment_preview/room/desk.gd")
 const BaseChair=preload("res://apartment_preview/room/chair.gd")
-const MiddleDesk=preload("res://apartment_preview/tiers/middle/workstation.gd")
-const MiddleChair=preload("res://apartment_preview/tiers/middle/chair_style.gd")
 const FULL=["monitor","mouse","keyboard","chair","desk","case","cpu","gpu","ram","ssd","board","power","cooling"]
 var checks=0
 var failed=0
@@ -30,8 +28,7 @@ func signature(f:Station)->Dictionary:
 func _one(id:String,gear:Dictionary,furniture:int):
 	var host=Node3D.new();root.add_child(host);host.set_meta("pc_setup",gear);host.set_meta("tier_id",&"middle" if furniture==1 else (&"high" if furniture==2 else &"starter"))
 	var f=Station.new();f.fixture_frame=Transform3D.IDENTITY
-	if furniture==0:f.fit_furniture(BaseDesk.new(),BaseChair.new())
-	if furniture==1:f.fit_furniture(MiddleDesk.new(),MiddleChair.new())
+	f.fit_furniture(BaseDesk.new(),BaseChair.new())
 	host.add_child(f);f.set_physics_process(false)
 	var p=f._desk.moving_parts
 	check(f.get_pc_state()=="off",id+" initial off")
@@ -96,7 +93,7 @@ func _one(id:String,gear:Dictionary,furniture:int):
 	host.free();print("FIXTURE_TEST ",id)
 func _run():
 	var args=OS.get_cmdline_user_args()
-	_one("base-high",{},2)
+	for apartment in 3:_one("base-%d"%apartment,{},apartment)
 	for t in range(1,5):
 		var g={}
 		for k in FULL:g[k]=t

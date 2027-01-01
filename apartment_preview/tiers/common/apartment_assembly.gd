@@ -25,7 +25,7 @@ static func is_ready(id:StringName) -> bool:
 	if _raw("shell",id)==null or _raw("light",id)==null:return false
 	if id==Spec.HIGH:
 		return _raw("pc/station",id)!=null and _raw("high_kitchen",id)!=null and _raw("bed_art",id)!=null
-	return (_raw("workstation",id)!=null and _raw("interior",id)!=null
+	return (_raw("interior",id)!=null
 		and _raw("galley_style",id)!=null and _raw("dining_style",id)!=null)
 
 static func _make(script:Script,name_path:String) -> Node:

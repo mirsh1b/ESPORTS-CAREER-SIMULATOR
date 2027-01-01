@@ -225,11 +225,8 @@ func _fit_accessories() -> void:
 		_lamp()
 	_notes()
 
-func _input_base_profile() -> String:
-	return "starter"
-
 func _fit_inputs() -> void:
-	var keyboard_asset := InputAssets.read("keyboard", int(gear.get("keyboard", 0)), ["KeyboardStatic", "W", "A", "S", "D"], _input_base_profile())
+	var keyboard_asset := InputAssets.read("keyboard", int(gear.get("keyboard", 0)), ["KeyboardStatic", "W", "A", "S", "D"])
 	if keyboard_asset.is_empty():
 		if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
 		else:_keyboard()
@@ -246,7 +243,7 @@ func _fit_inputs() -> void:
 	if gear.has("mouse"):Upgrades.mouse(self,gear.mouse)
 	var mouse_labels := ["Mouse", "LeftClick"]
 	if gear.has("mouse"):mouse_labels.append("MouseTrim")
-	var mouse_asset := InputAssets.read("mouse", int(gear.get("mouse", 0)), mouse_labels, _input_base_profile())
+	var mouse_asset := InputAssets.read("mouse", int(gear.get("mouse", 0)), mouse_labels)
 	InputAssets.install(self, mouse_asset, {"Mouse":moving_parts.get("Mouse"), "LeftClick":moving_parts.get("LeftClick"), "MouseTrim":moving_parts.get("MouseTrim")})
 
 func populate() -> void:
@@ -254,7 +251,7 @@ func populate() -> void:
 	push(DESK_POSE,Basis(UP,PI*.5))
 	if gear.has("desk"):Upgrades.desk(self,gear.desk)
 	else:
-		_desk_art_begin("00_high" if top_case else "00_low")
+		_desk_art_begin("00_low")
 		_carcass()
 		_desk_art_finish()
 	_fit_tower()

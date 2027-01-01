@@ -5,10 +5,7 @@ const BaseChair=preload("res://apartment_preview/room/chair.gd")
 const Palette=preload("res://apartment_preview/room/surfaces.gd")
 const Computer=preload("res://apartment_preview/room/old_pc.gd")
 const CaseMotion=preload("res://apartment_preview/room/case_motion.gd")
-const MiddleDesk=preload("res://apartment_preview/tiers/middle/workstation.gd")
-const MiddleChair=preload("res://apartment_preview/tiers/middle/chair_style.gd")
 const MiddleMats=preload("res://apartment_preview/tiers/middle/workstation_materials.gd")
-const MiddleCase=preload("res://apartment_preview/tiers/middle/case_style.gd")
 var checks:=0
 var failures:=0
 var result:Dictionary={}
@@ -24,13 +21,12 @@ func tf(v:Transform3D)->Array:return [basis(v.basis),vec(v.origin)]
 func test(mid:bool):
 	var id:="middle" if mid else "starter"
 	var host:=Node3D.new();root.add_child(host);host.set_meta("pc_setup",{})
-	var desk:Variant=MiddleDesk.new() if mid else BaseDesk.new()
-	var chair:Variant=MiddleChair.new() if mid else BaseChair.new()
+	var desk:Variant=BaseDesk.new()
+	var chair:Variant=BaseChair.new()
 	var mats:Variant=MiddleMats.new() if mid else Palette.new()
 	mats.prepare();desk.assemble(host,mats,"WritingDesk",5014)
 	var pc:=Computer.new();pc.fit(host,desk)
 	var motion:=CaseMotion.new()
-	if mid:motion._art=MiddleCase.new()
 	motion.fit(host,desk)
 	chair.assemble(host,mats,"OfficeChair",9917)
 	mats.finish()

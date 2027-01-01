@@ -255,6 +255,13 @@ static func club_button(button: Button, tag: String, extent: int = 22) -> void:
 	button.add_theme_constant_override("icon_max_width",extent)
 	button.add_theme_constant_override("h_separation",6)
 
+static func has_club_mark(tag: String) -> bool:
+	return _texture_cache.lookup("logo:"+tag)!=null
+
+static func warm_club_mark(tag: String,image: Image) -> void:
+	if image!=null and not has_club_mark(tag):
+		_texture_cache.store("logo:"+tag,ImageTexture.create_from_image(image),true,true)
+
 static func logo(tag: String) -> Texture2D:
 	var canonical := ClubMarks.resolve(tag)
 	if not canonical.is_empty(): tag = canonical
@@ -264,7 +271,7 @@ static func logo(tag: String) -> Texture2D:
 		return cached
 	var supplied := ClubMarks.texture(tag)
 	if supplied != null:
-		return _texture_cache.store(key,supplied)
+		return _texture_cache.store(key,supplied,true,true)
 	# Keep authored shields and deterministic fallback for all other clubs.
 	var rng := _rng(tag)
 	var color: String = TEAM_COLORS.get(tag, COLORS[rng.randi_range(0, COLORS.size() - 1)])
@@ -464,3 +471,15 @@ static func nav_icon(id: String, active: bool = false) -> Texture2D:
 	var body: String = NAV_GLYPHS.get("MARKET" if id in ["SKIN_MARKET","DARKNET"] else id, NAV_GLYPHS["OVERVIEW"])
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="%s" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">%s</g></svg>' % [ink, body]
 	return _texture(key,svg)
+
+# Generated mipmaps belong to the immutable bundled texture, not the page.
+static func skin_preview(path: String) -> Texture2D:
+	var key:="skin-preview:"+path
+	var cached:=_texture_cache.lookup(key)
+	if cached!=null: return cached
+	var texture:=load(path) as Texture2D
+	if texture and not texture.has_mipmaps():
+		var img:=texture.get_image()
+		if img and not img.is_compressed() and img.generate_mipmaps()==OK:
+			texture=ImageTexture.create_from_image(img)
+	return _texture_cache.store(key,texture) if texture!=null else null

@@ -200,7 +200,7 @@ static func publish(c: Dictionary, owner: String, uid: String, price: int, day: 
 	var a:=find(c,owner,uid)
 	if a.is_empty() or a["locked"] or not Pricing.sale_elo_allowed(int(a["data"].get("elo",650))) or not can_transfer(c,owner,a): return false
 	if price>Pricing.max_listing_price(Pricing.market_elo(a["data"])): return false
-	if owner=="you" and inventory(c,owner).size()==1 and not confirmed: return false
+	if owner=="you" and Accounts.state(c)["own"].size()==1 and not confirmed: return false
 	var s:=state(c)
 	var rows: Dictionary=s["listings"]
 	if rows.has(uid):
@@ -390,14 +390,15 @@ static func can_purchase(c: Dictionary,buyer: String,uid: String,day: int,expect
 	if seller=="you" and not c.get("darknet_service",{}).get("active",{}).is_empty(): return false
 	var price:=int(row["price"])
 	if price<1 or price>MAX_PRICE or (expected_price>=0 and price!=expected_price) or day-int(row["day"])>=EXPIRY: return false
-	if seller=="you" and inventory(c,seller).size()==1 and not bool(row.get("last_confirmed",false)): return false
+	if seller=="you" and Accounts.state(c)["own"].size()==1 and not bool(row.get("last_confirmed",false)): return false
 	if seller==buyer or not eligible(c,buyer,day) or not eligible(c,seller,day) or busy(c,buyer) or busy(c,seller): return false
 	var a:=find(c,seller,uid)
 	if a.is_empty() or a["locked"] or not Pricing.sale_elo_allowed(int(a["data"].get("elo",650))) or not can_transfer(c,seller,a): return false
 	if price>Pricing.max_listing_price(Pricing.market_elo(a["data"])): return false
 	if Registration.wallet(c,seller).is_empty() or Registration.wallet(c,buyer).is_empty(): return false
 	var reserved := Accounts.reserved_slots(c) if buyer=="you" else 0
-	return Pricing.can_buy(c,buyer,price,inventory(c,buyer).size()+reserved)
+	var owned: int=Accounts.state(c)["own"].size() if buyer=="you" else inventory(c,buyer).size()
+	return Pricing.can_buy(c,buyer,price,owned+reserved)
 
 # A reused NPC primary slot must not resolve an old account's inbox or
 # friendship to the new account. Preserve old records as historical data.
@@ -547,10 +548,56 @@ static func purchase(c: Dictionary,buyer: String,uid: String,day: int,expected_p
 	s["listings"].erase(uid)
 	return true
 
-# Human actions commit on disk before replacing the in-memory career.
+# A purchase can retire two slots (sale and promotion). Isolate their
+# peer records without cloning every player's match history.
+static func _peer_copy(record: Dictionary) -> Dictionary:
+	var copy:=record.duplicate()
+	if record.get("faceit_social") is Dictionary: copy["faceit_social"]=record["faceit_social"].duplicate(true)
+	var payload: Variant=record.get("faceit_account_payload")
+	if payload is Dictionary and payload.get("faceit_social") is Dictionary:
+		copy["faceit_account_payload"]=payload.duplicate()
+		copy["faceit_account_payload"]["faceit_social"]=payload["faceit_social"].duplicate(true)
+	return copy
+
+static func _stage_trade(c: Dictionary,buy: bool) -> Dictionary:
+	var view:=c.duplicate()
+	if c.get("darknet_market") is Dictionary:
+		var market: Dictionary=c["darknet_market"].duplicate()
+		view["darknet_market"]=market
+		for key in ["listings","cost_basis","resale_profit","history"] if buy else ["listings"]:
+			if market.get(key) is Dictionary: market[key]=market[key].duplicate(key=="listings")
+	if not buy: return view
+	for key in ["faceit_followers","faceit_social","link_private_inbox"]:
+		if c.get(key) is Dictionary: view[key]=c[key].duplicate(true)
+	for key in ["pro_career","faceit_transfer_social_archive","faceit_ranked_chemistry_epochs","skin_market"]:
+		if c.get(key) is Dictionary: view[key]=c[key].duplicate()
+	# Contacts are unlinked from the two adjacency dictionaries only.
+	var contacts: String=load("res://scripts/faceit_npc_contacts.gd").FIELD
+	if c.get(contacts) is Dictionary:
+		view[contacts]=c[contacts].duplicate()
+		for uid in view[contacts]:
+			if view[contacts][uid] is Dictionary: view[contacts][uid]=view[contacts][uid].duplicate()
+	if view.get("skin_market",{}).get("npc") is Dictionary:
+		var wallets: Dictionary=view.skin_market.npc.duplicate()
+		view.skin_market.npc=wallets
+		for id in wallets: wallets[id]=wallets[id].duplicate()
+	var ac: Dictionary=c.faceit_accounts.duplicate()
+	view["faceit_accounts"]=ac
+	ac.own=Accounts.copy_slots(ac.own)
+	for slot in ac.own:
+		var data: Dictionary=ac.own[slot].get("data",{})
+		if data.get("faceit_social") is Dictionary: data.faceit_social=data.faceit_social.duplicate(true)
+	ac.npc=ac.npc.duplicate()
+	for id in ac.npc: ac.npc[id]=_peer_copy(ac.npc[id])
+	var players: Array=c.get("faceit_players",[]).duplicate()
+	view["faceit_players"]=players
+	for i in players.size(): players[i]=_peer_copy(players[i])
+	return view
+
+# Commit after validation, preserving the root dictionary identity.
 static func action(c: Dictionary,kind: String,uid: String,price: int,persist: Callable,confirmed: bool=false) -> bool:
-	if not persist.is_valid() or Accounts.session_busy(c): return false
-	var staged:=c.duplicate(true)
+	if not persist.is_valid() or Accounts.session_busy(c) or preload("res://scripts/identity_checkpoint.gd").blocked(c): return false
+	var staged:=_stage_trade(c,kind=="buy") if Accounts.can_stage(c,persist) else c.duplicate(true)
 	var day:=int(c.get("day",1))
 	var ok:=false
 	match kind:

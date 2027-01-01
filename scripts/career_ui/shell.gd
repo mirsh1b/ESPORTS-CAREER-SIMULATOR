@@ -344,7 +344,7 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		"CASE_RUSH":
 			_set_background(ui, Color("#161a23"))
 		"SKIN_MARKET":
-			var market = load("res://scripts/skin_market_ui.gd")
+			var market = Views.SkinMarket
 			_set_background(ui, market.BG, market.platform_theme())
 
 	if changed_page:

@@ -50,7 +50,9 @@ func build(owner_ui:Control) -> void:
 	timer.timeout.connect(_refresh)
 	timer.start()
 	stamp=_signature()
-	_render()
+	# Wait for the parent container to assign the actual workspace width.
+	pending=true
+	_render_after_layout.call_deferred()
 
 func _signature() -> Dictionary:
 	var c:=account
@@ -83,7 +85,14 @@ func _refresh() -> void:
 func _resize() -> void:
 	if not is_instance_valid(ui) or pending or absf(size.x-page.size.x)<1: return
 	pending=true
-	_render.call_deferred()
+	_render_after_layout.call_deferred()
+
+func _render_after_layout() -> void:
+	if not pending or not is_inside_tree() or is_queued_for_deletion(): return
+	pending=false
+	if page.size.x==0 or absf(size.x-page.size.x)>=1:
+		_render()
+		UI.stabilize_layout(page)
 
 func _rows(index:int) -> Array:
 	if not archives.has(index):

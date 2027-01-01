@@ -35,9 +35,13 @@ func lookup(key: String) -> Texture2D:
 	return entry["texture"]
 
 func _oldest() -> String:
+	# Keep frequently reused, expensive-to-build marks ahead of one-off
+	# previews. Both tiers share the same strict byte and entry limits.
+	var oldest: String=""
 	for key in _entries:
-		return key
-	return ""
+		if not _entries[key]["preferred"]: return key
+		if oldest.is_empty(): oldest=key
+	return oldest
 
 func _remove(key: String) -> void:
 	if not _entries.has(key):
@@ -52,7 +56,7 @@ func _remove(key: String) -> void:
 	else:
 		resident["keys"] = remaining
 
-func store(key: String, texture: Texture2D, mipmaps: bool=true) -> Texture2D:
+func store(key: String, texture: Texture2D, mipmaps: bool=true, preferred: bool=false) -> Texture2D:
 	if texture == null:
 		return null
 	var weight := estimate(texture,mipmaps)
@@ -67,7 +71,7 @@ func store(key: String, texture: Texture2D, mipmaps: bool=true) -> Texture2D:
 		if _entries.size() < _entry_limit and _bytes + extra <= _byte_limit:
 			break
 		_remove(_oldest())
-	_entries[key] = {"texture":texture,"id":id}
+	_entries[key] = {"texture":texture,"id":id,"preferred":preferred}
 	if _residents.has(id):
 		var resident: Dictionary = _residents[id]
 		resident["keys"] = int(resident["keys"]) + 1

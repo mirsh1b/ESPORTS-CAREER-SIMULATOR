@@ -56,7 +56,20 @@ func _check_no_extra_owner() -> void:
 	other_cache.clear()
 	assert(released.get_ref()==null and int(other_cache.metrics()["entries"])==0)
 
+func _check_preferred_budget() -> void:
+	var mark:=_texture(16)
+	var size:=Cache.estimate(mark)
+	var cache:=Cache.new(2,2*size)
+	cache.store("mark",mark,true,true)
+	cache.store("preview",_texture(16))
+	cache.store("other",_texture(16))
+	assert(cache.lookup("preview")==null and cache.lookup("mark")==mark)
+	cache.store("new mark",_texture(16),true,true)
+	cache.store("last mark",_texture(16),true,true)
+	assert(cache.lookup("mark")==null and cache.metrics().estimated_bytes==2*size)
+
 func _initialize() -> void:
+	_check_preferred_budget()
 	_check_budget_and_key_recency()
 	_check_no_extra_owner()
 	print("PASS: aliases share one charge, keys keep LRU order, and clear/eviction release the last owner")

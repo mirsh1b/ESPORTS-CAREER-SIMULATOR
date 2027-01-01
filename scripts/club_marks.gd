@@ -111,6 +111,11 @@ static func texture(tag: String) -> Texture2D:
 			"png": status=mark.load_png_from_buffer(bytes)
 			"jpg": status=mark.load_jpg_from_buffer(bytes)
 		if status!=OK: return null
+	var canvas:=prepare_image(tag,mark)
+	return ImageTexture.create_from_image(canvas) if canvas!=null else null
+
+# Pure image work. The caller owns the source and handles GPU uploads.
+static func prepare_image(tag: String,mark: Image) -> Image:
 	if mark == null or mark.is_empty(): return null
 	if mark.is_compressed() and mark.decompress() != OK: return null
 	# The original wide MOUZ lockup begins with a standalone square symbol.
@@ -134,5 +139,5 @@ static func texture(tag: String) -> Texture2D:
 	canvas.blend_rect(mark,Rect2i(Vector2i.ZERO,size),origin)
 	canvas.fix_alpha_edges()
 	canvas.generate_mipmaps()
-	return ImageTexture.create_from_image(canvas)
+	return canvas
 

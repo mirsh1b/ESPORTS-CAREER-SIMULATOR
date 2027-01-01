@@ -8,12 +8,31 @@ const Orders = preload("res://scripts/darknet_service/orders.gd")
 const Workers = preload("res://scripts/darknet_service/workers.gd")
 const RestoreChecks = preload("res://scripts/career_restore_checks.gd")
 
+# Worker and helper planning may initialize activity and condition.
+# Keep match histories, statistics and world archives outside that write set.
+static func _detach_schedules(view: Dictionary) -> void:
+	var players: Array=view.get("faceit_players",[]).duplicate()
+	view["faceit_players"]=players
+	for i in players.size():
+		var person: Dictionary=players[i].duplicate()
+		for key in ["npc_activity","condition"]:
+			if person.get(key) is Dictionary: person[key]=person[key].duplicate(true)
+		players[i]=person
+
 static func customer_action(c: Dictionary,kind: String,uid: String,target: int,persist: Callable,budget_percent: int=100,manual: bool=false,expected: Dictionary={}) -> bool:
-	if not persist.is_valid() or Accounts.session_busy(c): return false
-	# Never share a writable branch with an order, even a failed one. Only
-	# the actual read-only career validator can reuse certified archives.
-	var saver:=persist.get_object() as Node
-	var staged: Dictionary=saver.call("transaction_snapshot",c) if _can_preview(c,persist) and saver.has_method("transaction_snapshot") else c.duplicate(true)
+	if not persist.is_valid() or Accounts.session_busy(c) or Checkpoint.blocked(c): return false
+	var staged: Dictionary
+	if Accounts.can_stage(c,persist):
+		staged=_preview(c,true)
+		if c.get("pro_career") is Dictionary: staged["pro_career"]=c["pro_career"].duplicate()
+		var executor:=str(staged.get("darknet_service",{}).get("npc_clients",{}).get("you",""))
+		if kind=="choose" or (kind=="cancel" and not executor.is_empty()):
+			Helpers.detach_loan(staged,uid if kind=="choose" else executor,true)
+			if staged.get("shared_faceit_queue") is Dictionary: staged["shared_faceit_queue"]=staged["shared_faceit_queue"].duplicate(true)
+			if staged.get("link_private_inbox") is Dictionary: staged["link_private_inbox"]=staged["link_private_inbox"].duplicate(true)
+			if kind=="choose": _detach_schedules(staged)
+	else:
+		staged=c.duplicate(true)
 	var day:=int(c.get("day",1))
 	var ok:=false
 	if kind=="post":
@@ -180,15 +199,6 @@ static func close(c: Dictionary, claim: bool) -> bool:
 	s["active"]={}
 	return true
 
-# Only the game's read-only validator can use a narrow snapshot. Keep full
-# isolation for external callbacks and for legacy account migrations.
-static func _can_preview(c: Dictionary, persist: Callable) -> bool:
-	if persist.get_method() != &"stage_career": return false
-	var saver:=persist.get_object() as Node
-	if not is_instance_valid(saver) or not saver.is_inside_tree() or saver.get_node_or_null("/root/SaveManager")!=saver: return false
-	var ac: Variant=c.get("faceit_accounts")
-	return ac is Dictionary and bool(ac.get("account_schema_v5",false)) and bool(ac.get("account_schema_v4",false)) and ac.get("npc") is Dictionary and ac.get("own") is Dictionary and ac["own"].has(str(ac.get("active","")))
-
 static func _preview(c: Dictionary, bid: bool) -> Dictionary:
 	var view:=c.duplicate()
 	# These accessors may fill defaults even during a read. No loan, account
@@ -207,15 +217,19 @@ static func action(c: Dictionary, kind: String, token: String, persist: Callable
 	# its live branches. Autonomous assignment does not use this UI entry point.
 	var returning:=kind in ["claim","cancel"]
 	var taking:=bid or kind=="accept"
-	if (taking or returning) and Checkpoint.blocked(c):
+	if kind not in ["register","update_claim"] and Checkpoint.blocked(c):
 		return Helpers._reject(feedback,"Дождись завершения текущего шага и повтори действие.")
 	if Accounts.session_busy(c): return Helpers._reject(feedback,"Сначала выйди из очереди или заверши матч FACEIT.")
 	# The fast retry guard is read-only. Availability and social migration
 	# must run on the staged career, never on a failed live transaction.
 	if kind in ["duo","invite_duo"] and Duo.decision(c.get("darknet_service",{}).get("active",{}),Accounts.owner_id(token),int(c.get("day",1)))!="": return false
 	var profile:=kind in ["register","update_claim"]
-	var narrow:=(profile or taking or returning) and _can_preview(c,persist)
+	var narrow:=Accounts.can_stage(c,persist)
 	var staged:=_preview(c,taking) if narrow else c.duplicate(true)
+	if narrow and kind in ["duo","invite_duo","rebind_duo"]:
+		_detach_schedules(staged)
+		for key in ["faceit_social","last_match","darknet_market","career_planner"]:
+			if staged.get(key) is Dictionary: staged[key]=staged[key].duplicate(true)
 	var ok := false
 	if profile:
 		var registered := player_registered(staged)

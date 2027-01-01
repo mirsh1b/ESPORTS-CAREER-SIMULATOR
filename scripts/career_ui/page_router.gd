@@ -32,7 +32,7 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 			collection.build(ui)
 		"CS_UPDATES":
 			ui.top_title.text = "CS 2 UPDATES"
-			load("res://scripts/cs_updates_ui.gd").build(ui)
+			Views.CSUpdates.build(ui)
 		"CYBERSHOKE":
 			ui.top_title.text = "CYBERSHOKE"
 			Views.DMUI.build(ui,not ui.live_page_refreshing)
@@ -71,7 +71,7 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 			Views.AwardsUI.build(ui,Views.FaceitUI.link_page(ui,"AWARDS"))
 		"FACEIT_MONTHLY":
 			ui.top_title.text = "FACEIT · РЕЙТИНГ МЕСЯЦА"
-			load("res://scripts/faceit_monthly_ladder_ui.gd").build(ui)
+			Views.MonthlyLadder.build(ui)
 		"FACEIT_SEASON":
 			ui.top_title.text = "FACEIT SEASON TOP 20"
 			Views.FaceitSeasonUI.build(ui)
@@ -85,18 +85,18 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 			ui.page_container.add_child(delivery)
 		"PC_STORE":
 			ui.top_title.text = "PC Store"
-			load("res://scripts/pc_store_page.gd").build(ui)
+			Views.PCStore.build(ui)
 		"HOUSING":
 			ui.top_title.text = "Переезд и покупка квартир"
-			load("res://scripts/housing_page.gd").build(ui)
+			Views.Housing.build(ui)
 		"CASE_RUSH":
 			ui.top_title.text = "CASE RUSH"
-			var rush = load("res://scripts/case_rush.gd").new()
+			var rush = Views.CaseRush.new()
 			ui.page_container.add_child(rush)
 			rush.build(ui)
 		"SKIN_MARKET":
 			ui.top_title.text = "ТОРГОВАЯ ПЛОЩАДКА"
-			load("res://scripts/skin_market_ui.gd").open_site(ui)
+			Views.SkinMarket.open_site(ui)
 		"MARKET":
 			ui.top_title.text = "CLUB MARKET"
 			Views.ClubMarketUI.build(ui)
@@ -107,7 +107,7 @@ static func render(ui: Control, page_id: String, startup: SceneTree=null) -> voi
 		"SCRIMS":
 			ui.top_title.text = "Праки"
 			if ui.scrim_live!=null: ui.scrim_live.build(ui)
-			else: load("res://scripts/scrims_ui.gd").build(ui)
+			else: Views.Scrims.build(ui)
 		"CAREER":
 			ui.top_title.text = "HLTV · КОНТРАКТЫ"
 			ui._build_career()

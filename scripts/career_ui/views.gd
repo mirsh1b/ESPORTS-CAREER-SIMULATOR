@@ -14,7 +14,32 @@ const RANKING:="res://scripts/hltv_teams/heritage/ranking.gd"
 const SETTINGS:="res://scripts/career_ui/settings.gd"
 const OBSERVER:="res://scripts/dm_view/arena.gd"
 const IMPACTS:="res://scripts/dm_view/impact_layer.gd"
-const SITES:=[QUEUE,AIM,STATS,DM,FACEIT,TEAMS,RANKING,DARKNET,SETTINGS,OBSERVER,IMPACTS]
+const FACEIT_REPORTS_UI:="res://scripts/faceit_reports_ui.gd"
+const CLUB_MARKET_UI:="res://scripts/club_market_ui.gd"
+const TOURNAMENT_UI:="res://scripts/tournament_ui.gd"
+const PRO_STATS_UI:="res://scripts/pro_stats_ui.gd"
+const CASE_RUSH:="res://scripts/case_rush.gd"
+const SKIN_MARKET_UI:="res://scripts/skin_market_ui.gd"
+const PLAYER_MAIL_UI:="res://scripts/player_mail_ui.gd"
+const PC_STORE_PAGE:="res://scripts/pc_store_page.gd"
+const HOUSING_PAGE:="res://scripts/housing_page.gd"
+const FACEIT_MONTHLY_LADDER_UI:="res://scripts/faceit_monthly_ladder_ui.gd"
+const GRANI:="res://scripts/grani/page.gd"
+const DELIVERY:="res://scripts/delivery/page.gd"
+const CYBER_CAREER_UI:="res://scripts/cyber_career_ui.gd"
+const AWARDS_UI:="res://scripts/awards_ui.gd"
+const PERSONAL_NEWS:="res://scripts/personal_news.gd"
+const TRAINING_VIEW:="res://scripts/training/training_view.gd"
+const CS_UPDATES_UI:="res://scripts/cs_updates_ui.gd"
+const SCRIMS_UI:="res://scripts/scrims_ui.gd"
+const LINK_SECTIONS:="res://scripts/link_sections.gd"
+const SITES:=[QUEUE,AIM,STATS,DM,FACEIT_REPORTS_UI,FACEIT,TEAMS,RANKING,DARKNET,SETTINGS,OBSERVER,IMPACTS,
+	CLUB_MARKET_UI,TOURNAMENT_UI,PRO_STATS_UI,
+	CASE_RUSH,SKIN_MARKET_UI,PLAYER_MAIL_UI,
+	PC_STORE_PAGE,HOUSING_PAGE,FACEIT_MONTHLY_LADDER_UI,
+	GRANI,DELIVERY,CYBER_CAREER_UI,
+	AWARDS_UI,PERSONAL_NEWS,TRAINING_VIEW,
+	CS_UPDATES_UI,SCRIMS_UI,LINK_SECTIONS]
 static var _scripts: Dictionary={}
 static var _pending: Array[String]=[]
 var _next:=0
@@ -75,13 +100,13 @@ static var FaceitUI: Variant:
 	get: return _view(FACEIT)
 
 static var TrainingView: Variant:
-	get: return _view("res://scripts/training/training_view.gd")
+	get: return _view(TRAINING_VIEW)
 
 static var ProSceneView: Variant:
 	get: return _view("res://scripts/career_ui/pro_scene.gd")
 
 static var ProStatsUI: Variant:
-	get: return _view("res://scripts/pro_stats_ui.gd")
+	get: return _view(PRO_STATS_UI)
 
 static var HLTVTeams: Variant:
 	get: return _view(TEAMS)
@@ -96,13 +121,13 @@ static var DarknetUI: Variant:
 	get: return _view(DARKNET)
 
 static var ClubMarketUI: Variant:
-	get: return _view("res://scripts/club_market_ui.gd")
+	get: return _view(CLUB_MARKET_UI)
 
 static var TournamentUI: Variant:
-	get: return _view("res://scripts/tournament_ui.gd")
+	get: return _view(TOURNAMENT_UI)
 
 static var AwardsUI: Variant:
-	get: return _view("res://scripts/awards_ui.gd")
+	get: return _view(AWARDS_UI)
 
 static var FaceitSeasonUI: Variant:
 	get: return _view("res://scripts/faceit_season_ui.gd")
@@ -111,19 +136,19 @@ static var CareerSettings: Variant:
 	get: return _view(SETTINGS)
 
 static var GraniPage: Variant:
-	get: return _view("res://scripts/grani/page.gd")
+	get: return _view(GRANI)
 
 static var DeliveryPage: Variant:
-	get: return _view("res://scripts/delivery/page.gd")
+	get: return _view(DELIVERY)
 
 static var PersonalNews: Variant:
-	get: return _view("res://scripts/personal_news.gd")
+	get: return _view(PERSONAL_NEWS)
 
 static var MailUI: Variant:
-	get: return _view("res://scripts/player_mail_ui.gd")
+	get: return _view(PLAYER_MAIL_UI)
 
 static var CyberCareer: Variant:
-	get: return _view("res://scripts/cyber_career_ui.gd")
+	get: return _view(CYBER_CAREER_UI)
 
 static var ScrimLive: Variant:
 	get: return _view("res://scripts/scrim_live.gd")
@@ -157,3 +182,33 @@ static var IncidentDialog: Variant:
 
 static var RoleDialog: Variant:
 	get: return _view("res://scripts/faceit/role_dialog.gd")
+
+static var ReportsUI: Variant:
+	get: return _view(FACEIT_REPORTS_UI)
+
+static var LinkSections: Variant:
+	get: return _view(LINK_SECTIONS)
+
+static var MatchDetails: Variant:
+	get: return _view("res://scripts/profile_match_details_ui.gd")
+
+static var CSUpdates: Variant:
+	get: return _view(CS_UPDATES_UI)
+
+static var MonthlyLadder: Variant:
+	get: return _view(FACEIT_MONTHLY_LADDER_UI)
+
+static var PCStore: Variant:
+	get: return _view(PC_STORE_PAGE)
+
+static var Housing: Variant:
+	get: return _view(HOUSING_PAGE)
+
+static var CaseRush: Variant:
+	get: return _view(CASE_RUSH)
+
+static var SkinMarket: Variant:
+	get: return _view(SKIN_MARKET_UI)
+
+static var Scrims: Variant:
+	get: return _view(SCRIMS_UI)

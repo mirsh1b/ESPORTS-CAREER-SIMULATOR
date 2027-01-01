@@ -75,12 +75,7 @@ func _skin_texture(id: String) -> Texture2D:
 	var path := str(scene.texture_paths[id])
 	if path.is_empty(): return null
 	if not scene.art_cache.has(id):
-		var texture:=load(path) as Texture2D
-		if texture and not texture.has_mipmaps():
-			var img:=texture.get_image()
-			if img and not img.is_compressed() and img.generate_mipmaps()==OK:
-				texture=ImageTexture.create_from_image(img)
-		scene.art_cache[id]=texture
+		scene.art_cache[id]=preload("res://scripts/visual_assets.gd").skin_preview(path)
 	return scene.art_cache[id]
 
 func _show_item(ids: Array) -> void:

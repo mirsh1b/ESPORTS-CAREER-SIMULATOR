@@ -55,6 +55,29 @@ static func _capture(c: Dictionary) -> Dictionary:
 static func _fresh() -> Dictionary:
 	return {"elo": START_ELO, "matches": 0, "wins": 0, "losses": 0, "streak": 0, "history": [], "faceit_history": [], "last_match": {}, "stats_totals": {}, "map_stats": {}, "match_archive": [], "peak_elo": START_ELO, "darknet_boosted_elo": 0, "darknet_boost_base_elo": 0, "darknet_boost_match_start": 0, "faceit_season": {}, "faceit_social": {"friends": [], "friendship_v2": true}, "legacy_last_match": {}}
 
+# Only the game's read-only validator can share untouched branches.
+# Unknown callbacks and migrations keep their original isolation.
+static func can_stage(c: Dictionary, persist: Callable) -> bool:
+	if persist.get_method()!=&"stage_career": return false
+	var saver:=persist.get_object() as Node
+	if not is_instance_valid(saver) or not saver.is_inside_tree() or saver.get_node_or_null("/root/SaveManager")!=saver: return false
+	if persist!=Callable(saver,"stage_career"): return false
+	var ac: Variant=c.get("faceit_accounts")
+	if not ac is Dictionary or not ac.get("account_schema_v5",false) or not ac.get("account_schema_v4",false): return false
+	if not ac.get("npc") is Dictionary or not ac.get("own") is Dictionary: return false
+	var active:=str(ac.get("active",""))
+	return ac.own.has(active) or (active.is_empty() and ac.own.is_empty())
+
+# Picker positions and Schema.fill can write to slot and data keys.
+# Activation already detaches the switched accounts' nested statistics.
+static func copy_slots(own: Dictionary) -> Dictionary:
+	var slots:=own.duplicate()
+	for slot in slots:
+		var row: Dictionary=own[slot].duplicate()
+		if row.get("data") is Dictionary: row["data"]=row["data"].duplicate()
+		slots[slot]=row
+	return slots
+
 # Top-level account fields are the active account's live state. Inactive data
 # is copied on switch, so gameplay and existing save code need no parallel ledger.
 static func state(c: Dictionary) -> Dictionary:

@@ -95,7 +95,7 @@ static func transition(c: Dictionary, action: String, value: String, pin: String
 	var original := state(c)
 	var staged := c.duplicate()
 	var accounts := original.duplicate()
-	accounts["own"] = original["own"].duplicate(true)
+	accounts["own"] = copy_slots(original["own"]) if can_stage(c,persist) else original["own"].duplicate(true)
 	staged["faceit_accounts"] = accounts
 	if action == "create":
 		staged["pro_career"] = c.get("pro_career", {}).duplicate()

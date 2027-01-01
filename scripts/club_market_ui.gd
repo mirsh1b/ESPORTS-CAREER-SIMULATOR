@@ -324,10 +324,17 @@ static func _finance(ui,parent: Control,b: Dictionary,tag: String) -> void:
 	_text(history,"ПОСЛЕДНИЕ ОПЕРАЦИИ",20,GOLD,true,true)
 	var entries: Array=b.get("ledger",[])
 	_text(history,"Сохранено операций: %d"%entries.size(),12,MUTED)
-	var rows:=Layout.bounded_list(history,300,"MarketLedgerList")
+	# Freeze the displayed rows, not the live ledger which advances with time.
+	var records:=entries.filter(func(row): return row is Dictionary).duplicate(true)
+	var pager:=preload("res://scripts/virtual_history_page.gd").new()
+	pager.name="MarketLedgerList"
+	history.add_child(pager)
+	pager.setup(records.size(),7,_ledger_page.bind(ui,records))
+
+static func _ledger_page(rows: VBoxContainer,first: int,end: int,ui,entries: Array) -> void:
 	if entries.is_empty(): _text(rows,"Пока нет записанных операций.",14,MUTED,false,true)
-	for raw in entries:
-		if not raw is Dictionary: continue
+	for i in range(first,end):
+		var raw: Dictionary=entries[i]
 		var amount:=int(raw.get("amount",0))
 		var line:=Design.row(rows,true,6)
 		_fixed_text(line,"День %d"%int(raw.get("day",0)),11,MUTED).custom_minimum_size.x=84

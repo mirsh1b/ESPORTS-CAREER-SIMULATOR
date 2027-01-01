@@ -9,6 +9,10 @@ const LIMIT=10
 var _requests: Dictionary={}
 var _pending: Dictionary={}
 var _levels: Dictionary={}
+var _market: Array=Art.ClubMarks.MARKS.keys()
+var _tag: String
+var _path: String
+var _worker: Thread
 
 # Hints for the first page only. Ignore alternate accounts and custom
 # avatars. The actual ranking and visibility checks still run on click.
@@ -38,6 +42,32 @@ func _init(career: Dictionary) -> void:
 		if Art.ClubMarks.MARKS.has(tag):
 			_requests[Art.ClubMarks.ROOT+str(Art.ClubMarks.MARKS[tag])]=Art.logo.bind(tag)
 
+# Resolve one optional mark at a time after the ladder. Keep texture reads
+# and uploads on the main thread, and scale only private images on the worker.
+func _warm_market() -> void:
+	if _worker!=null:
+		if _worker.is_alive(): return
+		Art.warm_club_mark(_tag,_worker.wait_to_finish() as Image)
+		_worker=null
+		return
+	if not _path.is_empty():
+		if ResourceLoader.load_threaded_get_status(_path)==ResourceLoader.THREAD_LOAD_IN_PROGRESS: return
+		var source:=ResourceLoader.load_threaded_get(_path) as Texture2D
+		_path=""
+		if source==null or Art.has_club_mark(_tag): return
+		_worker=Thread.new()
+		if _worker.start(Art.ClubMarks.prepare_image.bind(_tag,source.get_image()),Thread.PRIORITY_LOW)!=OK:
+			_worker=null
+		return
+	if _market.is_empty():
+		queue_free()
+		return
+	_tag=_market.pop_front()
+	if Art.has_club_mark(_tag): return
+	var path:=Art.ClubMarks.ROOT+str(Art.ClubMarks.MARKS[_tag])
+	if ResourceLoader.exists(path,"Texture2D") and ResourceLoader.load_threaded_request(path,"Texture2D")==OK:
+		_path=path
+
 func _process(_delta: float) -> void:
 	# Hand back at most one result per frame. Keep the source alive until
 	# the usual loader has stored its final texture in the bounded LRU.
@@ -55,12 +85,14 @@ func _process(_delta: float) -> void:
 		_requests.erase(path)
 	elif _pending.is_empty():
 		if _levels.is_empty() or get_parent().startup_complete:
-			queue_free()
+			_warm_market()
 			return
 		var level: int=_levels.keys()[0]
 		Levels.texture(_levels[level])
 		_levels.erase(level)
 
 func _exit_tree() -> void:
+	if _worker!=null: _worker.wait_to_finish()
+	if not _path.is_empty(): ResourceLoader.load_threaded_get(_path)
 	for path in _pending: ResourceLoader.load_threaded_get(path)
 	_pending.clear()

@@ -180,14 +180,10 @@ static func _unlisted_reason(c: Dictionary,token: String) -> String:
 static func detach_loan(view: Dictionary, client: String, returning: bool) -> void:
 	var ac: Dictionary=view["faceit_accounts"].duplicate()
 	view["faceit_accounts"]=ac
-	# NPC slots are inserted/removed, never edited. Picker positions and
-	# Schema.fill on activation can write to any of the player's slots.
-	for key in ["npc","own","next_npc_serial"]:
+	# NPC slots are inserted/removed, never edited.
+	for key in ["npc","next_npc_serial"]:
 		if ac.get(key) is Dictionary: ac[key]=ac[key].duplicate()
-	for slot in ac["own"]:
-		var row: Dictionary=ac["own"][slot].duplicate()
-		if row.get("data") is Dictionary: row["data"]=row["data"].duplicate()
-		ac["own"][slot]=row
+	ac["own"]=Accounts.copy_slots(ac["own"])
 	var players: Array=view.get("faceit_players",[]).duplicate()
 	view["faceit_players"]=players
 	for i in players.size():

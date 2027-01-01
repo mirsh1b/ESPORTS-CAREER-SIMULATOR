@@ -35,7 +35,7 @@ func _showing_faceit_archive() -> bool:
 
 func _build_faceit() -> void:
 	if _showing_faceit_archive():
-		load("res://scripts/profile_match_details_ui.gd").build_archive(scene,scene.page_container)
+		State.Views.MatchDetails.build_archive(scene,scene.page_container)
 		return
 	if scene.role_selecting:
 		scene._section_bar("NEGOTIATION",[["ROLES","Роли и позиции","Roles & positions"],["TEAMS","Составы","Teams"]],"ROLES")
@@ -59,10 +59,10 @@ func _build_faceit() -> void:
 		State.FaceitPortal.match_history(scene)
 		return
 	if scene.faceit_tab=="LFG":
-		load("res://scripts/link_sections.gd").lfg(scene,scene.page_container)
+		State.Views.LinkSections.lfg(scene,scene.page_container)
 		return
 	if scene.faceit_tab=="REPORTS":
-		State.Views.FaceitUI.moderation_center(scene,scene.page_container)
+		State.Views.ReportsUI.new().build(scene,scene.page_container)
 		return
 	State.FaceitPortal.dashboard(scene)
 

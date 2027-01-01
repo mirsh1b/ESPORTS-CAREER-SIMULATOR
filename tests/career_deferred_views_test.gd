@@ -31,7 +31,9 @@ func _run() -> void:
 		Views.FaceitSeasonUI,Views.CareerSettings,Views.ContractsWorkspace,
 		Views.AimDevelopmentUI,Views.AimTrainingBoard,Views.MatchRoomView,
 		Views.MatchBoard,Views.QueueView,Views.LiveCenter,Views.IncidentDialog,Views.RoleDialog,
-		Views.GraniPage,Views.DeliveryPage,Views.PersonalNews,Views.MailUI,Views.CyberCareer,Views.ScrimLive]
+		Views.GraniPage,Views.DeliveryPage,Views.PersonalNews,Views.MailUI,Views.CyberCareer,Views.ScrimLive,
+		Views.ReportsUI,Views.LinkSections,Views.MatchDetails,Views.CSUpdates,Views.MonthlyLadder,
+		Views.PCStore,Views.Housing,Views.CaseRush,Views.SkinMarket,Views.Scrims]
 	for site in sites:
 		assert(site is Script and site.can_instantiate())
 		assert(is_same(Views._scripts.get(site.resource_path),site),site.resource_path)

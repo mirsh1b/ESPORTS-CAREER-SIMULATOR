@@ -17,11 +17,22 @@ func _run() -> void:
 	# request may still be active. A later scene can open all tabs again.
 	var loader:=Views.new()
 	root.add_child(loader)
+	Views.prioritize(root,"MY_CAREER")
+	Views.prioritize(root,"FACEIT")
+	assert(root.get_meta(Views.LOADER)==loader)
+	assert(loader._queue.size()==Views.SITES.size() and loader._queue.front()==Views.QUEUE)
+	assert(loader._queue.find(Views.LINK_SECTIONS)<loader._queue.find(Views.FACEIT))
+	assert(loader._queue.find(Views.LIVE_CENTER)<loader._queue.find(Views.FACEIT))
+	assert(loader._queue.find(Views.SEASON)<loader._queue.find(Views.FACEIT))
+	Views.prioritize(root,"SCRIMS")
+	assert(loader._queue.size()==Views.SITES.size() and loader._queue.front()==Views.TEAMS)
+	Views.prioritize(root,"FACEIT")
+	print("PASS: one preload queue, account and history before the profile")
 	await process_frame
 	var faceit: Variant=Views.FaceitUI
 	await process_frame
 	if is_instance_valid(loader): loader.free()
-	assert(Views._pending.is_empty() and is_same(faceit,Views.FaceitUI))
+	assert(not root.has_meta(Views.LOADER) and Views._pending.is_empty() and is_same(faceit,Views.FaceitUI))
 	# The exported HLTV preview inherits the career scene's API.
 	var preview:=load("res://mockups/hltv/preview.gd") as Script
 	assert(preview!=null and preview.can_instantiate())

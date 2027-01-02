@@ -220,7 +220,7 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 		tree.column_titles_visible=not best.is_empty()
 		tree.focus_mode=Control.FOCUS_NONE if best.is_empty() else Control.FOCUS_ALL
 		if best.is_empty():
-			(empty_result.get_node("Background") as TextureRect).texture=Art.map_art(map_filter if not map_filter.is_empty() else str(DM.MAPS[1]))
+			(empty_result.get_node("Background") as TextureRect).texture=ArtLoader.map_texture(ui,map_filter if not map_filter.is_empty() else str(DM.MAPS[1]))
 			empty_result.find_child("DMRecordReset",true,false).visible=filtered
 			empty_result.find_child("DMRecordServers",true,false).visible=not filtered
 		tree.get_parent().get_node("DMRecordsHelp").visible=not best.is_empty()

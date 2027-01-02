@@ -68,6 +68,16 @@ func _motion_route(page_id: String) -> Array:
 		"LIVE": route.append(scene.live_watch)
 	return route
 
+# The placeholder belongs to one navigation only. prepare_page detaches it
+# on any later click, including another profile or a different saved tab.
+func _finish_loading(page_id: String,notice: Label) -> void:
+	while true:
+		await get_tree().process_frame
+		if not is_inside_tree() or not is_instance_valid(notice) or not notice.is_inside_tree(): return
+		if not State.Views.loading(page_id): break
+	if scene.active_page==page_id and notice.get_parent()==scene.page_container and not scene.closing_career:
+		_show_page(page_id)
+
 func _show_page(page_id: String, startup: SceneTree=null) -> void:
 	scene.set_meta("nr_ui_language",scene.ui_language)
 	# Leaving the authentication page abandons the transient profile request.
@@ -144,8 +154,18 @@ func _show_page(page_id: String, startup: SceneTree=null) -> void:
 		State.Motion.reset(scene.page_container)
 	_clear_orphan_chat_navigation()
 	_clear_fixed_page_bar()
-	State.CareerShell.prepare_page(scene, page_id, changed_page)
-	if startup!=null:
+	var waiting:=startup==null and not scene.activity_busy and not scene.match_busy and State.Views.loading(page_id)
+	State.CareerShell.prepare_page(scene, page_id, changed_page,waiting)
+	if waiting:
+		var notice:=Label.new()
+		notice.name="SiteLoading"
+		notice.text="Загрузка раздела…"
+		notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		notice.custom_minimum_size.y=128
+		scene.page_container.add_child(notice)
+		scene.top_title.text=notice.text
+		_finish_loading(page_id,notice)
+	elif startup!=null:
 		await startup.process_frame
 		if not is_inside_tree(): return
 		await State.PageRouter.render(scene,page_id,startup)
@@ -189,6 +209,7 @@ func _show_page(page_id: String, startup: SceneTree=null) -> void:
 		var platform_changed := not platform_transition.is_empty()
 		scene.page_fade=State.Motion.reveal(scene.page_container,0.15 if platform_changed else 0.12,0.82 if platform_changed else 0.87)
 	scene._note_ui_stall("page:"+page_id,render_started)
+	if changed_page and scene.startup_complete: State.Views.prioritize(scene,page_id)
 
 # The platform session owns its theme across internal routes and rebuilds.
 func _apply_page_theme(page_id: String) -> void:

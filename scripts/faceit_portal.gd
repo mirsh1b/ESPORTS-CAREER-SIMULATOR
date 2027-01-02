@@ -62,7 +62,7 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 		media.custom_minimum_size.x=46 if hud else 100
 		row.add_child(media)
 		var picture:=TextureRect.new()
-		picture.texture=Art.map_art(map_name) if map_name in Art.MAPS else null
+		picture.texture=ArtLoader.map_texture(ui,map_name) if map_name in Art.MAPS else null
 		picture.custom_minimum_size=Vector2(46,34) if hud else Vector2(100,26)
 		picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 		picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -188,7 +188,7 @@ static func dashboard(ui) -> void:
 	var action_card := panel(ui,strip)
 	action_card.name = "FaceitQueueAction"
 	MatchmakingDesign.lobby_surface(action_card,spacious)
-	MatchmakingDesign.lobby_banner(action_card,Art.map_art(ui.selected_map))
+	MatchmakingDesign.lobby_banner(action_card,ArtLoader.map_texture(ui,ui.selected_map))
 	var header_row := HBoxContainer.new()
 	header_row.custom_minimum_size.y=103 if spacious else 58
 	header_row.add_theme_constant_override("separation",32 if spacious else 12)
@@ -364,7 +364,7 @@ static func profile_metrics(ui, parent: Control, profile: Dictionary, stats: Dic
 	card.name = "ProfileIdentity"
 	var row := HBoxContainer.new()
 	card.add_child(row)
-	row.add_child(Art.view(Art.map_art("MIRAGE"),Vector2(88,64)))
+	row.add_child(Art.view(ArtLoader.map_texture(ui,"MIRAGE"),Vector2(88,64)))
 	var text := Lobby._column(row,130)
 	line(ui,text,"CS2 5V5",19,WHITE,true)
 	line(ui,text,"%d ELO · LVL %d · EU %s" % [int(profile["elo"]),LevelBadge.level(int(profile["elo"])),"#%d" % rank if rank>0 else "—"],16,ORANGE,true)

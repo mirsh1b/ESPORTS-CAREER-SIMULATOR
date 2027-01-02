@@ -1,5 +1,6 @@
 extends "res://scripts/my_career/kit.gd"
 
+const SiteArt=preload("res://scripts/career_ui/site_art_warmup.gd")
 const SkillRadar=preload("res://scripts/my_career/skill_radar.gd")
 const HLTV=preload("res://scripts/hltv_teams/kit.gd")
 const Trend=preload("res://scripts/my_career/trend.gd")
@@ -19,6 +20,10 @@ var wide:=true
 var width:=0.0
 var margin:=48.0
 var y0:=110.0
+const OVERVIEW_HEIGHT:=113+270+358+292+37
+const DETAILS_HEIGHT:=113+130+780+37
+const MIN_GAP:=8
+var row_gap:=20
 var pending:=false
 var stamp:Dictionary={}
 var account:Dictionary
@@ -37,12 +42,15 @@ func build(owner_ui:Control) -> void:
 		ui.set_meta("my_career_view",view)
 	tab=view.tab
 	mode=view.mode
+	# Reserve the shortest layout before the scrollbar measures the page.
+	custom_minimum_size.y=OVERVIEW_HEIGHT-3*(20-MIN_GAP) if tab==0 else DETAILS_HEIGHT-2*(20-MIN_GAP)
 	page=Control.new()
 	add_child(page)
 	overlay=CanvasLayer.new()
 	overlay.layer=6
 	add_child(overlay)
 	resized.connect(_resize)
+	ui.page_scroll.resized.connect(_resize)
 	ui.page_scroll.get_v_scroll_bar().value_changed.connect(func(_v):hide_tip())
 	var timer:=Timer.new()
 	timer.wait_time=1.0
@@ -82,17 +90,31 @@ func _refresh() -> void:
 	stamp=next
 	_render()
 
+# Only the gaps shrink. On short screens keep the controls at
+# their native size and let the existing vertical scroll take over.
+func _gap() -> int:
+	if not wide or tab==4: return 20
+	var available: float=ui.page_scroll.size.y
+	var shrink:=ceili((OVERVIEW_HEIGHT-available)/3.0) if tab==0 else ceili((DETAILS_HEIGHT-available)/2.0)
+	return clampi(20-shrink,MIN_GAP,20)
+
+func _needs_layout() -> bool:
+	return page.size.x==0 or absf(size.x-page.size.x)>=1 or row_gap!=_gap()
+
 func _resize() -> void:
-	if not is_instance_valid(ui) or pending or absf(size.x-page.size.x)<1: return
+	if not is_instance_valid(ui) or pending or not _needs_layout(): return
 	pending=true
 	_render_after_layout.call_deferred()
 
 func _render_after_layout() -> void:
 	if not pending or not is_inside_tree() or is_queued_for_deletion(): return
 	pending=false
-	if page.size.x==0 or absf(size.x-page.size.x)>=1:
+	if _needs_layout():
+		var focused:=get_viewport().gui_get_focus_owner()
+		var key: Variant=focus_items.find_key(focused) if focused!=null else null
 		_render()
 		UI.stabilize_layout(page)
+		if key!=null: _focus(key)
 
 func _rows(index:int) -> Array:
 	if not archives.has(index):
@@ -127,6 +149,8 @@ func _render() -> void:
 	summary=_summary(mode)
 	headline=Profile.headline(data,account,mode,summary)
 	_nav(w)
+	row_gap=_gap()
+	y0+=row_gap-20
 	var bottom:=_overview() if tab==0 else _details()
 	txt(page,"ESPORTS CAREER SIMULATOR",margin,bottom+1,270,36,14,SUB)
 	var foot:=str(summary.note) if tab in [0,3,4] else ""
@@ -263,7 +287,7 @@ func _hero() -> void:
 
 func _overview() -> float:
 	_hero()
-	var top:=y0+(270 if wide else 480)
+	var top:=y0+(250+row_gap if wide else 480)
 	var col:=roundf((width-40)/3.75) if wide else (width-20)/2
 	var left:=width-2*col-40 if wide else width
 	var skills:=box(page,margin,top,left,338)
@@ -277,9 +301,10 @@ func _overview() -> float:
 	heading(condition,"Состояние","heart","Подробнее",_switch.bind(2))
 	bars(condition,data.condition.slice(0,5),29,71,col-58,242)
 	var half:=(left-20)/2
-	_professional(box(page,margin,next+358,half,292))
-	_development(box(page,margin+half+20,next+358,half,292))
-	var last:=next+358 if wide else next+670
+	var lower:=next+338+row_gap
+	_professional(box(page,margin,lower,half,292))
+	_development(box(page,margin+half+20,lower,half,292))
+	var last:=lower if wide else next+670
 	_maps_and_roles(box(page,x2,last,col,292))
 	var recent:=box(page,x2+col+20,last,col,292)
 	var noun:String=["матчи","карты","праки","сессии","дуэли"][mode]
@@ -332,7 +357,7 @@ func _maps_and_roles(panel:Panel) -> void:
 		var b:=metric(panel,d,29,y,w,36)
 		var frame:=box(b,0,0,w,36,K.PANEL,CLEAR,6)
 		frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
-		var art:=picture(frame,Art.map_art(d[0]),0,0,w,36)
+		var art:=picture(frame,SiteArt.map_texture(ui,d[0]),0,0,w,36)
 		gradient(art,[Color("#060f1c81"),Color("#070f1be3")],[0.0,1.0])
 		txt(frame,d[0],10,0,w-60,36,18,INK,true)
 		txt(frame,d[1],w-50,0,40,36,20,A,true,END)
@@ -351,7 +376,7 @@ func _maps(parent:Control) -> void:
 		var b:=metric(parent,d,29,78+i*134,w,122)
 		var frame:=box(b,0,0,w,b.size.y,K.PANEL,CLEAR,10)
 		frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
-		var art:=picture(frame,Art.map_art(d[0]),0,0,w,b.size.y)
+		var art:=picture(frame,SiteArt.map_texture(ui,d[0]),0,0,w,b.size.y)
 		gradient(art,[Color("#07111c02"),Color("#040c16ec")],[0.08,1.0],true)
 		txt(frame,d[0],17,b.size.y-84,w-25,30,21,INK,true)
 		txt(frame,d[1],17,b.size.y-57,w-25,40,26,A,true)
@@ -405,7 +430,7 @@ func _map_name(r:Dictionary) -> String:
 func _art(r:Dictionary) -> Texture2D:
 	if mode==R.AIM: return Art.aim_art(r.mode)
 	if r.get("daily",false): return null
-	return Art.map_art(r.map)
+	return SiteArt.map_texture(ui,r.map)
 
 func _table(panel:Panel,y:float,count:int,full:bool) -> void:
 	var w:=panel.size.x-58
@@ -571,7 +596,7 @@ func _details() -> float:
 		_filters(page,width+margin-970,y0+28,970)
 	else:
 		stats(page,[data.growth[0],headline[0],headline[1]],margin+width-558,y0+14,558,80,36)
-	var top:=y0+130
+	var top:=y0+110+row_gap
 	if tab==4:
 		var w:=width*0.66 if wide else width
 		var pages:=maxi(1,ceili(summary.rows.size()/float(PAGE_SIZE)))

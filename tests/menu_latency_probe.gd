@@ -18,13 +18,31 @@ func _measure(key: String,cb: Callable)->void:
 	var first:=Time.get_ticks_usec()
 	await process_frame
 	var last:=Time.get_ticks_usec()
+	var second:=last
+	# Count the entire wait through the first settled content frame.
+	# Also report the longest frame, so waiting and freezing are distinct.
+	if game.page_container.has_node("SiteLoading"):
+		var frames:=0
+		var peak:=maxi(first-t,last-first)
+		while game.page_container.has_node("SiteLoading") or frames<2:
+			await process_frame
+			var current:=Time.get_ticks_usec()
+			peak=maxi(peak,current-last)
+			last=current
+			frames+=1
+			assert(last-t<30000000,key)
+		await process_frame
+		var settled:=Time.get_ticks_usec()
+		peak=maxi(peak,settled-last)
+		last=settled
+		print("LOAD ",key," frames=",frames+3," peak_frame_ms=",peak/1000.0," total_ms=",(last-t)/1000.0)
 	count+=1
 	var total:=(last-t)/1000.0
 	if total>worst:
 		worst=total
 		slowest=key
 	assert(is_instance_valid(game.page_container) and not game.active_page.is_empty(),key)
-	print("NAV ",phase," ",key," ",game.active_page," %.2f %.2f %.2f %.2f"%[(built-t)/1000.0,(first-built)/1000.0,(last-first)/1000.0,(last-t)/1000.0])
+	print("NAV ",phase," ",key," ",game.active_page," %.2f %.2f %.2f %.2f"%[(built-t)/1000.0,(first-built)/1000.0,(second-first)/1000.0,(last-t)/1000.0])
 	await process_frame
 
 func _sections() -> void:

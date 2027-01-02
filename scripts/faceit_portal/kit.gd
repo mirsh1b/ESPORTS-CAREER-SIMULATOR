@@ -1,5 +1,6 @@
 extends RefCounted
 
+const ArtLoader=preload("res://scripts/career_ui/site_art_warmup.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 const ProfileFinish = preload("res://scripts/faceit_profile_finish.gd")
 const ProfileHUD = preload("res://scripts/faceit_profile_hud.gd")
@@ -310,7 +311,7 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	banner.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	banner.custom_minimum_size.y=209 if large else 140
 	body.add_child(banner)
-	_picker_art(banner,Art.map_art("MIRAGE"),false)
+	_picker_art(banner,ArtLoader.map_texture(ui,"MIRAGE"),false)
 	var head_pad := MarginContainer.new()
 	banner.add_child(head_pad)
 	var margin := MarginContainer.new()

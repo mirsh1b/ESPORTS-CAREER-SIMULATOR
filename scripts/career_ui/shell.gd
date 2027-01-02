@@ -256,7 +256,7 @@ static func style_nav(button: Button, page_id: String, selected: bool) -> void:
 	button.add_theme_color_override("icon_pressed_color", Color.WHITE)
 
 
-static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> void:
+static func prepare_page(ui: Control, page_id: String, changed_page: bool,waiting: bool=false) -> void:
 	# Drop dashboard references before detaching outgoing page controls.
 	ui.calendar_dashboard.clear()
 	ui.calendar_status_label=null
@@ -325,7 +325,9 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		var tools_open:=bool(ui.get_meta("faceit_dossier_site_tools",false))
 		ui.shell_sidebar.visible=tools_open and FaceitAccounts.signed_in(ui.career)
 		ui.shell_topbar.visible=tools_open
-	match page_id:
+	# A loading indicator must not request the pending site's own theme.
+	if waiting: _set_background(ui,Color("#101722"))
+	match "" if waiting else page_id:
 		"OVERVIEW":
 			_set_background(ui, Color("#101722"))
 		"AIM", "TRAINING":

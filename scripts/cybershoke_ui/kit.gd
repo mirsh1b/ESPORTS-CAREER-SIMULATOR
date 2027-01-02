@@ -1,5 +1,6 @@
 extends RefCounted
 
+const ArtLoader=preload("res://scripts/career_ui/site_art_warmup.gd")
 const ViewportFit = preload("res://scripts/ui_viewport_fit.gd")
 const Identity = preload("res://scripts/dm_visual_identity.gd")
 const LoadoutArt = preload("res://scripts/dm_loadout_art.gd")

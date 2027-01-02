@@ -270,7 +270,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		var history_days: Dictionary=detail["days"]
 		var has_detail: bool=not detail["maps"].is_empty() or not detail["weapons"].is_empty() or not history_days.is_empty()
 		if not has_detail:
-			var first_profile := Studio.banner(hero,"DMFirstProfile",Art.map_art(str(DM.MAPS[ui.dm_server])),"DM    /    ПРОФИЛЬ","Пока нет подробной истории","После новых тренировок здесь появятся любимые карты, распределение времени и динамика игрока.")
+			var first_profile := Studio.banner(hero,"DMFirstProfile",ArtLoader.map_texture(ui,str(DM.MAPS[ui.dm_server])),"DM    /    ПРОФИЛЬ","Пока нет подробной истории","После новых тренировок здесь появятся любимые карты, распределение времени и динамика игрока.")
 			if id=="you": Studio.banner_action(first_profile,"DMFirstTraining","Выбрать сервер   ›",Callable(ui,"_dm_tab").bind("SERVERS"),ui.activity_busy or ui.match_busy)
 		var first := Dates.month_bounds(today).x
 		var season := ProfileView.season(c,s,id,first,today)
@@ -339,7 +339,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 					var strip := Studio.tile(card,PANEL,11)
 					var place := row(strip,9)
 					if width>=1740:
-						var texture := Art.map_art(str(key))
+						var texture := ArtLoader.map_texture(ui,str(key))
 						if texture!=null:
 							var photo := Art.view(texture,Vector2(116,73))
 							photo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED

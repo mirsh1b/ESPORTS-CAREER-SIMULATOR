@@ -13,7 +13,9 @@ const Motion = preload("res://scripts/ui_motion.gd")
 const Decisions = preload("res://scripts/npc_party_decisions.gd")
 
 static func state(c: Dictionary) -> Dictionary:
-	var social := Rules.social(c)
+	return _session_state(Rules.social(c))
+
+static func _session_state(social: Dictionary) -> Dictionary:
 	if not social.get("party_sessions") is Dictionary:
 		social["party_sessions"] = {"plans":{},"stacks":{}}
 	var s: Dictionary = social["party_sessions"]
@@ -103,9 +105,14 @@ static func decide_own_rematch(c: Dictionary,party: Array,waiting: Dictionary,wo
 	return departed
 
 static func eligible(c: Dictionary,id: String) -> bool:
-	var s := Rules.social(c)
+	var social:=Rules.social(c)
+	return id in social["friends"] and _eligible_friend(c,id,social)
+
+# The hub already iterates the account's normalized friend list. Do not
+# rerun migration, offer expiration and team reconciliation for each row.
+static func _eligible_friend(c: Dictionary,id: String,s: Dictionary) -> bool:
 	var p := Accounts.owner(c,id)
-	if not id in s["friends"] or Rules.is_blocked(c,id) or id in s["muted"] or p.is_empty() or p.has("retired_day") or Moderation.banned(c,id): return false
+	if Rules.Social._blocked(s,id) or id in s["muted"] or p.is_empty() or p.has("retired_day") or Moderation.banned(c,id): return false
 	var b := Dialogue.bond(s,id)
 	return int(b["trust"])>20 and int(b["tension"])<80 and not bool(p.get("faceit_no_account",false))
 
@@ -619,7 +626,7 @@ static func _hub_friends(ui,parent: Control,s: Dictionary,social: Dictionary,bus
 	for raw in friends:
 		var id := str(raw)
 		var has_plan: bool=s["plans"].has(id) or active.has(id)
-		if has_plan!=planned or (not planned and not eligible(ui.career,id)): continue
+		if has_plan!=planned or (not planned and not _eligible_friend(ui.career,id,social)): continue
 		var status := Rules.presence(ui.career,id,ui.party_ids,live)
 		var available: bool=status in ["ONLINE","PARTY",Queue.STATUS,"ON BREAK"]
 		ready+=int(available)
@@ -627,7 +634,7 @@ static func _hub_friends(ui,parent: Control,s: Dictionary,social: Dictionary,bus
 		var nickname := str(profile.get("faceit_name",profile.get("name",id)))
 		var proposed: Array=ui.party_ids.duplicate()
 		if not id in proposed: proposed.append(id)
-		var invite_reason := Rules.party_invite_reason(ui.career,id) if available and not id in ui.party_ids else ""
+		var invite_reason := Rules.party_invite_reason(ui.career,id,false,social,live) if available and not id in ui.party_ids else ""
 		if available and not id in ui.party_ids and invite_reason.is_empty(): invite_reason=Rules.validate_party(ui.career,proposed)
 		rows.append({"id":id,"name":nickname,"elo_gap":absi(int(profile.get("elo",0))-int(ui.career.get("elo",650))),"games":int(social["shared_matches"].get(id,{}).get("played",0)),"status":status,"ready":available,"party":id in ui.party_ids,"invitable":available and not id in ui.party_ids and invite_reason.is_empty(),"invite_reason":invite_reason,"at":int(s["plans"].get(id,{}).get("at",2147483647)),"series":active.has(id)})
 	rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
@@ -882,9 +889,9 @@ static func _hub_discovery(ui,parent: Control,busy: bool) -> void:
 	Portal.line(ui,results,Portal.words(ui,"Search by compatible Elo, role and availability.","Поиск по совместимому ELO, роли и расписанию."),12,HUB_MUTED)
 
 static func build(ui,parent: Control) -> void:
-	var s := state(ui.career)
-	var busy: bool=ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running or ui.clock_running or not ui.npc_party_host.is_empty()
 	var social := Rules.social(ui.career)
+	var s := _session_state(social)
+	var busy: bool=ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running or ui.clock_running or not ui.npc_party_host.is_empty()
 	var header := _hub_flow(parent)
 	var back := _hub_action(ui,header,Portal.words(ui,"‹ FACEIT","‹ FACEIT"),ui._faceit_open_play,HUB_BLUE,ui.match_busy or ui.activity_busy or ui.planner_running)
 	back.name="PartyHubBack"

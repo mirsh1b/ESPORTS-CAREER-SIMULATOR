@@ -64,18 +64,25 @@ func _inspection_header(id: String,row: Dictionary,source: String) -> void:
 		origin.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		scene.inspector.add_child(origin)
 
-func _skin_texture(id: String) -> Texture2D:
-	if not scene.texture_paths.has(id):
-		scene.texture_paths[id]=""
+# The installed catalogue is immutable. Index it once rather than probing
+# three files on disk for every missing item on every catalogue rebuild.
+const SKINS:="res://assets/skins/"
+static var _texture_paths: Dictionary={}
+
+static func _skin_path(id: String) -> String:
+	if _texture_paths.is_empty():
+		var files:=ResourceLoader.list_directory(SKINS)
 		for extension in ["png","jpg","webp"]:
-			var path: String = "res://assets/skins/"+id+"."+str(extension)
-			if ResourceLoader.exists(path):
-				scene.texture_paths[id]=path
-				break
-	var path := str(scene.texture_paths[id])
-	if path.is_empty(): return null
+			for file in files:
+				if file.get_extension()==extension and not _texture_paths.has(file.get_basename()):
+					_texture_paths[file.get_basename()]=SKINS+file
+	return _texture_paths.get(id,"")
+
+func _skin_texture(id: String) -> Texture2D:
 	if not scene.art_cache.has(id):
-		scene.art_cache[id]=preload("res://scripts/visual_assets.gd").skin_preview(path)
+		var path:=_skin_path(id)
+		if path.is_empty(): return null
+		scene.art_cache[id]=preload("res://scripts/career_ui/site_art_warmup.gd").skin_texture(scene.ui,path)
 	return scene.art_cache[id]
 
 func _show_item(ids: Array) -> void:

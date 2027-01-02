@@ -33,16 +33,63 @@ const TRAINING_VIEW:="res://scripts/training/training_view.gd"
 const CS_UPDATES_UI:="res://scripts/cs_updates_ui.gd"
 const SCRIMS_UI:="res://scripts/scrims_ui.gd"
 const LINK_SECTIONS:="res://scripts/link_sections.gd"
-const SITES:=[QUEUE,AIM,STATS,DM,FACEIT_REPORTS_UI,FACEIT,TEAMS,RANKING,DARKNET,SETTINGS,OBSERVER,IMPACTS,
-	CLUB_MARKET_UI,TOURNAMENT_UI,PRO_STATS_UI,
+const LIVE_CENTER:="res://scripts/faceit_live_center.gd"
+const SEASON:="res://scripts/faceit_season_ui.gd"
+const CONTRACTS:="res://scripts/contracts_workspace.gd"
+const SITES:=[QUEUE,STATS,DM,AIM,LINK_SECTIONS,LIVE_CENTER,SEASON,FACEIT_MONTHLY_LADDER_UI,FACEIT,FACEIT_REPORTS_UI,
+	TEAMS,RANKING,DARKNET,SETTINGS,OBSERVER,IMPACTS,
+	CLUB_MARKET_UI,CONTRACTS,TOURNAMENT_UI,PRO_STATS_UI,
 	CASE_RUSH,SKIN_MARKET_UI,PLAYER_MAIL_UI,
-	PC_STORE_PAGE,HOUSING_PAGE,FACEIT_MONTHLY_LADDER_UI,
+	PC_STORE_PAGE,HOUSING_PAGE,
 	GRANI,DELIVERY,CYBER_CAREER_UI,
 	AWARDS_UI,PERSONAL_NEWS,TRAINING_VIEW,
-	CS_UPDATES_UI,SCRIMS_UI,LINK_SECTIONS]
+	CS_UPDATES_UI,SCRIMS_UI]
 static var _scripts: Dictionary={}
 static var _pending: Dictionary={}
-var _next:=0
+const LOADER:=&"career_view_loader"
+var _queue:=SITES.duplicate()
+
+func _ready() -> void:
+	get_parent().set_meta(LOADER,self)
+
+# A session may have skipped speculative startup loads or stopped them
+# under memory pressure. On actual navigation, prioritize the open site's
+# own tabs over unrelated pages. Never start a second script worker.
+static func prioritize(host: Node,page: String) -> void:
+	var paths: Array
+	match page:
+		# The full profile imports the season and LINK. Let those smaller
+		# screens finish first so opening them never joins the profile load.
+		"FACEIT": paths=[QUEUE,STATS,FACEIT_REPORTS_UI,LINK_SECTIONS,LIVE_CENTER,SEASON,FACEIT_MONTHLY_LADDER_UI,FACEIT]
+		"MY_CAREER": paths=[QUEUE,STATS,LINK_SECTIONS,LIVE_CENTER,SEASON,FACEIT,DM,AIM,DARKNET]
+		"SCRIMS","CLUBS","SCENE","CAREER","MARKET": paths=[TEAMS,CONTRACTS,CLUB_MARKET_UI,TOURNAMENT_UI,PRO_STATS_UI]
+		"CASE_RUSH": paths=[SKIN_MARKET_UI]
+		"SKIN_MARKET": paths=[CASE_RUSH]
+		_: return
+	var loader: Node=host.get_meta(LOADER) if host.has_meta(LOADER) else null
+	paths.reverse()
+	for path in paths:
+		if _scripts.has(path) or _pending.has(path): continue
+		if not is_instance_valid(loader) or loader.is_queued_for_deletion():
+			if not can_prefetch(): return
+			loader=new()
+			loader._queue.clear()
+			host.add_child(loader,false,Node.INTERNAL_MODE_BACK)
+		loader._queue.erase(path)
+		loader._queue.push_front(path)
+
+# Only defer a render if this very script is already being compiled.
+# Normal cache hits and calls without speculative loading stay synchronous.
+const PAGE_SCRIPTS:={
+	"PROFILE":FACEIT,"LIVE":LIVE_CENTER,"FACEIT_SEASON":SEASON,"FACEIT_MONTHLY":FACEIT_MONTHLY_LADDER_UI,
+	"CYBERSHOKE":DM,"AIM":AIM,"DARKNET":DARKNET,"SKIN_MARKET":SKIN_MARKET_UI,"CASE_RUSH":CASE_RUSH,
+	"MARKET":CLUB_MARKET_UI,"CAREER":CONTRACTS,"TOURNAMENTS":TOURNAMENT_UI,"PRO_STATS":PRO_STATS_UI
+}
+
+static func loading(page: String) -> bool:
+	var path: String=PAGE_SCRIPTS.get(page,"")
+	var worker: Thread=_pending.get(path)
+	return worker!=null and worker.is_alive()
 
 static func _finish_request(path: String) -> void:
 	var worker: Thread=_pending[path]
@@ -70,11 +117,10 @@ func _process(_delta: float) -> void:
 		var worker: Thread=_pending[active]
 		if worker.is_alive(): return
 		_finish_request(active)
-	if _next>=SITES.size() or not can_prefetch():
+	if _queue.is_empty() or not can_prefetch():
 		queue_free()
 		return
-	var path: String=SITES[_next]
-	_next+=1
+	var path: String=_queue.pop_front()
 	if _scripts.has(path): return
 	var cached:=ResourceLoader.get_cached_ref(path) as Script
 	if cached!=null:
@@ -85,6 +131,8 @@ func _process(_delta: float) -> void:
 		_pending[path]=loader
 
 func _exit_tree() -> void:
+	var host:=get_parent()
+	if host.has_meta(LOADER) and host.get_meta(LOADER)==self: host.remove_meta(LOADER)
 	for path in _pending.keys(): _finish_request(path)
 
 static var AimUI: Variant:
@@ -136,7 +184,7 @@ static var AwardsUI: Variant:
 	get: return _view(AWARDS_UI)
 
 static var FaceitSeasonUI: Variant:
-	get: return _view("res://scripts/faceit_season_ui.gd")
+	get: return _view(SEASON)
 
 static var CareerSettings: Variant:
 	get: return _view(SETTINGS)
@@ -163,7 +211,7 @@ static var HLTVRanking: Variant:
 	get: return _view(RANKING)
 
 static var ContractsWorkspace: Variant:
-	get: return _view("res://scripts/contracts_workspace.gd")
+	get: return _view(CONTRACTS)
 
 static var AimDevelopmentUI: Variant:
 	get: return _view("res://scripts/aim_development_ui.gd")
@@ -181,7 +229,7 @@ static var QueueView: Variant:
 	get: return _view(QUEUE)
 
 static var LiveCenter: Variant:
-	get: return _view("res://scripts/faceit_live_center.gd")
+	get: return _view(LIVE_CENTER)
 
 static var IncidentDialog: Variant:
 	get: return _view("res://scripts/faceit/incident_dialog.gd")

@@ -21,7 +21,7 @@ static func _preview_header(ui, root: Control, active: Dictionary, selected: Dic
 	var standby := _server_control(root,"DMRosterStandby") as PanelContainer
 	if is_instance_valid(standby):
 		var background := standby.get_node_or_null("Background") as TextureRect
-		if is_instance_valid(background): background.texture = Art.map_art(selected_name)
+		if is_instance_valid(background): background.texture = ArtLoader.map_texture(ui,selected_name)
 
 static func preview_server(ui, index: int) -> void:
 	if not ui.activity_busy or not _map_picker_allowed(ui) or ui.active_page!="CYBERSHOKE" or ui.dm_tab!="SERVERS": return
@@ -67,7 +67,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 			# Resolve the same 2D art first. Do not rasterize a second
 			# fallback thumbnail that would be replaced before drawing.
 			var thumbnail_key := str(DM.MAPS[i])
-			var thumbnail := Identity.plate(tile,thumbnail_key,selected,Art.map_art(thumbnail_key))
+			var thumbnail := Identity.plate(tile,thumbnail_key,selected,ArtLoader.map_texture(ui,thumbnail_key))
 			thumbnail.custom_minimum_size=Vector2(165 if available_width>1700.0 else 109,96)
 		var body := stack(tile,3)
 		var headline := row(body,4)
@@ -215,7 +215,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	tree.theme_changed.connect(fit_columns)
 	_fit_roster_columns(tree)
 	var map_name := str(DM.MAPS[ui.dm_server])
-	var standby := Studio.banner(roster,"DMRosterStandby",Art.map_art(map_name),"CYBERSHOKE    /    DM","На сервере пока никого","Состав обновится, когда подключатся игроки. Можно выбрать другую карту.")
+	var standby := Studio.banner(roster,"DMRosterStandby",ArtLoader.map_texture(ui,map_name),"CYBERSHOKE    /    DM","На сервере пока никого","Состав обновится, когда подключатся игроки. Можно выбрать другую карту.")
 	standby.custom_minimum_size.y=tree.custom_minimum_size.y
 	standby.visible=false
 	var info := label("",14,MUTED,true)

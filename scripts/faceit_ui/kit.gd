@@ -15,7 +15,9 @@ const ChemistryUI = preload("res://scripts/team_chemistry_ui.gd")
 const Memories = preload("res://scripts/career_memories.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const Respect = preload("res://scripts/player_respect.gd")
-const SkinUI = preload("res://scripts/skin_market_ui.gd")
+# Only the inventory button needs the window entry point. The catalogue
+# and item controllers load when the player opens it.
+const SkinUI = preload("res://scripts/skin_market_ui/state.gd")
 const NPCRelationships = preload("res://scripts/npc_parties.gd")
 const Activity = preload("res://scripts/npc_activity.gd")
 const RuntimeUI = preload("res://scripts/interface_ui.gd")

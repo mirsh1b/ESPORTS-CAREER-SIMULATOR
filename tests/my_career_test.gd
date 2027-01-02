@@ -188,8 +188,16 @@ func _integration(sample_data:Dictionary) -> void:
 	var browser=game.browser_shell
 	var tile:=game.page_container.find_child("StartSite_my-career",true,false) as Button
 	assert(tile!=null)
+	var builds: Array[int]=[]
+	var watch:=func(node: Node):
+		if node is Button and node.name=="Tab0" and node.find_parent("MyCareer")!=null:
+			builds.append(node.get_instance_id())
+	node_added.connect(watch)
 	tile.pressed.emit()
 	await _settle()
+	node_added.disconnect(watch)
+	assert(builds.size()==1,"The initial overview must be built once after scrollbar layout")
+	print("PASS: one initial career overview build")
 	var site:=game.page_container.find_child("MyCareer",true,false) as Page
 	assert(site!=null and site.summary.rows.is_empty())
 	await _capture("empty")
@@ -355,6 +363,7 @@ func _integration(sample_data:Dictionary) -> void:
 	for dimensions in [Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1280,960)]:
 		root.size=dimensions
 		await _capture("size%d_%d"%[dimensions.x,dimensions.y])
+		print("CAREER size=",dimensions," page=",site.page.size," available=",game.page_scroll.size)
 		assert(site.page.size.x<=game.page_scroll.size.x+1)
 		assert(site.page.size.y<=game.page_scroll.size.y+1)
 		assert(site.find_child("ProfileHeader",true,false).size.y==250)

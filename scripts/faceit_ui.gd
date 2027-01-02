@@ -17,12 +17,12 @@ static func social(ui) -> void:
 	if not ui.faceit_workspace:
 		Link._link_social(ui)
 		return
-	var state := Rules.social(ui.career)
 	if not ui.social_tab in ["FRIENDS","INCOMING","OUTGOING","INVITES","MESSAGES","COMMUNITY","FILTERS","RIVALS","PARTNERS"]: ui.social_tab="FRIENDS"
 	# Party Hub has its own compact navigation and explicit back links.
 	if ui.social_tab=="PARTNERS":
 		Sessions.build(ui,ui.page_container)
 		return
+	var state := Rules.social(ui.career)
 	var tabs := HFlowContainer.new()
 	tabs.name = "SocialTabs"
 	tabs.add_theme_constant_override("h_separation",5)

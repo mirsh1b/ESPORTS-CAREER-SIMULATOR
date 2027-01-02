@@ -473,11 +473,14 @@ static func nav_icon(id: String, active: bool = false) -> Texture2D:
 	return _texture(key,svg)
 
 # Generated mipmaps belong to the immutable bundled texture, not the page.
-static func skin_preview(path: String) -> Texture2D:
+static func cached_skin_preview(path: String) -> Texture2D:
+	return _texture_cache.lookup("skin-preview:"+path)
+
+static func skin_preview(path: String,source: Texture2D=null) -> Texture2D:
 	var key:="skin-preview:"+path
-	var cached:=_texture_cache.lookup(key)
+	var cached:=cached_skin_preview(path)
 	if cached!=null: return cached
-	var texture:=load(path) as Texture2D
+	var texture:=source if source!=null else load(path) as Texture2D
 	if texture and not texture.has_mipmaps():
 		var img:=texture.get_image()
 		if img and not img.is_compressed() and img.generate_mipmaps()==OK:

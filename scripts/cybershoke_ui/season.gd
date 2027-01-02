@@ -214,7 +214,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	var kills_column := 4 if compact_board else 5
 	var points_column := board_headers.size()-2
 	var prize_column := board_headers.size()-1
-	var empty_board := Studio.banner(card,"DMSeasonEmpty",Art.map_art(str(DM.MAPS[2])),"РЕЙТИНГ    /    DM","Пока нет участников","Место в таблице получают прошедшие квалификацию игроки. Прогресс и условия указаны в карточке сезона.")
+	var empty_board := Studio.banner(card,"DMSeasonEmpty",ArtLoader.map_texture(ui,str(DM.MAPS[2])),"РЕЙТИНГ    /    DM","Пока нет участников","Место в таблице получают прошедшие квалификацию игроки. Прогресс и условия указаны в карточке сезона.")
 	var season_servers := Studio.banner_action(empty_board,"DMSeasonServers","Выбрать сервер   ›",Callable(ui,"_dm_tab").bind("SERVERS"),ui.activity_busy or ui.match_busy)
 	var empty_search := Studio.empty(card,ui,"DMSeasonNoMatches","Игрок не найден","Проверь ник или очисти поиск. Фильтр не меняет позиции в рейтинге.",false)
 	var tree := _table(card,board_headers,"DMSeasonBoard",508)

@@ -98,7 +98,6 @@ var listing_dialog: ConfirmationDialog
 var listing_price: SpinBox
 var listing_demand: Label
 var listing_id := ""
-var texture_paths: Dictionary = {}
 var art_cache: Dictionary = {}
 
 # Public collections only; no hidden account identities or synthetic copies.

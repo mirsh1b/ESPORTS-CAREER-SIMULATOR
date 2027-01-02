@@ -29,10 +29,50 @@ class SlowOutput extends Logger:
 		lock.unlock()
 		return done
 
+const Views=preload("res://scripts/career_ui/views.gd")
+
+static func _slow_import(site: Script) -> Script:
+	OS.delay_msec(1000)
+	return site
+
+func _pending_navigation() -> void:
+	var site: Script=Views.DMUI
+	assert(not Views._pending.has(Views.DM))
+	Views._scripts.erase(Views.DM)
+	var worker:=Thread.new()
+	assert(worker.start(_slow_import.bind(site))==OK)
+	Views._pending[Views.DM]=worker
+	var start:=Time.get_ticks_usec()
+	game.browser_shell.open_site("cybershoke")
+	var elapsed:=(Time.get_ticks_usec()-start)/1000.0
+	assert(worker.is_alive() and game.page_container.has_node("SiteLoading"))
+	game.browser_shell.open_site("home")
+	assert(game.active_page=="OVERVIEW")
+	while worker.is_alive(): await process_frame
+	await process_frame
+	assert(game.active_page=="OVERVIEW" and not game.page_container.has_node("SiteLoading"))
+	print("PASS: navigation during pending import, stale result ignored, click_ms=",elapsed)
+	# Reuse the real script, then verify automatic completion on a fresh visit.
+	Views._finish_request(Views.DM)
+	Views._scripts.erase(Views.DM)
+	worker=Thread.new()
+	assert(worker.start(_slow_import.bind(site))==OK)
+	Views._pending[Views.DM]=worker
+	game.browser_shell.open_site("cybershoke")
+	assert(worker.is_alive() and game.page_container.has_node("SiteLoading"))
+	var frames:=0
+	while game.page_container.has_node("SiteLoading"):
+		await process_frame
+		frames+=1
+		assert(Time.get_ticks_usec()-start<15000000)
+	assert(frames>1 and not Views._pending.has(Views.DM))
+	assert(game.active_page=="CYBERSHOKE" and game.page_container.has_node("DMPlatformHeader"))
+	print("PASS: asynchronous server page completion, frames=",frames)
+
 func _run() -> void:
 	await _start_game()
 	if not is_instance_valid(game) or not game.startup_complete: return
-	game.browser_shell.open_site("cybershoke")
+	await _pending_navigation()
 	for i in 4: await process_frame
 	var tag:=OS.get_cmdline_user_args()
 	phase=tag[0] if not tag.is_empty() else "test"

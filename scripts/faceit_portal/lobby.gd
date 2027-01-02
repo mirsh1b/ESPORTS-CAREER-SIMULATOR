@@ -16,7 +16,7 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 	rail.add_child(frame)
 	var cover:=TextureRect.new()
 	cover.name="DossierIdentityCover"
-	cover.texture=Art.map_art("MIRAGE")
+	cover.texture=ArtLoader.map_texture(ui,"MIRAGE")
 	cover.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	cover.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	cover.modulate=Color(.49,.47,.44)

@@ -148,10 +148,10 @@ func _steady_root(person: Runner, sample: Vector4, dt: float) -> bool:
 		and not person.is_transform_notification_enabled() and not person.is_local_transform_notification_enabled()
 		and person.scale==Vector3.ONE and not Engine.is_editor_hint())
 
-func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: bool) -> void:
+func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: bool, height := -99.0) -> void:
 	var state := int(sample.w)
 	var life := state>>Trail.GENERATION
-	var point := plan.surface(Vector2(sample.x,sample.z))
+	var point := Vector3(sample.x,height,sample.z) if height > -9.0 else plan.surface(Vector2(sample.x,sample.z))
 	if life != person.life:
 		var came_back := person.life>0
 		person.spawn(point,Vector3(cos(sample.y),0,sin(sample.y)),life)
@@ -187,8 +187,7 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: boo
 		var weight := smoothstep(0.0,1.27,distance/dt)
 		person.gait_vector = person.gait_vector.move_toward(direction*weight,dt*lerpf(8.7,14.3,person.footwork))
 		person.gait = fposmod(person.gait+distance/1.652,1.0)
-	# In this life the only root translations are spawn and this same
-	# plan.surface(X,Z). Equal nonzero X/Z reproduce the identical grade.
+	# Two decks can have identical X/Z. Compare the full sampled position.
 	if (point!=origin or point.x==0.0 or point.z==0.0 or not point.is_finite()
 			or not (repeat_yaw or _steady_root(person,sample,dt))):
 		person.position = point
@@ -216,9 +215,11 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		if not person.visible:
 			_gazes.erase(person.uid)
 			continue
-		_follow(person,_visible_sample(flow,person.uid),dt,sounds,flow.responding.has(person.uid))
+		_follow(person,_visible_sample(flow,person.uid),dt,sounds,flow.responding.has(person.uid),float(flow.levels.get(person.uid,-99.0)))
 	for row in flow.footsteps:
-		sounds.step(plan.surface(row[1])+Vector3.UP*0.52,row[0]=="you",row[2])
+		var foot := plan.surface(row[1])
+		if flow.levels.has(row[0]): foot.y = flow.levels[row[0]]
+		sounds.step(foot+Vector3.UP*0.52,row[0]=="you",row[2])
 	for person: Runner in peers:
 		_observe_sighting(person,flow,dt)
 	flow._fill_preparations(_frame_rows,true)
@@ -231,7 +232,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		if not a or not b or not a.visible or not b.visible or a.falling or b.falling or _down(flow,a) or _down(flow,b): continue
 		if a.since!=pair.a_join or b.since!=pair.b_join or a.life!=pair.life_a or b.life!=pair.life_b: continue
 		if not pair.response and flow.attention.get(a.uid,"")!=b.uid: continue
-		if not plan.clear(Layout.ground(a.position),Layout.ground(b.position)): continue
+		if not plan.open_view(a.position,b.position): continue
 		# The response starts at the real contact, without giving either
 		# participant foreknowledge or overriding the recorded bearing.
 		a.guiding = bool(pair.response)
@@ -253,7 +254,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		# occluded body. Catch up to the exact down state below instead.
 		var line := Layout.ground(a.position).direction_to(Layout.ground(b.position))
 		var unseen_reply := bool(pair.response) and a.reply_prepared!=int(pair.id)
-		if bool(pair.cut_pose) or unseen_reply or _body_alignment(a,line)<0.94 or not plan.clear(Layout.ground(a.position),Layout.ground(b.position)):
+		if bool(pair.cut_pose) or unseen_reply or _body_alignment(a,line)<0.94 or not plan.open_view(a.position,b.position):
 			_settle_without_shot(b,pair)
 			flow.folded += 1
 			continue
@@ -281,7 +282,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		var end := a.transform*a.tip
 		if (art.basis.x.dot(art.origin.direction_to(a.last_target))<0.96
 				or line.dot(Layout.ground(end).direction_to(Layout.ground(b.position)))<0.0
-				or not plan.clear(Layout.ground(a.position),Layout.ground(end))
+				or not plan.accent_clear(a.position+Vector3.UP*1.48,end)
 				or not plan.accent_clear(end,a.last_target)):
 			a.cancel_accent()
 			_settle_without_shot(b,pair)
@@ -355,7 +356,7 @@ func _observe_sighting(person: Runner, flow: Flow, dt: float) -> void:
 		var origin := Layout.ground(person.position)
 		var end := Layout.ground(other.position)
 		var alignment := _body_alignment(person,origin.direction_to(end))
-		if alignment>0.70 and plan.clear(origin,end):
+		if alignment>0.70 and plan.open_view(person.position,other.position):
 			person.observe_visible(other.get_instance_id(),other.life,other.position+Vector3.UP*1.23,smoothstep(0.70,0.97,alignment),dt)
 			return
 	person.observe_visible(0,-1,Vector3.ZERO,0.0,dt)

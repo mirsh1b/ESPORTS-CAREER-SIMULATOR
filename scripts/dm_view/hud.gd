@@ -372,7 +372,8 @@ func _footer() -> void:
 	var hints := 153.0 if w>=960 else 0.0
 	var status_w := minf(w*0.305,466.0)
 	var info_x := w-status_w-hints
-	var area := stage.crowd.plan.label(Layout.ground(stage.crowd.players["you"].position))
+	var location: Vector3 = stage.crowd.players["you"].position
+	var area := stage.crowd.plan.label(Layout.ground(location),location.y)
 	if _readout.map_text.is_empty() or _readout.map!=server:
 		_readout.map = server
 		_readout.map_text = "FFA    /    "+server.to_upper()
@@ -550,7 +551,7 @@ func _radar() -> void:
 		var own := runner.uid == "you"
 		if not own:
 			if origin.distance_squared_to(xz)>15.6*15.6: continue
-			if bearing.dot(origin.direction_to(xz))<0.415 or not plan.clear(origin,xz): continue
+			if bearing.dot(origin.direction_to(xz))<0.415 or not plan.open_view(observer.position,runner.position): continue
 		var tone := TEAL if own else (LEMON if runner.fired>0.0 else MILK)
 		if own:
 			var camera_back := stage.camera.transform.basis.z
@@ -563,7 +564,7 @@ func _radar() -> void:
 		if runner.action_age < 0.256 and not runner.falling:
 			var target := Layout.ground(runner.last_target)
 			var end := c+(target-origin)*rate
-			if field.has_point(end) and plan.clear(origin,target):
+			if field.has_point(end) and (plan.accent_clear(observer.position+Vector3.UP*1.48,runner.last_target) if plan.atlas else plan.clear(origin,target)):
 				draw_line(dot,end,Color(LEMON,0.82),1.6*radar_scale,true)
 		if runner.falling:
 			draw_line(dot+Vector2(-3,3)*radar_scale,dot+Vector2(3,-3)*radar_scale,RED,1.6*radar_scale,true)
@@ -825,7 +826,9 @@ func _tags_and_contact() -> void:
 		if check_waist:
 			waist = _screen(frame*actor.body.position)
 			if not _world.has_point(waist): continue
-		if not plan.clear(eye,Layout.ground(origin)): continue
+		if plan.atlas:
+			if not plan.accent_clear(lens_world,neck): continue
+		elif not plan.clear(eye,Layout.ground(origin)): continue
 		if actor.fired>0 or actor.burst_glow>0.0:
 			var source := frame*actor.tip
 			# A visible actor is not evidence that the observer can see
@@ -838,7 +841,7 @@ func _tags_and_contact() -> void:
 				_flash(_screen(source),_screen(actor.last_target),actor.fired,actor.uid=="you",actor.burst_glow)
 		if clean_view or not flow.people.has(actor.uid): continue
 		# A turning head can already be on the hidden side of a corner.
-		if plan.obscured(eye,Layout.ground(neck),actor.falling and actor.drop>0.4): continue
+		if not plan.atlas and plan.obscured(eye,Layout.ground(neck),actor.falling and actor.drop>0.4): continue
 		var feet := _screen(origin)
 		var projected := clampf(feet.y-p.y,0.0,_world.size.y*1.25)
 		if not check_waist: waist = _screen(frame*actor.body.position)
@@ -866,7 +869,7 @@ func _tags_and_contact() -> void:
 			# skeleton, switch sides, or reappear after an intervening occluder.
 			if plate.own or plate.last_draw!=_paint_index-1 or actor.down_time>=0.15 or actor.drop>=0.35: continue
 			if plate.pin_world.distance_squared_to(neck)>0.62*0.62 or lens.is_position_behind(plate.pin_world): continue
-			if not plan.clear(eye,Layout.ground(plate.pin_world)): continue
+			if not (plan.accent_clear(lens_world,plate.pin_world) if plan.atlas else plan.clear(eye,Layout.ground(plate.pin_world))): continue
 			plate.anchor = _screen(plate.pin_world)
 			plate.down_alpha = 1.0-smoothstep(0.0,0.15,actor.down_time)
 			if plate.down_alpha<=0.01: continue
@@ -914,8 +917,8 @@ func _burst_visible(actor: Runner, source: Vector3) -> bool:
 	var art := actor.transform*actor.marker.transform
 	return (bearing.normalized().dot(line)>=0.94 and art.basis.x.dot(art.origin.direction_to(actor.last_target))>=0.96
 			and line.dot(muzzle.direction_to(feet))>=0.0
-			and stage.crowd.plan.clear(base,muzzle)
-			and stage.crowd.plan.clear(base,feet))
+			and stage.crowd.plan.accent_clear(actor.position+Vector3.UP*1.48,source)
+			and stage.crowd.plan.open_view(actor.position,peer.position))
 
 func _flash(a: Vector2, b: Vector2, power: float, local: bool, glow: float=0.0) -> void:
 	# Only the source has a longer envelope. Neither the original streak

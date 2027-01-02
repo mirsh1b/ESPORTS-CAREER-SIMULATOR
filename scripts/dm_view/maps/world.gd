@@ -111,6 +111,10 @@ func _ready() -> void:
 	back.light_energy = 0.24 if env.tonemap_mode == Environment.TONE_MAPPER_ACES else 0.405
 	back.light_specular = 0.31
 	add_child(back)
+	if plan.atlas:
+		sun.light_energy = 4.5 if map_id == Layout.Maps.MIRAGE else 3.1
+		env.ambient_light_energy = 0.56
+		sun.directional_shadow_max_distance = 72.0 if still else 45.0
 	_architecture()
 	if still:
 		Lighting.contact_shadows(env, true)
@@ -122,6 +126,14 @@ func _ready() -> void:
 		camera.current = true
 
 func _architecture() -> void:
+	if plan.atlas:
+		# Keep the GLB with the displayed world only. Simulation and lobby
+		# metadata need the small survey, never both high-res scenes.
+		var packed := load(plan.atlas.mesh_path) as PackedScene
+		var environment := packed.instantiate() as Node3D
+		environment.name = "Architecture"
+		add_child(environment)
+		return
 	if _scenery and _last_map == plan.map_id:
 		var saved := _scenery.instantiate() as Node3D
 		if saved:

@@ -5,5 +5,5 @@
 [node name="Mirage" type="Node3D"]
 script = ExtResource("1_map")
 map_id = "de_mirage"
-eye = Vector3(11.7, 1.98, 12.25)
-focus = Vector3(6.24, 3.19, 22.92)
+eye = Vector3(-2.67, 5.15, 17.58)
+focus = Vector3(5, 4.6, 26.67)

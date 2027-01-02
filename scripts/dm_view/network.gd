@@ -22,6 +22,7 @@ class Socket:
 	var b: int
 	var normal: Vector2
 	var shoulder: bool
+	var height := 0.0
 
 class Circuit:
 	var districts: Array
@@ -43,6 +44,7 @@ var _cost := {}
 # Local to this visit and fixed geometry. Never store spawn selections,
 # actors, clocks, waypoints in progress or any match state here.
 var _circuits := {}
+var _arrivals: Array[Vector2] = []
 
 static func layout(map_id: String = Layout.Maps.DUST) -> Layout:
 	if not _shared or _shared.map_id != map_id: _shared = Layout.new(map_id)
@@ -78,6 +80,10 @@ func _join(a: int,b: int,lane: int) -> void:
 
 func _init(map_id: String = Layout.Maps.DUST) -> void:
 	plan = layout(map_id)
+	if plan.atlas:
+		for point: Vector2 in plan.atlas.positions: _node(point)
+		for edge: Array in plan.atlas.edges: _join(edge[0],edge[1],edge[2])
+		return
 	var mouths := []
 	var by_lane := []
 	for p: Vector2 in plan.hubs:
@@ -217,6 +223,12 @@ func occupy(n: int) -> void:
 	for i in points.size():
 		gates.append([])
 	for section: Vector3i in sections:
+		if plan.atlas:
+			if section.z>count: continue
+			gates[section.x].append(section.y)
+			gates[section.y].append(section.x)
+			_street_slots(section.x,section.y,preferred)
+			continue
 		if section.z<0:
 			if -section.z-1 not in districts: continue
 			if not _linked(section.x) or not _linked(section.y): continue
@@ -241,16 +253,18 @@ func occupy(n: int) -> void:
 				_socket(spare,spare_points,spot,a,b,normal,false)
 	# Only use the centred reserve on a short circuit with fewer street
 	# sockets. It is still real floor, outside the sills and blind turns.
-	if sockets.size() < 4*count:
+	if not plan.atlas and sockets.size() < 4*count:
 		for choice: Socket in spare:
 			_socket(sockets,preferred,choice.p,choice.a,choice.b,choice.normal,false)
 	# Reverse breadth-first transport only for people walking in from a
 	# now inactive block; they follow the actual lane, never a shortcut.
+	var active := {}
 	var frontier := []
 	var near := {}
 	for i in points.size():
 		if not gates[i].is_empty():
 			frontier.append(i)
+			active[i] = true
 			near[i] = true
 	while not frontier.is_empty():
 		var i: int = frontier.pop_front()
@@ -263,12 +277,24 @@ func occupy(n: int) -> void:
 	# each predecessor. Keep links[a]'s order, and read each exact distance
 	# once. Double storage preserves distance_to's script value before
 	# the original relaxations write their intermediate costs as Float32.
+	# A drop can shorten a path only in the forward direction. No
+	# reverse climb, spawn sockets or evacuation links on a jump.
+	var incoming := {}
+	if plan.atlas:
+		for origin: int in plan.atlas.drops:
+			var landing := int(plan.atlas.drops[origin].x)
+			if not active.has(origin) or not active.has(landing): continue
+			gates[origin].append(landing)
+			incoming[landing] = origin
 	var price_offsets := PackedInt32Array()
 	var price_targets := PackedInt32Array()
 	var price_steps := PackedFloat64Array()
 	price_offsets.resize(points.size()+1)
 	for a in points.size():
 		price_offsets[a] = price_targets.size()
+		if incoming.has(a):
+			price_targets.append(incoming[a])
+			price_steps.append(points[a].distance_to(points[incoming[a]]))
 		for b: int in links[a]:
 			if a not in gates[b]: continue
 			price_targets.append(b)
@@ -341,6 +367,11 @@ func _destination(actor, node: int, quiet: bool) -> int:
 		var route: float = _cost[zone][node]
 		if route==INF: continue
 		var score := 12.0*_choice(actor,zone+730)-0.58*route
+		if plan.atlas:
+			var variety := 18.0 if actor.profile==ROAM else 13.0
+			score = variety*_choice(actor,zone+730)-0.34*route
+			if zone in actor.visits: score -= 7.0
+			if zone in actor.recent: score -= 5.0
 		if zone==actor.destination: score -= 15.0
 		if zone==actor.previous: score -= 11.0
 		# Prefer real junctions, not streets closed by a small population.
@@ -366,50 +397,54 @@ func place(actor, peers: Array) -> void:
 	var reverse := posmod(seed,2)==0
 	var shift := (0.36+0.38*_choice(actor,109,1))*(1.0 if _choice(actor,9,1)>0.26 else -1.0)
 	var offset := -shift if reverse else shift
-	var range_goal := 26.0 if actor.life==0 else lerpf(14.8,20.0,_choice(actor,21))
-	var fallback := posmod(seed,sockets.size())
-	var furthest := -1.0
-	var ranked := PackedVector4Array()
-	for j in sockets.size():
-		var i := posmod(seed+j,sockets.size())
-		var s := sockets[i]
-		var spot := s.p + s.normal*offset if s.shoulder else s.p
-		var nearest := INF
-		var traffic := 0.0
-		for p: Vector2 in live:
-			var d := spot.distance_squared_to(p)
-			nearest = minf(nearest,d)
-			if d<31.36: traffic += (1.0-d/31.36)*0.82
-		if nearest>furthest:
-			furthest = nearest
-			fallback = i
-		if nearest<SPAWN_ROOM*SPAWN_ROOM: continue
-		var base := minf(range_goal,sqrt(nearest))-0.023*j-traffic
-		if not s.shoulder: base -= 0.65
-		if actor.life>0 and spot.distance_squared_to(actor.pos)<72.0: base -= 4.0
-		if ranked.size()==SPAWN_CHOICES and base<=ranked[ranked.size()-1].z: continue
-		var entry := Vector4(spot.x,spot.y,base,i)
-		var at := ranked.size()
-		while at>0 and base>ranked[at-1].z: at -= 1
-		if at==ranked.size(): ranked.append(entry)
-		else: ranked.insert(at,entry)
-		if ranked.size()>SPAWN_CHOICES: ranked.resize(SPAWN_CHOICES)
-	var best := -INF
-	var initial := sockets[fallback]
-	# Bound ray checks to plausible candidates. Score exposure to all
-	# nearby live players, not only the nearest wall-hidden one.
-	for row: Vector4 in ranked:
-		var score := row.z
-		if score <= best: break
-		var spot := Vector2(row.x,row.y)
-		for p: Vector2 in live:
-			var distance := spot.distance_squared_to(p)
-			if distance>=SPAWN_SIGHT*SPAWN_SIGHT or not plan.clear(spot,p): continue
-			score -= 2.2+0.41*(SPAWN_SIGHT-sqrt(distance))
+	var initial: Socket
+	if plan.atlas:
+		initial = _arrival(actor,peers,offset)
+	else:
+		var range_goal := 26.0 if actor.life==0 else lerpf(14.8,20.0,_choice(actor,21))
+		var fallback := posmod(seed,sockets.size())
+		var furthest := -1.0
+		var ranked := PackedVector4Array()
+		for j in sockets.size():
+			var i := posmod(seed+j,sockets.size())
+			var s := sockets[i]
+			var spot := s.p + s.normal*offset if s.shoulder else s.p
+			var nearest := INF
+			var traffic := 0.0
+			for p: Vector2 in live:
+				var d := spot.distance_squared_to(p)
+				nearest = minf(nearest,d)
+				if d<31.36: traffic += (1.0-d/31.36)*0.82
+			if nearest>furthest:
+				furthest = nearest
+				fallback = i
+			if nearest<SPAWN_ROOM*SPAWN_ROOM: continue
+			var base := minf(range_goal,sqrt(nearest))-0.023*j-traffic
+			if not s.shoulder: base -= 0.65
+			if actor.life>0 and spot.distance_squared_to(actor.pos)<72.0: base -= 4.0
+			if ranked.size()==SPAWN_CHOICES and base<=ranked[ranked.size()-1].z: continue
+			var entry := Vector4(spot.x,spot.y,base,i)
+			var at := ranked.size()
+			while at>0 and base>ranked[at-1].z: at -= 1
+			if at==ranked.size(): ranked.append(entry)
+			else: ranked.insert(at,entry)
+			if ranked.size()>SPAWN_CHOICES: ranked.resize(SPAWN_CHOICES)
+		var best := -INF
+		initial = sockets[fallback]
+		# Bound ray checks to plausible candidates. Score exposure to all
+		# nearby live players, not only the nearest wall-hidden one.
+		for row: Vector4 in ranked:
+			var score := row.z
 			if score <= best: break
-		if score>best:
-			best = score
-			initial = sockets[int(row.w)]
+			var spot := Vector2(row.x,row.y)
+			for p: Vector2 in live:
+				var distance := spot.distance_squared_to(p)
+				if distance>=SPAWN_SIGHT*SPAWN_SIGHT or not plan.clear(spot,p): continue
+				score -= 2.2+0.41*(SPAWN_SIGHT-sqrt(distance))
+				if score <= best: break
+			if score>best:
+				best = score
+				initial = sockets[int(row.w)]
 	actor.life += 1
 	actor.offset = shift if initial.shoulder else 0.0
 	actor.origin = initial.b if reverse else initial.a
@@ -417,10 +452,22 @@ func place(actor, peers: Array) -> void:
 	var tangent := points[actor.origin].direction_to(points[actor.goal])
 	var normal := tangent.orthogonal()
 	actor.pos = initial.p + normal*actor.offset
+	if plan.atlas:
+		actor.airborne = false
+		actor.ground_y = plan.atlas.elevation(actor.pos,initial.height)
+		actor.starts.append(actor.pos)
+		if actor.starts.size()>4: actor.starts.pop_front()
+		_arrivals.append(actor.pos)
+		if _arrivals.size()>8: _arrivals.pop_front()
+		actor.stride_factor = 0.94+0.12*_choice(actor,960)
+		actor.progress_left = INF
+		actor.jam = 0.0
+		actor.leg_time = 0.0
 	actor.before = actor.pos
 	actor.yaw = tangent.angle()
 	actor.course = actor.yaw
 	actor.goal_offset = actor.offset
+	if plan.atlas: actor.goal_offset = clampf(actor.offset,-0.27,0.27)
 	actor.velocity = Vector2.ZERO
 	actor.hold = 0.0
 	actor.waited = 0.0
@@ -452,6 +499,9 @@ func _turn(actor,peers: Array) -> void:
 	actor.turn += 1
 	var options: Array = gates[here]
 	if options.is_empty(): return
+	if plan.atlas and here in districts:
+		actor.visits.append(here)
+		if actor.visits.size()>3: actor.visits.pop_front()
 	var old: int = actor.destination
 	var empty: bool = actor.waited>actor.reroute and options.size()>1
 	if here==old or not _cost.has(old) or empty:
@@ -468,6 +518,14 @@ func _turn(actor,peers: Array) -> void:
 		var preferred := -1
 		# Both endpoints of each directed sight check stay fixed for
 		# this choice. Keep its result only for this order of peers.
+		if plan.atlas and options.size()>1:
+			# Compute the shortest exit first. Candidate order must not
+			# decide whether a runner may avoid an immediate U-turn.
+			for exit_id: int in options:
+				var distance := points[here].distance_to(points[exit_id])+prices[exit_id]
+				if distance<direct:
+					direct = distance
+					preferred = exit_id
 		var checked := 0
 		var open := 0
 		for candidate: int in options:
@@ -478,9 +536,18 @@ func _turn(actor,peers: Array) -> void:
 				preferred = candidate
 			# Do not choose an absurd detour at the far end of a
 			# corridor. Other, comparably short paths get a real choice.
-			if through>prices[here]+5.0: continue
+			var window := 5.0
+			if plan.atlas:
+				window = 6.0 if actor.profile==PRESS else (14.0 if actor.profile==ROAM else 9.0)
+			if through>prices[here]+window and not (plan.atlas and options.size()>1 and from==preferred): continue
 			var penalty := 1.8 if actor.profile==PRESS else 4.1
+			if plan.atlas and actor.profile!=PRESS: penalty *= 1.95
 			var cost := through + _choice(actor,candidate)*penalty
+			if plan.atlas:
+				if candidate==from and options.size()>1: cost += 20.0
+				if candidate in actor.recent: cost += 4.3
+				if options.size()>1 and actor.profile==WAIT:
+					cost += minf(1.0, _lane_width(here,candidate))*2.4
 			if candidate==from: cost += 12.0
 			if candidate in actor.recent: cost += 6.0
 			if _bypass.has(candidate) and actor.profile!=PRESS: cost -= 1.86
@@ -497,17 +564,25 @@ func _turn(actor,peers: Array) -> void:
 					heading_ready = true
 				if heading.dot(other.velocity.normalized())<0.7: continue
 				if i>=63:
-					if plan.clear(actor.pos,other.pos): cost += 3.8
+					if _sees(actor,other): cost += 3.8
 					continue
 				var peer_bit := 1 << i
 				if (checked & peer_bit)==0:
 					checked |= peer_bit
-					if plan.clear(actor.pos,other.pos): open |= peer_bit
+					if _sees(actor,other): open |= peer_bit
 				if (open & peer_bit)!=0: cost += 3.8
 			if cost<least:
 				least = cost
 				chosen = candidate
 		if least==INF and preferred>=0: chosen = preferred
+	if plan.atlas and plan.atlas.drops.has(here) and chosen==int(plan.atlas.drops[here].x):
+		if _landing_free(actor,chosen,peers):
+			actor.airborne = true
+			actor.takeoff = actor.pos
+			actor.hold = 0.0
+		else:
+			chosen = from
+			actor.destination = -1
 	actor.recent.append(here)
 	if actor.recent.size()>5: actor.recent.pop_front()
 	var incoming := points[from].direction_to(points[here])
@@ -522,6 +597,13 @@ func _turn(actor,peers: Array) -> void:
 	if bend or _choice(actor,77)<0.18:
 		var side := 1.0 if _choice(actor,13)>0.34 else -1.0
 		actor.goal_offset = side*(0.30+0.47*_choice(actor,9))
+	if plan.atlas:
+		var width := _lane_width(here,chosen)
+		actor.goal_offset = clampf(actor.goal_offset,-width,width)
+		actor.leg_time = 0.0
+		actor.progress_left = INF
+		actor.jam = 0.0
+		if actor.airborne or options.size()<3 or gates[chosen].size()<2: return
 	if not bend or actor.lock>0 or actor.alert>0 or empty: return
 	var chance := 0.13 if actor.profile==PRESS else (0.32 if actor.profile==ROAM else 0.61)
 	if _choice(actor,16)<chance:
@@ -540,7 +622,7 @@ func _rejoin(actor,link: Vector2,step: float) -> Vector2:
 	for delta: Vector2 in [aim,here.direction_to(centre),link,aim.rotated(0.82*side),aim.rotated(-0.82*side)]:
 		if delta.length_squared()<0.1: continue
 		var point := here+delta*step
-		if plan.walkable(point,CLEARANCE): return point
+		if _clearance(actor,point): return point
 	return here
 
 # Never cross bodies in the middle of a step. An already advanced neighbour
@@ -580,6 +662,8 @@ func _permitted(actor,point: Vector2,peers: Array) -> bool:
 		if check.size()==1: return check[0]==1
 	for other in peers:
 		if actor==other or other.life==0 or other.down>0: continue
+		if plan.atlas and other.airborne and point.distance_squared_to(points[other.goal])<ROOM*ROOM and point.distance_to(points[other.goal])<actor.pos.distance_to(points[other.goal]): return false
+		if plan.atlas and absf(actor.ground_y-other.ground_y)>1.85: continue
 		var start: Vector2 = actor.before-other.before
 		if start.length_squared()>4.41: continue
 		var finish: Vector2 = point-other.pos
@@ -601,21 +685,70 @@ func _pass(actor,point: Vector2,peers: Array,side: Vector2) -> Vector2:
 	if shift>0.005:
 		for scale: float in [0.83,-0.65]:
 			var end := here+side*scale*shift
-			if plan.walkable(end,CLEARANCE) and _permitted(actor,end,peers): return end
+			if _clearance(actor,end) and _permitted(actor,end,peers): return end
 		for fraction: float in [0.65,0.28]:
 			var short := here.lerp(point,fraction)
-			if _permitted(actor,short,peers) and plan.walkable(short,CLEARANCE): return short
+			if _permitted(actor,short,peers) and _clearance(actor,short): return short
 	return here
 
+# Probe both feet once when an opponent is acquired. Reversals
+# depend on usable space, style and encounter, never on a hidden rival.
+func sidestep(actor, direction: Vector2) -> float:
+	var sign_x := 1.0 if _choice(actor,171+actor.meetings)>0.5 else -1.0
+	var side := direction.orthogonal()*sign_x
+	var reach := 0.95 if actor.profile==ROAM else 0.72
+	if _clearance(actor,actor.pos+side*reach): return sign_x
+	if _clearance(actor,actor.pos-side*reach): return -sign_x
+	return 0.0
+
+func _sees(a,b) -> bool:
+	if plan.atlas: return plan.atlas.sight(a.pos,a.ground_y,b.pos,b.ground_y)
+	return plan.clear(a.pos,b.pos)
+
+func _landing_free(actor,landing: int,peers: Array) -> bool:
+	for p in peers:
+		if p==actor or p.down>0 or not p.life: continue
+		if p.airborne and p.goal==landing: return false
+		if absf(p.ground_y-plan.atlas.levels[landing])<1.85 and p.pos.distance_squared_to(points[landing])<2.56: return false
+	return true
+
+func _drop(actor,dt: float) -> void:
+	var arc := float(plan.atlas.drops[actor.origin].y)
+	var duration := sqrt(2.0*arc/16.0)
+	actor.leg_time += dt
+	var t := minf(1.0,actor.leg_time/duration)
+	var next: Vector2 = actor.takeoff.lerp(points[actor.goal],t)
+	actor.velocity = (next-actor.pos)/dt
+	actor.course = actor.velocity.angle()
+	actor.pos = next
+	actor.ground_y = lerpf(plan.atlas.levels[actor.origin],plan.atlas.levels[actor.goal],t)+arc*t*(1.0-t)
+	if t>=1.0:
+		actor.airborne = false
+		actor.foot = true
+		actor.distance = 0.0
+		actor.offset = 0.0
+
 func walk(actor, peers: Array, dt: float) -> void:
+	if plan.atlas and actor.airborne:
+		_drop(actor,dt)
+		return
 	actor.waited += dt
 	actor.hold = maxf(0.0,actor.hold-dt)
 	actor.recover_for = maxf(0.0,actor.recover_for-dt)
 	actor.offset = move_toward(actor.offset,actor.goal_offset,1.36*dt)
 	var link := points[actor.origin].direction_to(points[actor.goal])
 	var target: Vector2 = points[actor.goal]+link.orthogonal()*actor.offset
-	if target.distance_squared_to(actor.pos)<0.56 or points[actor.goal].distance_squared_to(actor.pos)<0.26:
+	var reach := 0.56
+	if plan.atlas:
+		reach = 0.16 if actor.recover_for<=0.0 else 0.25
+		if plan.atlas.drops.has(actor.goal): reach = 0.05
+		if points[actor.goal].distance_squared_to(actor.pos)<1.9:
+			target = points[actor.goal]
+	if target.distance_squared_to(actor.pos)<reach or points[actor.goal].distance_squared_to(actor.pos)<minf(0.26,reach):
 		_turn(actor,peers)
+		if actor.airborne:
+			_drop(actor,dt)
+			return
 		link = points[actor.origin].direction_to(points[actor.goal])
 		target = points[actor.goal]+link.orthogonal()*actor.offset
 	var direction: Vector2 = actor.pos.direction_to(target)
@@ -640,7 +773,11 @@ func walk(actor, peers: Array, dt: float) -> void:
 			if actor==other or other.life==0 or other.down>0.0: continue
 			var difference: Vector2 = actor.pos-other.pos
 			var d := difference.length_squared()
-			if d>=4.0 or not plan.clear(actor.pos,other.pos): continue
+			if d>=4.0: continue
+			if plan.atlas:
+				if absf(actor.ground_y-other.ground_y)>1.85: continue
+				if not plan.atlas.sight(actor.pos,actor.ground_y,other.pos,other.ground_y): continue
+			elif not plan.clear(actor.pos,other.pos): continue
 			var side := difference.dot(perpendicular)
 			var behind := difference.dot(direction)<0.0
 			if behind and absf(side)<0.68: separation = minf(separation,0.42+0.14*d)
@@ -650,6 +787,15 @@ func walk(actor, peers: Array, dt: float) -> void:
 			bias += signf(side)*(4.0-d)*(0.32 if behind else 0.09)
 	var steer := (direction+perpendicular*clampf(bias,-1.2,1.2)).normalized()
 	var pace: float = actor.speed*(1.07 if actor.profile==PRESS else (0.90 if actor.profile==WAIT else 1.0))
+	if plan.atlas:
+		actor.leg_time += dt
+		var climb: float = plan.atlas.levels[actor.goal] - actor.ground_y
+		var grade := clampf(climb/maxf(0.6,actor.pos.distance_to(target)),-0.7,0.7)
+		pace *= actor.stride_factor * (1.0 - 0.35*maxf(0.0,grade))
+		# A runner takes a wider arc than a patient player approaching cover.
+		if actor.focus.is_empty() and actor.alert<=0 and actor.profile!=PRESS:
+			var wave := sin(actor.leg_time * (2.1 if actor.profile==ROAM else 1.45) + float(actor.salt%17))
+			steer = (steer+perpendicular*wave*0.19).normalized()
 	pace *= separation*lerpf(1.0,0.31,smoothstep(0.49,2.01,absf(turn)))
 	if not actor.focus.is_empty():
 		# Use the last perceived cue, not another actor's hidden position.
@@ -665,7 +811,7 @@ func walk(actor, peers: Array, dt: float) -> void:
 			steer = (steer.slide(to_cue.normalized())+side*0.68).normalized()
 			if steer.length_squared()<0.1: steer = perpendicular
 		var lateral: Vector2 = actor.pos+steer*maxf(0.8,dt*pace)
-		if not plan.walkable(lateral,CLEARANCE): steer = direction
+		if not _clearance(actor,lateral): steer = direction
 	elif actor.hold>0.0: pace = 0.0
 	elif actor.alert>0.0:
 		pace *= 0.74
@@ -675,11 +821,35 @@ func walk(actor, peers: Array, dt: float) -> void:
 	var drive: Vector2 = actor.velocity.move_toward(steer*pace,dt*(16.0 if pace<0.7 else 11.8))
 	var next: Vector2 = actor.pos+drive*dt
 	var recovering: bool = actor.recover_for>0.0 and actor.focus.is_empty()
-	if recovering or not plan.walkable(next,CLEARANCE):
+	if recovering or not _clearance(actor,next):
 		next = _rejoin(actor,link,minf(dt*pace,drive.length()*dt))
 	# Also detect circling against a wall while still taking small steps.
 	# A hold, turn, sighting or crowd pause is deliberate, not a jam.
 	next = _pass(actor,next,peers,perpendicular)
+	if plan.atlas:
+		var h := plan.atlas.step(actor.pos,next,actor.ground_y)
+		if h < -9.0:
+			next = actor.pos
+		else:
+			actor.ground_y = h
+		var left: float = points[actor.goal].distance_to(next)
+		if left+0.13<actor.progress_left:
+			actor.progress_left = left
+			actor.jam = 0.0
+		elif actor.focus.is_empty() and actor.hold<=0 and actor.lock<=0:
+			actor.jam += dt
+			if actor.jam>0.63:
+				actor.offset = 0.0
+				actor.goal_offset = 0.0
+				actor.recover_for = 0.5
+			if actor.jam>1.55+float(actor.salt%6)*0.08:
+				var avoid: int = actor.goal
+				actor.goal = actor.origin
+				actor.origin = avoid
+				actor.destination = -1
+				actor.jam = 0.0
+				actor.progress_left = INF
+				actor.retry = 0
 	var gained: float = actor.pos.distance_to(target)-next.distance_to(target)
 	if pace>1.0 and absf(turn)<0.84 and actor.focus.is_empty() and gained<0.035:
 		actor.stall += dt
@@ -689,7 +859,7 @@ func walk(actor, peers: Array, dt: float) -> void:
 			actor.stall = 0.0
 			actor.recover_for = 0.45
 			actor.retry += 1
-			if actor.retry>=3:
+			if actor.retry>=3 and not plan.atlas:
 				# Walk back along the physical edge and request another
 				# route at the junction, including after a roster shrink.
 				var blocked: int = actor.goal
@@ -722,7 +892,103 @@ func audible_bend(listener,other,max_distance: float) -> Vector2:
 			if a!=b and not b in links[a]: continue
 			var there: Vector2 = points[b]
 			var total: float = first+here.distance_to(there)+there.distance_to(other.pos)
-			if total<nearest and plan.clear(listener.pos,here) and plan.clear(there,other.pos):
-				nearest = total
-				anchor = here
+			if total>=nearest: continue
+			if plan.atlas:
+				if not plan.atlas.sight(listener.pos,listener.ground_y,here,plan.atlas.levels[a]): continue
+				if not plan.atlas.sight(there,plan.atlas.levels[b],other.pos,other.ground_y): continue
+			elif not plan.clear(listener.pos,here) or not plan.clear(there,other.pos): continue
+			nearest = total
+			anchor = here
 	return anchor
+
+# New sockets are baked into the same active circuit as its turns.
+# Never infer a deck from X/Z alone or place a player at a stair landing.
+func _street_slots(a: int,b: int,used: Dictionary) -> void:
+	var start := points[a]
+	var end := points[b]
+	var length := start.distance_to(end)
+	if length<1.6: return
+	var normal := start.direction_to(end).orthogonal()
+	var samples := maxi(1,roundi(length/2.95))
+	for j in samples:
+		var t := (j+0.5)/samples
+		var point := start.lerp(end,t)
+		var height := lerpf(plan.atlas.levels[a],plan.atlas.levels[b],t)
+		var ground := plan.atlas.elevation(point,height)
+		var radius := plan.atlas.room(point,height)
+		if radius<0.7 or absf(ground-height)>0.27: continue
+		var ahead := start.direction_to(end)*0.63
+		if absf(plan.atlas.elevation(point+ahead,height)-plan.atlas.elevation(point-ahead,height))>0.22: continue
+		var size := sockets.size()
+		_socket(sockets,used,point,a,b,normal,radius>=1.15)
+		if sockets.size()>size: sockets.back().height = ground
+
+# Keep the expensive sight pass bounded. Cheap physical exclusions apply
+# to every point, including replacements after a shrink of the roster.
+func _arrival(actor,peers: Array,offset: float) -> Socket:
+	var pool: Array[Vector4] = []
+	var alive := []
+	for p in peers:
+		if p!=actor and p.life>0 and p.down<=0: alive.append(p)
+	var closest := -1.0
+	var fallback := sockets[0]
+	for i in sockets.size():
+		var s := sockets[i]
+		var pos := s.p + s.normal*offset if s.shoulder else s.p
+		if s.shoulder:
+			var floor_y := plan.atlas.step(s.p,pos,s.height)
+			if absf(floor_y-s.height)>0.18: continue
+		var distance := 400.0
+		var load := 0.0
+		for other in alive:
+			var d := pos.distance_squared_to(other.pos) + pow(s.height-other.ground_y,2)
+			distance = minf(distance,d)
+			if d<64.0: load += 1.0-d/64.0
+		if distance>closest:
+			fallback = s
+			closest = distance
+		if distance<SPAWN_ROOM*SPAWN_ROOM: continue
+		# Nonuniform but reproducible starts. Remember the last four lives
+		# and the last few arrivals on the server, not just the death point.
+		var score := minf(13.0,sqrt(distance))*0.74 - load*1.35
+		score += _choice(actor,1301+i,1)*4.7
+		if actor.life>0:
+			score -= 7.0*maxf(0.0,1.0-pos.distance_squared_to(actor.pos)/144.0)
+		for p: Vector2 in actor.starts:
+			score -= 5.2*maxf(0.0,1.0-pos.distance_squared_to(p)/121.0)
+		for p: Vector2 in _arrivals:
+			score -= 2.4*maxf(0.0,1.0-pos.distance_squared_to(p)/36.0)
+		if pool.size()==18 and score<=pool.back().z: continue
+		var at := pool.size()
+		while at>0 and score>pool[at-1].z: at -= 1
+		pool.insert(at,Vector4(pos.x,pos.y,score,i))
+		if pool.size()>18: pool.pop_back()
+	var best := -INF
+	var chosen := fallback
+	for row in pool:
+		if row.z<=best: break
+		var s := sockets[int(row.w)]
+		var pos := Vector2(row.x,row.y)
+		var score := row.z
+		for other in alive:
+			var d := pos.distance_squared_to(other.pos)
+			if d>SPAWN_SIGHT*SPAWN_SIGHT: continue
+			if not plan.atlas.sight(pos,s.height,other.pos,other.ground_y): continue
+			var aimed := Vector2.from_angle(other.yaw).dot(other.pos.direction_to(pos))
+			score -= 4.0+(SPAWN_SIGHT-sqrt(d))*0.57+maxf(0.0,aimed)*4.8
+			if score<=best: break
+		if score>best:
+			best = score
+			chosen = s
+	return chosen
+
+func _clearance(actor,p: Vector2) -> bool:
+	if not plan.atlas: return plan.walkable(p,CLEARANCE)
+	return plan.atlas.step(actor.pos,p,actor.ground_y)>-9.0
+
+func _lane_width(a: int,b: int) -> float:
+	var room := 2.0
+	for t in [0.0,0.25,0.5,0.75,1.0]:
+		var height := lerpf(plan.atlas.levels[a],plan.atlas.levels[b],t)
+		room = minf(room,plan.atlas.room(points[a].lerp(points[b],t),height))
+	return clampf(room-0.48,0.0,0.72)

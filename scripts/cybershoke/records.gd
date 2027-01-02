@@ -314,7 +314,7 @@ static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=n
 				_dm_route_totals[metric]=int(_dm_route_totals.get(metric,0))+1
 			_dm_route_totals["scope_prunes"]=int(_dm_route_totals.get("scope_prunes",0))+1
 
-static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictionary = {},frontier: ScopePruneFrontier=null) -> void:
+static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictionary = {},frontier: ScopePruneFrontier=null,write_day: Variant=null) -> void:
 	if s.is_empty(): s=state(c)
 	# A record is an actual completed, sufficiently populated 15-minute window.
 	if int(p.get("sample_minutes",0))!=WINDOW or int(p.get("sample_density",0))<6*WINDOW: return
@@ -334,6 +334,8 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 	if arena:
 		# Daily minutes and K/D/HS already went through DailyProfile.dm once.
 		_store_best(DailyProfile.bucket(platform,key,day),"arena_best",r.duplicate())
+	elif write_day is Dictionary:
+		DailyProfile.update_dm_best(write_day,r)
 	else:
 		DailyProfile.dm_best(s,key,day,r)
 	_store_best(s["records"],key,r)

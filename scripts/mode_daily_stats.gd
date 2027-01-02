@@ -60,7 +60,11 @@ static func report(state: Dictionary,id: String,day: int,period: int) -> Diction
 	return {"days":result,"since":int(book.get("since",0))}
 
 static func dm(state: Dictionary,id: String,day: int,weapon: String,count: Array,minutes: int) -> void:
-	var entry := bucket(state,id,day)
+	add_dm(bucket(state,id,day),weapon,count,minutes)
+
+# One writable date obtained after copy-on-write. This reference is valid
+# only for the synchronous publication of this participant's combat row.
+static func add_dm(entry: Dictionary,weapon: String,count: Array,minutes: int) -> void:
 	var weapons: Dictionary = entry.get("weapons",{})
 	var values: Array = weapons.get(weapon,[0,0,0,0])
 	values[0] += minutes
@@ -69,7 +73,9 @@ static func dm(state: Dictionary,id: String,day: int,weapon: String,count: Array
 	entry["weapons"] = weapons
 
 static func dm_best(state: Dictionary,id: String,day: int,record: Dictionary) -> void:
-	var entry := bucket(state,id,day)
+	update_dm_best(bucket(state,id,day),record)
+
+static func update_dm_best(entry: Dictionary,record: Dictionary) -> void:
 	var best: Dictionary = entry.get("best",{})
 	if best.is_empty() or int(record["k"])>int(best["k"]):
 		entry["best"] = record.duplicate()

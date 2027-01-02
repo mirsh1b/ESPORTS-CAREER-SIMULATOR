@@ -305,12 +305,13 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 			record = p.duplicate(false)
 			record.weapon = _live.setup().weapon
 		_record_npc_combat(s,record,fresh,minutes,combat_day,ledger,offset+10 if stride>=18 else -1)
+		var entry:=DailyProfile.bucket(s,str(p["id"]),combat_day)
 		if stride==22 and ledger[offset+18]>=0:
-			var entry:=DailyProfile.bucket(s,p.id,combat_day)
 			var values: Array=entry.weapons[record.weapon]
 			for k in 4: values[k]=int(ledger[offset+18+k])
 		else:
-			DailyProfile.dm(s,str(p["id"]),combat_day,str(record["weapon"]),fresh,minutes)
+			DailyProfile.add_dm(entry,str(record["weapon"]),fresh,minutes)
+		var write_day: Variant=entry if shared_dm_inputs and detached and not connected else null
 		if p["id"]!="you" or connected:
 			var rank_sample: Array=ranking.get(p["id"],_RANK_NO_CONTACTS if int(count[0])+int(count[1])==0 else _EMPTY_ROWS)
 			var eligible: bool = (not posted or _live.occupancy>=6) and not Moderation.banned(c,str(p["id"]),combat_day)
@@ -327,7 +328,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 				p.sample_d=int(ledger[offset+7])
 				p.sample_hs=int(ledger[offset+9])
 				if p.sample_minutes==WINDOW:
-					Records._score(c,p,index,end,s,frontier)
+					Records._score(c,p,index,end,s,frontier,write_day)
 					_reset_sample(p)
 			else:
 				_reset_sample(p)
@@ -347,7 +348,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 				p["sample_d"] = int(p["sample_d"])+int(count[1])
 				p["sample_hs"] = int(p["sample_hs"])+int(count[2])
 				if int(p["sample_minutes"])==WINDOW:
-					Records._score(c,p,index,end,s,frontier)
+					Records._score(c,p,index,end,s,frontier,write_day)
 					_reset_sample(p)
 			else:
 				_reset_sample(p)

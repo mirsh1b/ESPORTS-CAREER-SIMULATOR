@@ -24,8 +24,10 @@ func _run() -> void:
 	var path:="user://qa_daily_%d.json"%Time.get_ticks_usec()
 	save.save_path=path
 	assert(save.queue_autosave(c))
-	Daily.dm(dm,"p",365,"AK-47",[2,0,1],10)
-	Daily.dm_best(dm,"p",365,{"k":11})
+	var writable:=Daily.bucket(dm,"p",365)
+	Daily.add_dm(writable,"AK-47",[2,0,1],10)
+	Daily.update_dm_best(writable,{"k":11})
+	assert(a.cybershoke.profile_days.p.days["365"].best.k==9 and writable.best.k==11)
 	Daily.duel(aim,"p",365,"AWP",false,1550)
 	Daily.cup(aim,"p",365,true,12)
 	c.other[0].a=2

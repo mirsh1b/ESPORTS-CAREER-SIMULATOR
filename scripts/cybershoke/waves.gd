@@ -112,7 +112,7 @@ static func advance(c: Dictionary,start: int,minutes: int,excluded: Array = [],d
 # Server N rolls while the coordinator prepares N+1. Commit in map order,
 # overlapping later rolls with earlier publication. Even on pause or close
 # every submitted handle must be joined before the calendar can resume.
-static func _finish_idle_wave(c: Dictionary,s: Dictionary,stop: int,wave: Dictionary,tree: SceneTree,settled: Dictionary) -> void:
+static func _finish_idle_wave(c: Dictionary,s: Dictionary,stop: int,wave: Dictionary,tree: SceneTree,settled: Dictionary,frame: Variant=null) -> void:
 	var measure:=_dm_measure_on_coordinator()
 	if measure:
 		_dm_route_totals["pool_waves"]=int(_dm_route_totals.get("pool_waves",0))+1
@@ -138,12 +138,15 @@ static func _finish_idle_wave(c: Dictionary,s: Dictionary,stop: int,wave: Dictio
 		if measure: _record_time("serial_us" if job.is_empty() else "publish_us",publish_start)
 		s["servers"][index]["last"]=stop
 		# As in the serial path, yield only between complete servers.
-		if Time.get_ticks_usec()-publish_start>=4000:
+		# Several individually short publications plus preparation can
+		# exhaust a single clock frame. Only yield after a complete server.
+		var now:=Time.get_ticks_usec()
+		if now-publish_start>=4000 or (frame!=null and now>=frame.scan_deadline()):
 			await tree.process_frame
 
 # Independent script-combat waves use the common CPU pool during gameplay.
 # Native/CUDA remains opt-in; callers without a calendar boundary stay synchronous.
-static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: SceneTree,samples: Variant=null,settled: Dictionary={}) -> bool:
+static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: SceneTree,samples: Variant=null,settled: Dictionary={},frame: Variant=null) -> bool:
 	# Native CPU and CUDA are independent routes. advance_cooperative has
 	# already required explicit opt-in for native DM pools; unavailable
 	# CUDA must not disable that CPU experiment. Both use the same frozen
@@ -163,9 +166,10 @@ static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: Sce
 	if pipeline:
 		if _dm_measure_on_coordinator():
 			_dm_route_totals["idle_waves"]=int(_dm_route_totals.get("idle_waves",0))+1
-		if Time.get_ticks_usec()-prepare_us>=4000:
+		var ready:=Time.get_ticks_usec()
+		if ready-prepare_us>=4000 or (frame!=null and ready>=frame.scan_deadline()):
 			await tree.process_frame
-		await _finish_idle_wave(c,s,stop,wave,tree,settled)
+		await _finish_idle_wave(c,s,stop,wave,tree,settled,frame)
 		return true
 	var contexts: Array=[]
 	if CombatKernel.cuda_wave_enabled():
@@ -205,13 +209,17 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 	var allow_parallel:=parallel_setting!="0" and (not CombatKernel.native_dm_enabled or parallel_setting=="1")
 	var budget_started:=Time.get_ticks_usec()
 	var roster_tree:=tree if dispatch!=null and dispatch.idle_dm else null
+	var frame: Variant=dispatch.frame if shared_dm_inputs and roster_tree!=null and "frame" in dispatch else null
 	# Identity guards for the immediate roster refresh only. No cached
 	# attribute values or availability decisions survive a calendar step.
 	var settled: Dictionary={}
 	var end := start+maxi(0,minutes)
 	while cursor<end:
 		var sync_start_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
-		await Roster._sync_roster(c,cursor,excluded,true,dispatch,roster_tree,settled)
+		# The entry point already normalized the state. Only the very first
+		# synchronous handoff can borrow it. Re-read on every later boundary.
+		var initial: Variant=s if shared_dm_inputs and cursor==start else null
+		await Roster._sync_roster(c,cursor,excluded,true,dispatch,roster_tree,settled,initial)
 		settled.clear()
 		_record_time("sync_start_us",sync_start_us)
 		occupied.merge(s["ids"])
@@ -239,7 +247,7 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 			if dispatch!=null and dispatch.idle_dm:
 				# Resume directly on a boundary even without earlier warm-up ticks.
 				samples=dispatch.aim.dm_samples if dispatch.aim.dm_sample_end==stop else {}
-			var pooled:=await _cooperative_dm_wave(c,s,stop,tree,samples,settled)
+			var pooled:=await _cooperative_dm_wave(c,s,stop,tree,samples,settled,frame)
 			_record_time("wave_us",started)
 			if pooled:
 				cursor=stop

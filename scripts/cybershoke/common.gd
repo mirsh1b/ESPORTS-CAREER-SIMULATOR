@@ -277,6 +277,7 @@ const _ARRIVAL_GOAL_FIELDS := ["started","target","base","completed","last_progr
 # Only an idle calendar transaction may suspend a roster scan. Direct
 # callers (including generation) always finish in the calling stack.
 const ROSTER_SLICE_US := 7000
+static var shared_dm_inputs:=OS.get_environment("NR_LEGACY_DM")!="1"
 
 # A deterministic individual rhythm. Only actual combat advances warm-up;
 # short reconnects retain exposure and breaks gradually cool it down.

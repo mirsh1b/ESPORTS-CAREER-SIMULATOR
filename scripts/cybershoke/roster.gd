@@ -83,9 +83,9 @@ static func _camp_routes(base: Array,camps: Dictionary,slots: Dictionary) -> Arr
 		routes[dest].insert(routes[dest].bsearch(slot),slot)
 	return routes
 
-static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: bool,dispatch: Variant,tree: SceneTree,settled: Dictionary=EMPTY_RECORD) -> void:
+static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: bool,dispatch: Variant,tree: SceneTree,settled: Dictionary=EMPTY_RECORD,normalized: Variant=null) -> void:
 	var slice_start:=Time.get_ticks_usec() if tree!=null else 0
-	var s := Records.state(c)
+	var s: Dictionary=normalized if normalized is Dictionary and is_same(normalized,c.get("cybershoke")) else Records.state(c)
 	var bucket := floori(float(at)/WINDOW)
 	# A cooperative calendar step can publish the next roster before it
 	# publishes the public clock. Never let an old view rewind that roster
@@ -94,7 +94,15 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	var day := floori(float(at)/1440.0)+1
 	CareerDM.sync_awards(c,s,day)
 	var minute := posmod(at,1440)
-	var shared: Variant=dispatch.room_members(c) if dispatch is Object and dispatch.has_method("room_members") else null
+	# Borrow the clock's verified owner set. It may have hundreds of LIVE
+	# players. Never add DM-only exclusions to that sealed dictionary.
+	var shared: Variant=null
+	if dispatch is Object:
+		if shared_dm_inputs and dispatch.has_method("room_snapshot"):
+			var snapshot: Dictionary=dispatch.room_snapshot(c)
+			shared=snapshot.get("owners")
+		elif dispatch.has_method("room_members"):
+			shared=dispatch.room_members(c)
 	var live_owners: Dictionary=shared if shared!=null else Rules.live_owners(c)
 	# No aliasing write on the common empty-exclusions path. Every boundary
 	# still re-reads current owners before touching or publishing a roster.
@@ -103,6 +111,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	var same_bucket := int(s["bucket"]) == bucket
 	var busy_index: Variant = Activity.faceit_busy_index(c,live_owners) if use_busy_index and not same_bucket else null
 	var forbidden := live_owners
+	if not excluded.is_empty() and shared!=null and shared_dm_inputs: forbidden=live_owners.duplicate()
 	for id in excluded:
 		forbidden[str(id)] = true
 	# Apply the reservation before retention, native batches and same-bucket
@@ -110,6 +119,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	for slot in Slots.on_day(c,day):
 		var span:=Slots.span(slot)
 		if minute<span.x or minute>=span.y: continue
+		if shared!=null and shared_dm_inputs and is_same(forbidden,live_owners): forbidden=live_owners.duplicate()
 		for team in slot.teams:
 			if team.has("backup_id"): forbidden[team.backup_id]=true
 			for id in team.roles:
@@ -232,6 +242,10 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 		var quarter: int=(minute%60)/WINDOW
 		if snapshot.get("dm",[]).size()>quarter and snapshot.get("ids")==dispatch.aim.ids:
 			scheduled=snapshot.dm[quarter]
+	# Guards are borrowed only during an uninterrupted scan. A server may
+	# finish on a different frame. Never reuse guards after such a switch.
+	var scan: SharedQueue._ScanInputs
+	var scan_frame:=-1
 	for index in range(MAPS.size()):
 		var server: Dictionary = s["servers"][index]
 		var player_here := not active.is_empty() and int(active.get("server",-1))==index
@@ -246,7 +260,12 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 		var retained:=PackedFloat64Array()
 		var occupants: Array=server["rows"]
 		if indexed and indexed_busy and tree!=null and SimBatch.enabled and SimBatch.world and SimBatch.clock_batches and occupants.size()>=4 and minute>=0 and minute<1440 and (minute<1140 or minute>=1260):
-			var guards: Array=SharedQueue._scan_inputs(c,day,minute,false).guards
+			if not shared_dm_inputs or scan_frame!=Engine.get_process_frames():
+				scan=SharedQueue._scan_inputs(c,day,minute,false)
+				scan_frame=Engine.get_process_frames()
+			# Retention reverses the live exclusion. Admission below still
+			# needs the original DM IDs, so never overwrite the shared packet.
+			var guards: Array=scan.guards.duplicate()
 			if not guards.is_empty():
 				# DM occupants block FACEIT. For retention the exclusion is reversed.
 				guards[4]=busy_index
@@ -316,7 +335,12 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 			# the first matching slot at/after it, then wrap in the same order.
 			var route: Array=routes[index]
 			var route_cursor := route.bsearch(offset)
-			var presence=SharedQueue._scan_inputs(c,day,minute,false) if SimBatch.world and indexed_busy else null
+			var presence: SharedQueue._ScanInputs
+			if SimBatch.world and indexed_busy:
+				if not shared_dm_inputs or scan_frame!=Engine.get_process_frames():
+					scan=SharedQueue._scan_inputs(c,day,minute,false)
+					scan_frame=Engine.get_process_frames()
+				presence=scan
 			var decisions:=PackedFloat64Array()
 			if scheduled.size()!=population and SimBatch.world and route.size()>=16 and rows.size()<fill_target:
 				decisions=SimBatch.run(players,[SimBatch.DRAWS,route,day,bucket])
@@ -340,7 +364,10 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 						if rows.size()>=fill_target: break
 					slice_start=await _roster_checkpoint(tree,slice_start)
 					last=0 # discard speculative decisions on every yield
-					if presence!=null: presence=SharedQueue._scan_inputs(c,day,minute,false)
+					if presence!=null:
+						scan=SharedQueue._scan_inputs(c,day,minute,false)
+						scan_frame=Engine.get_process_frames()
+						presence=scan
 					paid_accounts=c.get("skin_market",EMPTY_RECORD).get("npc",EMPTY_RECORD)
 				# Camp priority is a separate pass. Keep its ordinary second
 				# chance at the same wrapped slot and re-read mutable state.

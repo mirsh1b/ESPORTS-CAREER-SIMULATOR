@@ -224,5 +224,15 @@ func _ready() -> void:
 			if not sent or not success:
 				get_tree().quit(4)
 				return
+		# Decode the actual checkpoint after the timers. JSON decoding can
+		# normalize number types. Compare the restored digests across builds.
+		var restored:=SaveManager._read(SaveManager.save_path)
+		var digest:=WorldDigest.calculate(restored) if not restored.is_empty() else ""
+		if digest.is_empty() or restored.get("faceit_players",[]).size()!=career.faceit_players.size() \
+				or restored.get("live_faceit",{}).get("completed_rounds")!=live.completed_rounds:
+			push_error("Checkpoint readback failed")
+			get_tree().quit(6)
+			return
+		print("SAVE_DISK_DIGEST ",digest)
 	print("WORLD_PASS")
 	get_tree().quit()

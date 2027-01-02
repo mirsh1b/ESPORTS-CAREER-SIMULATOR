@@ -7,6 +7,8 @@ const ClubBadge=preload("res://scripts/professional_club_badge.gd")
 const ClubNames=preload("res://scripts/game_data.gd")
 const Art=preload("res://scripts/visual_assets.gd")
 const Format=preload("res://scripts/match_score_rules.gd")
+const Broadcast=preload("res://scripts/matchroom_broadcast.gd")
+const Outcome=preload("res://scripts/match_round_outcome.gd")
 const RU=preload("res://scripts/interface/ru.gd").RU
 const ScoreFont=preload("res://assets/ui/title_arena/fonts/barlow/BarlowCondensed_700Bold_Italic.ttf")
 const RED:=Color("#ff9090")
@@ -47,24 +49,24 @@ static func _player(ui,parent: Control,p: Dictionary,id: String,px: int,avatar: 
 	parent.add_child(link)
 	return link
 
-static func _mark(line: Control,team: Dictionary,side: int,px: int) -> void:
+static func _mark(line: Control,team: Dictionary,side: int,px: int,tint: Color) -> void:
 	var tag:=str(team.get("tag",""))
 	if tag.is_empty():
-		K.icon(line,"A" if side==0 else "B",px,K.tint(side))
+		K.icon(line,"A" if side==0 else "B",px,tint)
 	else:
 		var logo:=Art.view(Art.logo(tag),Vector2(px,px))
 		logo.size_flags_vertical=SHRINK
 		line.add_child(logo)
 
-static func _team_title(ui,parent: Control,team: Dictionary,side: int,px: int,right: bool=false) -> void:
+static func _team_title(ui,parent: Control,team: Dictionary,tint: Color,px: int,right: bool=false) -> void:
 	var tag:=str(team.get("tag",""))
 	var title:=str(team.get("name",tag))
 	var align:=HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
 	if tag.is_empty():
-		K.txt(parent,title,px,K.tint(side),true,true,0,align)
+		K.txt(parent,title,px,tint,true,true,0,align)
 		return
 	var link: Button=ui._button(ClubNames.club_display_name(title),Callable(ui,"_open_club_page").bind(tag),false)
-	_bare(link,px,K.tint(side))
+	_bare(link,px,tint)
 	link.alignment=align
 	link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
 	link.tooltip_text="Страница команды откроется после завершения активной операции" if link.disabled else title+" · Открыть страницу команды"
@@ -74,14 +76,15 @@ static func _identity(ui,line: Control,team: Dictionary,side: int,ours: bool,ct:
 	var block:=K.row(line,18)
 	block.size_flags_vertical=SHRINK
 	var size:=68 if compact else 90
-	if side==1: _mark(block,team,side,size)
+	var tint:=Broadcast.AWAY if ct else Broadcast.HOME
+	if side==1: _mark(block,team,side,size,tint)
 	var info:=K.column(block,7)
 	info.size_flags_vertical=SHRINK
-	_team_title(ui,info,team,side,24 if compact else 34,side==0)
+	_team_title(ui,info,team,tint,24 if compact else 34,side==0)
 	var label:="ВАША КОМАНДА" if ours else "СОПЕРНИК"
 	var sub:=K.txt(info,label+"    /    "+("CT  ·  ЗАЩИТА" if ct else "T  ·  АТАКА"),14 if compact else 17,K.MID,true)
 	sub.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT if side==0 else HORIZONTAL_ALIGNMENT_LEFT
-	if side==0: _mark(block,team,side,size)
+	if side==0: _mark(block,team,side,size,tint)
 
 static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stage: String,ct: bool,compact: bool) -> void:
 	var banner:=K.panel(parent,K.PANEL)
@@ -95,15 +98,16 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 		bg.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		bg.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		banner.add_child(bg)
-	K.gradient(banner,[Color("#612b15ad"),Color("#291e1ed0"),Color("#08111ee6"),Color("#102636d0"),Color("#104761ba")],[0,.24,.5,.76,1])
+	var colors:=PackedColorArray([Color("#612b15ad"),Color("#291e1ed0"),Color("#08111ee6"),Color("#102636d0"),Color("#104761ba")])
+	if ct: colors.reverse()
+	K.gradient(banner,colors,[0,.24,.5,.76,1])
 	var line:=K.row(K.margin(banner,24,14),16)
 	var own:=int(session.get("human_side",0))
 	_identity(ui,line,_team_data(result,session,0),0,own==0,ct,compact)
 	var center:=K.column(line,-2)
 	center.size_flags_horizontal=SHRINK
 	center.custom_minimum_size.x=238 if compact else 320
-	# Club fixtures announce each round before play; the popup updates after play.
-	var round_no:=int(stage.get_slice("ROUND ",1)) if stage.begins_with("LIVE · ROUND ") else int(result.rounds.size())
+	var round_no:=_round_number(result,stage)
 	var phase:="РАУНД %02d"%round_no
 	var ink:=K.GOLD
 	match stage:
@@ -116,7 +120,9 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 			ink=K.LIME if won else RED
 		_:
 			if stage.begins_with("HALFTIME"): phase="СМЕНА СТОРОН"
-			elif stage.begins_with("OVERTIME"): phase="ОВЕРТАЙМ  /  СМЕНА СТОРОН"
+			elif stage.begins_with("OVERTIME"):
+				phase="ОВЕРТАЙМ"
+				if result.rounds.size()>Format.regulation(Format.version_of(result)): phase+="  /  СМЕНА СТОРОН"
 			elif round_no>Format.regulation(Format.version_of(result)): phase="ОТ   /   "+phase
 	K.txt(center,phase,18,ink,true,false,0,CENTER)
 	var score:=K.txt(center,"%d  :  %d"%[result.our_score,result.enemy_score],84 if compact else 100,K.FG,true,false,0,CENTER)
@@ -155,18 +161,22 @@ static func _team_data(result: Dictionary,session: Dictionary,side: int) -> Dict
 		return {"tag":tag,"name":tag if not tag.is_empty() else ("Команда A" if side==0 else "Команда B")}
 	return meta
 
+static func _round_number(result: Dictionary,stage: String) -> int:
+	# Club fixtures announce a round before play and repeat its number after play.
+	if stage.begins_with("LIVE · ROUND "): return int(stage.get_slice("ROUND ",1))
+	var completed:=int(result.rounds.size())
+	if stage.begins_with("HALFTIME") or stage.begins_with("OVERTIME"): return completed+1
+	return maxi(1,completed)
+
 static func _team_zero_is_ct(result: Dictionary,session: Dictionary,stage: String) -> bool:
 	var rounds: Array=result.get("rounds",[])
+	var index:=_round_number(result,stage)-1
+	if index>=0 and index<rounds.size():
+		var recorded:=str(rounds[index].get("side",""))
+		if recorded in ["CT","T"]: return recorded=="CT"
 	var simulator: Variant=session.get("simulator",null)
 	var starts_ct:=bool(simulator.starts_ct) if simulator!=null else false
-	if stage=="FINAL" and not rounds.is_empty():
-		var last_round: Dictionary=rounds.back()
-		var recorded_side:=str(last_round.get("side",""))
-		if recorded_side=="CT": return true
-		if recorded_side=="T": return false
-		return Format.ct_side(starts_ct,maxi(0,rounds.size()-1),Format.version_of(result))
-	# For live/halftime/overtime views, show the side of the next round.
-	return Format.ct_side(starts_ct,rounds.size(),Format.version_of(result))
+	return Format.ct_side(starts_ct,maxi(0,index),Format.version_of(result))
 
 static func _side_caption(team_zero_ct: bool,side: int) -> String:
 	var team_is_ct:=team_zero_ct if side==0 else not team_zero_ct
@@ -180,8 +190,7 @@ static func _player_role_caption(player: Dictionary) -> String:
 	var role:=_role_name(player)
 	return role+"  ·  OVR "+str(int(player.get("ovr",0))) if str(player.get("id",""))=="you" else role
 
-# The two team colours follow the scoreboard throughout the map. CT/T changes
-# sides at the half, so keep the actual side in the tooltip for each round.
+# History keeps the winning side of each round even when the teams switch.
 static func _timeline(parent: Control,result: Dictionary,width: float) -> void:
 	var rounds: Array=result.rounds
 	var half:=Format.half(Format.version_of(result))
@@ -201,7 +210,7 @@ static func _timeline(parent: Control,result: Dictionary,width: float) -> void:
 			var i:=n+j
 			var played:=i<rounds.size()
 			var entry: Dictionary=rounds[i] if played else {}
-			var tint:=K.tint(0 if entry.get("winner")=="YOU" else 1) if played else K.MUTED
+			var tint:=Broadcast.round_tint(entry,played)
 			var tile:=K.panel(row,Color("#111c2a").blend(Color(tint,0.18 if played else 0.02)))
 			var col:=K.column(tile,2)
 			K.rule(col,tint if played else K.EDGE,4)
@@ -210,7 +219,8 @@ static func _timeline(parent: Control,result: Dictionary,width: float) -> void:
 			if played:
 				var scores:="%d:%d"%[entry.our_score,entry.enemy_score]
 				K.txt(col,scores,16,K.FG,true,false,0,CENTER).custom_minimum_size.y=25
-				tile.tooltip_text="Раунд %d   ·   %s   ·   %s   ·   %s"%[i+1,scores,entry.get("side",""),_round_reason(str(entry.get("reason","")))]
+				var outcome:=Outcome.read(entry)
+				tile.tooltip_text="Раунд %d   ·   %s   ·   %s   ·   %s"%[i+1,scores,outcome.side,outcome.caption]
 			else:
 				K.txt(col,"·",16,Color("#536174"),true,false,0,CENTER).custom_minimum_size.y=25
 		n+=length
@@ -294,7 +304,7 @@ static func _role_and_rank(ui,row: Control,identity: Control,player: Dictionary,
 
 static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary,side: int,stage: String,totals: Dictionary,team_zero_ct: bool,compact: bool=false) -> void:
 	var team:=_team_data(result,session,side)
-	var tint:=K.tint(side)
+	var tint:=Broadcast.team_tint(side,team_zero_ct)
 	var tag:=str(team.get("tag",""))
 	var box:=K.column(parent,0)
 	box.name="ProLiveTeamHome" if side==0 else "ProLiveTeamAway"
@@ -302,8 +312,8 @@ static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary
 	var header:=K.panel(box,K.PANEL.blend(Color(tint,.08)))
 	var top:=K.row(K.margin(header,16,0),12)
 	top.custom_minimum_size.y=58
-	_mark(top,team,side,34)
-	_team_title(ui,top,team,side,22)
+	_mark(top,team,side,34,tint)
+	_team_title(ui,top,team,tint,22)
 	if session.get("human_side",-1)==side:
 		K.txt(top,"ВЫ",15,K.LIME,true)
 	K.txt(top,_side_caption(team_zero_ct,side),15,K.MID,true)
@@ -385,11 +395,11 @@ static func _event_action(line: Control,event: Dictionary) -> void:
 		K.txt(body,ACTIONS[kind],15,K.MID,true)
 	if hs: K.txt(body,"HS",15,K.GOLD,true)
 
-static func _event(ui,grid: Control,board: Array,event: Dictionary,number: int) -> void:
+static func _event(ui,grid: Control,board: Array,event: Dictionary,number: int,round_entry: Dictionary) -> void:
 	var actor: Dictionary=board[int(event.actor)]
 	var target:=int(event.get("target",-1))
 	var has_target:=target>=0 and target<board.size()
-	var tint:=K.tint(int(actor.get("team",0)))
+	var tint:=Broadcast.recorded_team_tint(round_entry,int(actor.get("team",0)))
 	var line:=K.row(K.margin(K.panel(grid,K.ROW),12,0),7)
 	line.custom_minimum_size.y=47
 	K.txt(line,"%02d"%number,14,K.MUTED,true,false,24)
@@ -398,7 +408,7 @@ static func _event(ui,grid: Control,board: Array,event: Dictionary,number: int) 
 	if has_target:
 		K.icon(line,"next",14,K.MUTED)
 		var other: Dictionary=board[target]
-		_player(ui,line,other,"ProLiveKillTarget_%d_"%number,16,30,K.tint(int(other.get("team",1))))
+		_player(ui,line,other,"ProLiveKillTarget_%d_"%number,16,30,Broadcast.recorded_team_tint(round_entry,int(other.get("team",1))))
 	else:
 		K.txt(line,"",15,K.MID,false,true)
 
@@ -415,8 +425,9 @@ static func _killfeed(ui,parent: Control,result: Dictionary,session: Dictionary,
 	var winner:=0 if last.winner=="YOU" else 1
 	var team:=_team_data(result,session,winner)
 	K.txt(heading,"Раунд %02d"%rounds.size(),22,K.FG,true)
-	K.icon(heading,"check",20,K.tint(winner))
-	K.txt(heading,str(team.name),20,K.tint(winner),true,true)
+	var tint:=Broadcast.recorded_team_tint(last,winner)
+	K.icon(heading,"check",20,tint)
+	K.txt(heading,str(team.name),20,tint,true,true)
 	var details:=_round_reason(str(last.get("reason","")))
 	if not str(last.get("site","")).is_empty(): details+="   ·   Сайт "+str(last.site)
 	var alive: Array=last.get("alive_counts",[])
@@ -431,13 +442,14 @@ static func _killfeed(ui,parent: Control,result: Dictionary,session: Dictionary,
 	for raw in last.get("events",[]):
 		if not raw is Dictionary or not ACTIONS.has(raw.get("type","")): continue
 		var actor:=int(raw.get("actor",-1))
-		if actor>=0 and actor<board.size(): _event(ui,grid,board,raw,grid.get_child_count()+1)
+		if actor>=0 and actor<board.size(): _event(ui,grid,board,raw,grid.get_child_count()+1,last)
 
-static func _mvp(ui,parent: Control,result: Dictionary,session: Dictionary) -> void:
+static func _mvp(ui,parent: Control,result: Dictionary,session: Dictionary,team_zero_ct: bool) -> void:
 	var board: Array=result.scoreboard
 	if board.is_empty(): return
 	var p: Dictionary=board[clampi(int(result.get("mvp_index",0)),0,board.size()-1)]
-	var team:=_team_data(result,session,int(p.get("team",0)))
+	var side:=int(p.get("team",0))
+	var team:=_team_data(result,session,side)
 	var won: bool=bool(result.won)==(int(session.get("human_side",0))==0)
 	var vals:=_numbers(p,result.rounds.size(),0)
 	var wrap:=K.column(K.margin(K.panel(parent,Color("#241f1c")),18,6),4)
@@ -446,7 +458,7 @@ static func _mvp(ui,parent: Control,result: Dictionary,session: Dictionary) -> v
 	K.icon(line,"star",26,K.GOLD)
 	K.txt(line,"ИГРОК КАРТЫ" if int(session.get("best_of",1))>1 else "ИГРОК МАТЧА",16,K.GOLD,true)
 	_player(ui,line,p,"ProLiveMVPProfile",21,42,K.FG).name="ProLiveMVPProfile"
-	_team_title(ui,line,team,int(p.get("team",0)),17)
+	_team_title(ui,line,team,Broadcast.team_tint(side,team_zero_ct),17)
 	if parent.get_viewport_rect().size.x<1500: line=K.row(wrap,16)
 	K.txt(line,"%s     /     %s K/D/A     /     %s ADR     /     %s KAST"%[_role_name(p),vals[0],vals[1],vals[2]],16,K.MID,true)
 	K.txt(line,vals[6]+" RTG",20,K.GOLD,true)
@@ -479,5 +491,5 @@ static func _render(ui,parent: Control,session: Dictionary,stage: String) -> voi
 	var compact:=width<1830 and width>=1440 or width<920
 	for side in 2:
 		_team_card(ui,teams,result,session,side,stage,totals,ct,compact)
-	if stage=="FINAL": _mvp(ui,root,result,session)
+	if stage=="FINAL": _mvp(ui,root,result,session,ct)
 	_killfeed(ui,root,result,session,width)

@@ -137,13 +137,38 @@ func test_launch_files() -> void:
 			assert(FileAccess.open(ok.path,FileAccess.READ_WRITE)==null)
 		Supervisor.discard(ok.process)
 		assert(not FileAccess.file_exists(session+".started"))
+		# No pipe available. The tracked fallback takes unquoted individual
+		# arguments and only the files that passed the portable verification.
+		var failed_session:=ProjectSettings.globalize_path("user://launch-tests/no-worker")
+		var direct:=Supervisor.prepare_launch(data,log_path,true,failed_session,0,true,{"pid":-1})
+		assert(direct.verdict=="ok" and direct.process.is_empty() and not direct.locked)
+		var args: PackedStringArray=direct.fallback_args
+		assert(args[0]=="--log-file" and args[1]==log_path)
+		assert("--headless" in args and "Dummy" in args and not "--rendering-method" in args)
+		assert(("--main-pack" in args)==(not standalone))
+		if not standalone: assert(args[3]==U.launch_paths(data)["NextRound.pck"])
+		var gl:=Supervisor.prepare_launch(data,log_path,false,"",0,true)
+		assert("gl_compatibility" in gl.fallback_args and "opengl3" in gl.fallback_args)
 		# Tamper with the same number of bytes, including the separate PCK.
 		var other:=fixture("5" if standalone else "6","test")
 		other["standalone"]=standalone
 		var name:="NextRound.exe" if standalone else "NextRound.pck"
 		put(U.directory(other).path_join(name),("FAIL"+name).to_utf8_buffer())
 		assert(Supervisor.prepare_launch(other,log_path,true,session,0,false).verdict=="corrupt")
+		var rejected:=Supervisor.prepare_launch(other,log_path,true,failed_session,0,false,{"pid":-1})
+		assert(rejected.verdict=="corrupt" and not rejected.has("fallback_args"))
 		assert(not FileAccess.file_exists(session+".started"))
+	var app:=preload("res://launcher.gd").new()
+	app.direct_health="user://launch-tests/ready.health"
+	app.game_pid=42
+	put(app.direct_health,"PID: 420\nStage: Menu ready\n".to_utf8_buffer())
+	assert(not app._launch_ready())
+	put(app.direct_health,"PID: 42\nStage: Autoload\n".to_utf8_buffer())
+	assert(not app._launch_ready())
+	put(app.direct_health,"PID: 42\nStage: Menu ready\n".to_utf8_buffer())
+	assert(app._launch_ready())
+	app.free()
+	print("PASS: verified fallback without supervisor and PID-bound readiness")
 	print("PASS: full launch checks reject same-size EXE and PCK corruption before approval")
 
 func _initialize() -> void:

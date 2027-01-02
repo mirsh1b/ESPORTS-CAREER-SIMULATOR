@@ -126,6 +126,9 @@ func _launch_ready() -> bool:
 	if not scene.launch_session.is_empty():
 		var marker := State.WindowsGameProcess.read(scene.launch_session+".ready")
 		return scene.native_game_pid>0 and int(marker.get("pid",-1))==scene.native_game_pid and not str(marker.get("source","")).is_empty()
+	if not scene.direct_health.is_empty() and FileAccess.file_exists(scene.direct_health):
+		var report:=FileAccess.get_file_as_string(scene.direct_health)
+		return report.begins_with("PID: %d\n"%scene.game_pid) and report.contains("\nStage: Menu ready\n")
 	return FileAccess.file_exists(State.GAME_LOG) and FileAccess.get_file_as_string(State.GAME_LOG).contains("MENU READY:")
 
 func _cancel_launch(target: int) -> void:
@@ -228,8 +231,8 @@ func launch_installed(force_direct: bool=false,resume: bool=false) -> void:
 		scene.refresh()
 		return
 	prepared["resume"]=resume
-	scene.game_pid=scene._start_game(prepared)
-	if scene.game_pid<=0:
+	scene.game_pid=await scene._start_game(prepared)
+	if scene.game_pid<=0 and prepared.process.is_empty():
 		var opened := await _direct_start_verified(path)
 		scene.launching=false
 		if opened:
@@ -246,6 +249,6 @@ func launch_installed(force_direct: bool=false,resume: bool=false) -> void:
 		scene.direct_launch_offered=true
 		scene.status.text="Не удалось запустить EXE"
 		scene.details.text="Открой папку игры или нажми «Логи»"
-		scene.log_download("Запуск: OS.create_process вернул %d · %s"%[scene.game_pid,path])
+		scene.log_download("Запуск: процесс игры не создан · "+path)
 		scene.show_download_log()
 	scene.refresh()

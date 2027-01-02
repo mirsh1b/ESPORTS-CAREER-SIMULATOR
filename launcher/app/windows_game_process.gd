@@ -161,16 +161,21 @@ static func _powershell() -> Dictionary:
 	var encoded:=Marshalls.raw_to_base64(supervisor_script().to_utf16_buffer())
 	return OS.execute_with_pipe(shell,PackedStringArray(["-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-EncodedCommand",encoded]),false)
 
+static func game_args(log_path: String,pack: String,headless: bool,compatibility: bool) -> PackedStringArray:
+	var args:=PackedStringArray(["--log-file",log_path])
+	if not pack.is_empty(): args.append_array(["--main-pack",pack])
+	if headless: args.append_array(["--headless","--audio-driver","Dummy","--max-fps","60"])
+	elif compatibility: args.append_array(["--rendering-method","gl_compatibility","--rendering-driver","opengl3"])
+	return args
+
 static func command(path: String,log_path: String,standalone: bool,headless: bool,session: String,practice_pid: int=0,compatibility: bool=false,pack_path: String="") -> Dictionary:
 	var native_log:=log_path.replace("/", "\\")
-	var args:='--log-file "'+native_log+'"'
 	var pack:=""
 	if not standalone:
 		pack=(pack_path if not pack_path.is_empty() else path.get_basename()+".pck").replace("/", "\\")
-		args+=' --main-pack "'+pack+'"'
-	if headless: args+=" --headless --max-fps 60"
-	elif compatibility: args+=" --rendering-method gl_compatibility --rendering-driver opengl3"
-	return {"exe":path.replace("/","\\"),"pack":pack,"log":native_log,"arguments":args,
+	# Only the supervisors take a single Windows command line.
+	var args:=game_args('"'+native_log+'"','"'+pack+'"' if not pack.is_empty() else "",headless,compatibility)
+	return {"exe":path.replace("/","\\"),"pack":pack,"log":native_log,"arguments":" ".join(args),
 		"headless":headless,"practice":practice_pid==OS.get_process_id() and not headless,
 		"session":session,"apartments":true}
 
@@ -234,11 +239,25 @@ static func prepare_launch(manifest: Dictionary, log_path: String, headless: boo
 	if not accepted:
 		discard(process)
 		return {"verdict":"corrupt"}
-	return {"verdict":"ok","path":paths["NextRound.exe"],"process":process,"locked":reply.begins_with("sha256|")}
+	var prepared:={"verdict":"ok","path":paths["NextRound.exe"],"process":process,"locked":reply.begins_with("sha256|")}
+	# No approval was sent. Only a fresh full portable hash check can reach
+	# this branch. Keep the exact PCK alias checked above, even on legacy installs.
+	if process.is_empty():
+		prepared["fallback_args"]=game_args(log_path,paths.get("NextRound.pck",""),headless,compatibility)
+	return prepared
 
 static func discard(process: Dictionary) -> void:
 	var pid := int(process.get("pid",-1))
 	if pid>0 and OS.is_process_running(pid): OS.kill(pid)
+
+static func create_tracked(path: String,args: PackedStringArray,health: String) -> int:
+	# Unlike shell_open, a tracked child inherits our CPU-only environment.
+	# A practice grant can only be issued by the supervisor.
+	OS.unset_environment("FTL_DM_ONCE")
+	OS.set_environment("NR_GAME_STARTUP_REPORT",health)
+	var pid:=OS.create_process(path,args)
+	OS.unset_environment("NR_GAME_STARTUP_REPORT")
+	return pid
 
 static func start(process: Dictionary,resume: bool=false) -> int:
 	var pid := int(process.get("pid",-1))

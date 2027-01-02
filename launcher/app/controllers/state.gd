@@ -76,6 +76,7 @@ var recovery_button: Button
 const LAUNCH_SLOW_MS := 15000
 var launch_worker: Thread
 var launch_session := ""
+var direct_health := ""
 var _practice_login := false
 var native_game_pid := -1
 var migration_worker: Thread

@@ -253,7 +253,7 @@ func _asset_url(m: Dictionary, name: String) -> String:
 func _open_external(path: String) -> int:
 	return OS.shell_open(path)
 
-# The tracked PID belongs to the supervisor; the game PID is diagnostic only.
+# With a supervisor we track its PID. Without one Godot owns the game process.
 func _launch_task(manifest: Dictionary, direct: bool) -> Callable:
 	launch_session=""
 	if not direct and OS.get_name()=="Windows":
@@ -269,11 +269,40 @@ func _launch_task(manifest: Dictionary, direct: bool) -> Callable:
 	return Callable(WindowsGameProcess,"prepare_launch").bind(manifest,ProjectSettings.globalize_path(GAME_LOG),DisplayServer.get_name()=="headless",launch_session,practice_pid,compatibility,standby)
 
 func _start_game(prepared: Dictionary) -> int:
-	var pid := WindowsGameProcess.start(prepared["process"],prepared.get("resume",false))
-	if pid<=0:
+	if prepared.get("verdict")!="ok": return -1
+	if not prepared.process.is_empty():
+		var supervisor_pid:=WindowsGameProcess.start(prepared.process,prepared.get("resume",false))
+		if supervisor_pid>0: return supervisor_pid
+		# Never retry an ambiguous approval: a child could already exist.
 		WindowsGameProcess.cleanup(launch_session)
 		launch_session=""
-		log_download("Запуск: не удалось создать Windows-посредник")
+		log_download("Запуск: не удалось передать подтверждение посреднику")
+		return -1
+	WindowsGameProcess.cleanup(launch_session)
+	launch_session=""
+	if OS.get_name()!="Windows" or not prepared.has("fallback_args"): return -1
+	if OS.get_environment("NR_CUDA_MODE")!="off":
+		log_download("Запуск: не удалось подтвердить режим CPU")
+		return -1
+	var args: PackedStringArray=prepared.fallback_args.duplicate()
+	if prepared.get("resume",false): args.append_array(["--","--ecs-continue-last"])
+	log_download("Запуск: посредник Windows недоступен · прямой запуск проверенной игры в режиме CPU")
+	# Windows may hold the game log open until exit. Match the private
+	# startup report to the exact PID returned by Godot, as the worker does.
+	direct_health=ProjectSettings.globalize_path("user://direct-%d-%d.health"%[OS.get_process_id(),Time.get_ticks_usec()])
+	launch_worker=Thread.new()
+	var err:=launch_worker.start(Callable(WindowsGameProcess,"create_tracked").bind(prepared.path,args,direct_health))
+	if err!=OK:
+		launch_worker=null
+		direct_health=""
+		log_download("Запуск: ошибка создания потока запуска %d"%err)
+		return -1
+	while launch_worker.is_alive(): await get_tree().process_frame
+	var pid:=int(launch_worker.wait_to_finish())
+	launch_worker=null
+	if pid<=0:
+		direct_health=""
+		log_download("Запуск: OS.create_process вернул %d · %s"%[pid,prepared.path])
 	return pid
 
 func _read_native_start() -> void:
@@ -481,6 +510,7 @@ func _process(_delta: float) -> void:
 			_read_native_start()
 			if not game_ready and _launch_ready():
 				var ready_source := str(WindowsGameProcess.read(launch_session+".ready").get("source","game-log")) if not launch_session.is_empty() else "game-log"
+				if not direct_health.is_empty() and FileAccess.file_exists(direct_health): ready_source="direct-health"
 				_mark_game_ready(ready_source)
 			elif _slow_launch():
 				status.text="Игра ещё загружается…"
@@ -498,6 +528,9 @@ func _process(_delta: float) -> void:
 			var was_ready := game_ready
 			var was_cancelled := launch_cancelled
 			var supervised := not launch_session.is_empty()
+			if not direct_health.is_empty():
+				DirAccess.remove_absolute(direct_health)
+				direct_health=""
 			var end_record := WindowsGameProcess.read(launch_session+".ended") if supervised else {}
 			if supervised:
 				was_cancelled=bool(end_record.get("cancelled",false))

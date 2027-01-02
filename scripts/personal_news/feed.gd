@@ -251,7 +251,7 @@ static func _filter_menu(ui,parent: Control,id: String,caption: String,keys: Arr
 	menu.text=(_short_filter(ui,selected) if selected in keys else caption)+"  ▾"
 	menu.tooltip_text=_category(ui,selected) if selected in keys else caption
 	menu.focus_mode=Control.FOCUS_ALL
-	Media._compact_action(menu,selected in keys)
+	Media._filter_action(menu,selected in keys)
 	parent.add_child(menu)
 	var popup := menu.get_popup()
 	for i in range(keys.size()):

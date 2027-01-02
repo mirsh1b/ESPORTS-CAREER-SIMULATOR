@@ -74,10 +74,23 @@ func _run() -> void:
 		Inbox.state(c)["bonds"][id]={"trust":75,"tension":0}
 		if not id in social["friends"]: social["friends"].append(id)
 		D.bond(social,id)["trust"]=75
+	# A private group also requires mutual LINK contacts between both NPCs.
+	for i in 2:
+		var owner: String=ids[i]
+		var peer: String=ids[1-i]
+		assert(Inbox.send(c,peer,"Привет из LINK",owner))
+		Inbox.mark_read(c,owner,peer)
+		Inbox.state(c,owner).bonds[peer]={"trust":70,"tension":0}
+	for i in 2:
+		assert(Inbox._save_known_npc_contact(c,Inbox.state(c,ids[i]),ids[i],ids[1-i],14060))
 	var by_id := {}
 	for p in people: by_id[p["id"]]=p
 	var job := Batch.job([World.player_profile(c)]+people.slice(0,4),people.slice(4,9),"MIRAGE",142)
 	job["lobby"]["party_groups"]=[["you"]+ids]
+	# Freeze the same account identities for both matches of the planned session.
+	job.lobby._identity_at_start={}
+	for id in ids:
+		job.lobby._identity_at_start[id]={"slot":id,"operator_id":id,"owner_id":id,"account_uid":"faceit_primary_"+id}
 	var result := Sim.new().simulate_match(c,"MIRAGE",142,job["lobby"])
 	var key := "group:npc:"+str(ids).sha256_text().left(24)
 	var first := ""
@@ -111,6 +124,8 @@ func _run() -> void:
 	action.get_popup().id_pressed.emit(1)
 	assert(G.message_by_seq(c,key,seq)["reaction"]=="+1")
 	action=game.find_child("LinkGroupMessageActions_%d"%seq,true,false) as MenuButton
+	assert(action.get_popup().is_item_checked(action.get_popup().get_item_index(1)))
+	assert(not action.get_popup().is_item_checked(action.get_popup().get_item_index(2)))
 	action.get_popup().id_pressed.emit(0)
 	var input := game.find_child("LinkGroupInput",true,false) as LineEdit
 	input.text="GG, хорошая карта!"
@@ -138,12 +153,12 @@ func _run() -> void:
 	var offer := {"tag":"NAVI","expires":expires}
 	contract["invitations"].append(offer)
 	mail.send(c,"living-ui-trial","TRIAL","NAVI","TRIAL_INVITE","","NAVI",expires,-1,offer)
-	game.call("_set_social_tab","PARTNERS")
+	game.call("_set_social_tab","LINK_HQ")
 	var opportunities := game.find_child("LinkHQCareerMail",true,false) as Button
 	assert(opportunities!=null and opportunities.text.contains("(1)"))
 	await _shot("link_living_hq.png")
 	contract["invitations"].erase(offer)
-	game.call("_set_social_tab","PARTNERS")
+	game.call("_set_social_tab","LINK_HQ")
 	opportunities=game.find_child("LinkHQCareerMail",true,false) as Button
 	assert(opportunities!=null and opportunities.text.contains("(0)"))
 	opportunities.pressed.emit()

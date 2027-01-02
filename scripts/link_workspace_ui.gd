@@ -140,6 +140,49 @@ static func action(b: Button, primary: bool=false, icon_key: String="", width: i
 	b.end_bulk_theme_override()
 	return b
 
+static func menu_style(popup: PopupMenu) -> void:
+	popup.add_theme_font_override("font",REGULAR)
+	popup.add_theme_font_size_override("font_size",21)
+	popup.add_theme_constant_override("v_separation",16)
+	popup.add_theme_constant_override("h_separation",10)
+	popup.add_theme_color_override("font_color",TEXT)
+	popup.add_theme_color_override("font_hover_color",Color.WHITE)
+	popup.add_theme_stylebox_override("panel",box(LIFT,LINE,12,9,10))
+	popup.add_theme_stylebox_override("hover",box(PICK,ACCENT,8,5,7))
+
+static func message_action(button: Button) -> void:
+	action(button)
+	button.size_flags_horizontal=Control.SIZE_SHRINK_END
+	button.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	button.clip_text=false
+	button.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	if button is MenuButton:
+		button.text="Ещё  ▾"
+		button.flat=false
+		button.tooltip_text="Действия с сообщением"
+		button.accessibility_name=button.tooltip_text
+		menu_style(button.get_popup())
+	else:
+		button.add_theme_color_override("font_color",ACCENT)
+		button.add_theme_stylebox_override("normal",box(Color.TRANSPARENT,Color.TRANSPARENT,12,8))
+
+static func quote_style(bar: HBoxContainer, preview: Label, clear: Button) -> void:
+	bar.add_theme_constant_override("separation",10)
+	bar.move_child(glyph(bar,"MESSAGES",22,ACCENT),0)
+	preview.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	preview.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	preview.clip_text=false
+	preview.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	preview.max_lines_visible=2
+	preview.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	preview.mouse_filter=Control.MOUSE_FILTER_PASS
+	preview.add_theme_color_override("font_color",ACCENT)
+	clear.text="Отменить"
+	clear.tooltip_text="Отменить ответ"
+	clear.size_flags_horizontal=Control.SIZE_SHRINK_END
+	clear.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	action(clear)
+
 # A filter only changes visible controls. No page rebuild or message-read
 # watermark is triggered by checking another segment.
 static func tabs(parent: Control, prefix: String, choices: Array, current: String, change: Callable, small: bool=false) -> HBoxContainer:

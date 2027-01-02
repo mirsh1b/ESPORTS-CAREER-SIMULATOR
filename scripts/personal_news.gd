@@ -14,10 +14,10 @@ static func build(ui,parent: Control) -> void:
 	var filter := str(ui.get_meta("news_filter","FRONT"))
 	if not filter in Data.TOPICS+["ALL","PERSONAL","CONTACTS","SCENE","UPDATES","SAVED","UNREAD","ARCHIVE"]: filter="FRONT"
 	var navigation := Media._surface(root,"NewsCompactNavigation",Desk.SURFACE,Desk.LINE,8,7)
-	var tools := Media._flow(navigation,"NewsFilterToolbar",5,4)
+	var tools := Media._flow(navigation,"NewsFilterToolbar",8,6)
 	var front: Button=ui._button(_t(ui,"Главное","Top stories"),func(): Feed._choose_filter(ui,"FRONT"),filter=="FRONT")
 	front.name="NewsFilter_FRONT"
-	Media._compact_action(front,filter=="FRONT")
+	Media._filter_action(front,filter=="FRONT")
 	tools.add_child(front)
 	var direct_topics := width>=880.0
 	if not direct_topics: Feed._filter_menu(ui,tools,"TOPIC",_t(ui,"Темы","Topics"),TOPIC_FILTERS,filter)
@@ -30,7 +30,7 @@ static func build(ui,parent: Control) -> void:
 	search.tooltip_text = _t(ui,"Поиск по всем сохранённым событиям категории, включая архив.","Search all retained stories in this category, including archive.")
 	search.max_length = 80
 	search.text = query
-	search.custom_minimum_size=Vector2(154,30)
+	search.custom_minimum_size=Vector2(154,42)
 	search.add_theme_font_size_override("font_size",UI.TextReadability.CONTROL_TEXT)
 	search.add_theme_stylebox_override("normal",Desk.box(Desk.BG,Desk.LINE,8,3,7))
 	search.add_theme_stylebox_override("focus",Desk.box(Desk.BG,Desk.ACCENT,8,3,7))
@@ -52,15 +52,15 @@ static func build(ui,parent: Control) -> void:
 	var search_button: Button = ui._button(_t(ui,"Найти","Find"),func(): submit.call(search.text),false)
 	search_button.name = "NewsSearchSubmit"
 	search_button.set_meta("relay_fit_caption",true)
-	Media._compact_action(search_button)
+	Media._filter_action(search_button)
 	search_group.add_child(search_button)
 	if not query.is_empty():
 		var clear: Button = ui._button("×",func(): submit.call(""),false)
 		clear.name="NewsSearchClear"
-		clear.custom_minimum_size.x=30
+		clear.custom_minimum_size.x=42
 		clear.tooltip_text=_t(ui,"Очистить поиск","Clear search")
 		clear.accessibility_name=clear.tooltip_text
-		Media._compact_action(clear)
+		Media._filter_action(clear)
 		search_group.add_child(clear)
 	var periods := [0,1,7,30,90]
 	var period := int(ui.get_meta("news_period",0))
@@ -71,7 +71,7 @@ static func build(ui,parent: Control) -> void:
 	for days in periods:
 		range_menu.add_item(_t(ui,"За всё время","All time") if days==0 else (_t(ui,"Сегодня","Today") if days==1 else _t(ui,"За %d дней","Last %d days")%days))
 	range_menu.select(periods.find(period))
-	Media._compact_action(range_menu)
+	Media._filter_action(range_menu)
 	tools.add_child(range_menu)
 	range_menu.item_selected.connect(func(index: int):
 		ui.set_meta("news_period",periods[index])
@@ -91,7 +91,7 @@ static func build(ui,parent: Control) -> void:
 			var title := _t(ui,"Все записи","All posts") if item=="ALL" else (_t(ui,"Личные записи","Personal posts") if item=="PERSONAL" else _post_kind(ui,item))
 			post_menu.add_item(title)
 		post_menu.select(kinds.find(kind))
-		Media._compact_action(post_menu)
+		Media._filter_action(post_menu)
 		tools.add_child(post_menu)
 		post_menu.item_selected.connect(func(index: int):
 			ui.set_meta("news_post_kind",kinds[index])
@@ -100,13 +100,13 @@ static func build(ui,parent: Control) -> void:
 			ui._show_page("NEWS"))
 		if kind!="ALL": predicate=_post_filter.bind(ui,query,kind)
 	if direct_topics:
-		var tabs := Media._flow(navigation,"NewsTopicTabs",5,4)
+		var tabs := Media._flow(navigation,"NewsTopicTabs",8,6)
 		var heading := Media._type(ui,tabs,_t(ui,"ТЕМЫ","TOPICS"),12,Desk.DIM,true)
 		heading.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		for key in TOPIC_FILTERS:
 			var topic_button: Button=ui._button(Feed._short_filter(ui,key),Feed._choose_filter.bind(ui,key),filter==key)
 			topic_button.name="NewsFilter_"+key
-			Media._compact_action(topic_button,filter==key)
+			Media._filter_action(topic_button,filter==key)
 			topic_button.tooltip_text=_category(ui,key)
 			tabs.add_child(topic_button)
 	var author_id := str(ui.get_meta("news_author","")) if filter=="STREAMERS" else ""
@@ -132,9 +132,7 @@ static func build(ui,parent: Control) -> void:
 		var calendar: Button=ui._button("Календарь",Callable(ui,"_open_career_page").bind("CALENDAR"),false)
 		calendar.name="LinkNewsCalendar"
 		calendar.tooltip_text="Открыть календарь карьеры"
-		Media._compact_action(calendar)
-		calendar.clip_text=false
-		calendar.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		Media._filter_action(calendar)
 		tools.add_child(calendar)
 		calendar.disabled=ui.match_busy or ui.activity_busy or ui.planner_running
 	var context := Media._surface(root,"NewsSummaryFrame",Desk.WELL,Desk.LINE,8,4)
@@ -150,12 +148,12 @@ static func build(ui,parent: Control) -> void:
 		var author_chip: Button=ui._button(author_name+"  ×",Media._clear_author.bind(ui),false)
 		author_chip.name="NewsAuthorFilter"
 		author_chip.tooltip_text=_t(ui,"Вернуться ко всем стримерам","Return to all streamers")
-		Media._compact_action(author_chip,true)
+		Media._filter_action(author_chip,true)
 		summary.add_child(author_chip)
 	if filter=="STREAMERS":
 		var directory: Button=ui._button(_t(ui,"Аудитория стримеров","Streamer audience"),Media._open_audience.bind(ui),false)
 		directory.name="NewsAudienceDirectory"
-		Media._compact_action(directory)
+		Media._filter_action(directory)
 		summary.add_child(directory)
 	var read_all: Button = ui._button(_t(ui,"Прочитать страницу","Mark page read"),func():
 		Data.mark_read(ui.career,visible)
@@ -164,9 +162,7 @@ static func build(ui,parent: Control) -> void:
 	read_all.name="NewsReadAll"
 	read_all.tooltip_text=_t(ui,"Отметить прочитанными события только на этой странице","Mark as read only the stories on this page")
 	read_all.disabled=rows.is_empty() or ui.match_busy or ui.activity_busy or ui.planner_running
-	Media._compact_action(read_all)
-	read_all.clip_text=false
-	read_all.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	Media._filter_action(read_all)
 	summary.add_child(read_all)
 	Media._type(ui,context,Feed._section_note(ui,filter),13,Desk.DIM,false,true)
 	var notice := str(ui.get_meta("news_notice",""))

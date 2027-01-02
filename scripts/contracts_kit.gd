@@ -146,12 +146,24 @@ static func figure(ui,parent: Control,title: String,value: String,tint: Color=SK
 static func cash(amount: int) -> String:
 	return ("−" if amount<0 else "")+"$"+Portal.Kit.grouped(absi(amount))
 
+static func style_popup(popup: PopupMenu) -> void:
+	popup.add_theme_font_override("font",Portal.Kit.REG)
+	popup.add_theme_font_size_override("font_size",21)
+	popup.add_theme_constant_override("v_separation",16)
+	popup.add_theme_stylebox_override("panel",Portal.surface(PAPER,EDGE,12))
+	popup.add_theme_stylebox_override("hover",Portal.surface(Color("#284661"),SKY,6))
+
 static func picker(parent: Control,titles: Array,selected: int,tip: String,cb: Callable) -> OptionButton:
 	var field:=OptionButton.new()
-	field.custom_minimum_size.y=30
+	field.custom_minimum_size.y=46
 	field.tooltip_text=tip
 	field.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	field.add_theme_font_size_override("font_size",14)
+	field.add_theme_font_override("font",Portal.Kit.REG)
+	field.add_theme_font_size_override("font_size",19)
+	field.add_theme_stylebox_override("normal",Portal.surface(DEEP,EDGE,8))
+	field.add_theme_stylebox_override("hover",Portal.surface(PAPER,SKY,8))
+	field.add_theme_stylebox_override("pressed",Portal.surface(PAPER,SKY,8))
+	style_popup(field.get_popup())
 	for title in titles: field.add_item(str(title))
 	field.select(clampi(selected,0,titles.size()-1))
 	field.item_selected.connect(cb)

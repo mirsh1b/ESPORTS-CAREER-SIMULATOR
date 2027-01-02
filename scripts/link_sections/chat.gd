@@ -60,15 +60,19 @@ static func relay_row(ui, parent: Control, title: String, sub: String, mark: Str
 	var inset := MarginContainer.new()
 	b.add_child(inset)
 	inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for edge in ["left","right"]: inset.add_theme_constant_override("margin_"+edge,10)
+	for edge in ["left","right"]: inset.add_theme_constant_override("margin_"+edge,6)
 	for edge in ["top","bottom"]: inset.add_theme_constant_override("margin_"+edge,5)
-	var row := Desk.h(inset,9)
-	emblem(row,mark,Desk.ACCENT,40)
+	var row := Desk.h(inset,6)
+	emblem(row,mark,Desk.ACCENT,36)
 	var copy := Desk.v(row,2)
 	copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var heading:=Desk.line(copy,title,16,Desk.TEXT)
 	heading.add_theme_font_override("font",heading_font(copy.get_theme_default_font()))
 	var detail:=Desk.line(copy,sub,14,Desk.DIM)
+	for line in [heading,detail]:
+		line.clip_text=false
+		line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		line.max_lines_visible=2
 	detail.name="RelayRowDetail"
 	detail.visible=not sub.is_empty()
 	_pass_match_content(inset)
@@ -451,9 +455,7 @@ static func general(ui, body: Control, s: Dictionary, group: String, joined: boo
 		sync_quote.call()
 		replies.text_changed.emit(replies.text)
 		replies.grab_focus(),Desk.ACCENT)
-	clear.tooltip_text="Отменить ответ"
-	clear.size_flags_horizontal=Control.SIZE_SHRINK_END
-	Desk.action(clear,false,"",36,true)
+	Desk.quote_style(quote_bar,quote_copy,clear)
 	var private_social: Dictionary=s
 	var observer=load("res://scripts/chat_read_visibility.gd").attach(ui,history,func(serials: Array) -> Dictionary:
 		var changed:=Channels.mark_visible(ui.career,group,serials,int(load("res://scripts/chat_read_visibility.gd").stamp(ui.career)))
@@ -501,16 +503,10 @@ static func general(ui, body: Control, s: Dictionary, group: String, joined: boo
 			reply.size_flags_horizontal=Control.SIZE_SHRINK_END
 			reply.disabled=not can_write
 			reply.tooltip_text="Обратиться к автору в этом канале"
-			reply.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-			reply.add_theme_font_size_override("font_size",14)
-			reply.custom_minimum_size.y=26
+			Desk.message_action(reply)
 		var more:=MenuButton.new()
 		more.name="LinkPublicMore_%d"%int(msg.get("public_seq",0))
-		more.text="···"
-		more.tooltip_text="Действия с сообщением"
-		more.accessibility_name=more.tooltip_text
-		more.flat=true
-		more.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		Desk.message_action(more)
 		foot.add_child(more)
 		more.get_popup().add_item("Скопировать текст",0)
 		more.get_popup().id_pressed.connect(func(choice):

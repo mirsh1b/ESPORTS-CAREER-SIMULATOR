@@ -203,7 +203,8 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 		var quote := G.message_by_seq(ui.career,selected,int(quote_drafts.get(selected,0)))
 		reply_preview.visible=not quote.is_empty()
 		if quote.is_empty(): quote_drafts.erase(selected); ui.set_meta("LinkGroupQuotes",quote_drafts)
-		preview.text=S.loc(ui,"Ответ: ","Reply: ")+str(quote.get("name",""))+" · "+C.message(quote,ui.ui_language).left(80)
+		preview.text=S.loc(ui,"Ответ: ","Reply: ")+str(quote.get("name",""))+" · "+C.message(quote,ui.ui_language)
+		preview.tooltip_text=preview.text
 
 	var scroll := ScrollContainer.new()
 	scroll.name="LinkGroupHistory"
@@ -285,21 +286,20 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 				var field:=body.find_child("LinkGroupInput",true,false) as LineEdit
 				if field!=null: field.grab_focus()
 			var reply:=S.button(ui,foot,"Ответить",start_reply,TINT)
-			reply.size_flags_horizontal=Control.SIZE_SHRINK_END
-			reply.custom_minimum_size.y=26
-			reply.add_theme_font_size_override("font_size",14)
-			reply.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+			Desk.message_action(reply)
 			var actions:=MenuButton.new()
 			actions.name="LinkGroupMessageActions_%d"%seq
-			actions.text="···"
-			actions.tooltip_text="Действия с сообщением"
-			actions.accessibility_name=actions.tooltip_text
 			actions.disabled=busy(ui)
-			actions.flat=true
+			Desk.message_action(actions)
 			foot.add_child(actions)
-			actions.get_popup().add_item("Ответить",0)
-			actions.get_popup().add_item("+1",1)
-			actions.get_popup().add_item("GG",2)
+			var popup:=actions.get_popup()
+			popup.add_item("Ответить",0)
+			for reaction in ["+1","GG"]:
+				var chosen: bool=msg.get("reaction","")==reaction
+				var caption: String="Поддержать" if reaction=="+1" else "Хорошая игра"
+				var index:=popup.item_count
+				popup.add_check_item(("Убрать реакцию" if chosen else caption)+"  ·  "+reaction,index)
+				popup.set_item_checked(index,chosen)
 			actions.get_popup().id_pressed.connect(func(choice):
 				if busy(ui): return
 				if choice==0: start_reply.call()
@@ -324,12 +324,9 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	S.remember_chat_scroll(ui,scroll,"group:"+selected)
 	S.divider(body)
 	body.add_child(reply_preview)
-	preview.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	preview.clip_text=true
-	preview.add_theme_color_override("font_color",TINT)
 	reply_preview.add_child(preview)
-	clear_quote.text="×"
 	reply_preview.add_child(clear_quote)
+	Desk.quote_style(reply_preview,preview,clear_quote)
 	clear_quote.pressed.connect(func(): quote_drafts.erase(selected); ui.set_meta("LinkGroupQuotes",quote_drafts); refresh_quote.call())
 	refresh_quote.call()
 	var drafts: Dictionary=ui.get_meta("LinkGroupDrafts",{})

@@ -794,6 +794,17 @@ static func _compact_card(parent: Control) -> VBoxContainer:
 	margin.add_child(body)
 	return body
 
+# Fixed captions must participate in flow layout after LINK scales its fonts.
+static func _filter_action(button: Button,active: bool=false) -> void:
+	_compact_action(button,active)
+	button.custom_minimum_size.y=42
+	button.add_theme_font_override("font",UI.TextReadability.overlay_font(active))
+	button.clip_text=false
+	button.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	if button is MenuButton or button is OptionButton:
+		button.flat=false
+		Desk.menu_style(button.get_popup())
+
 static func _compact_action(button: Button,active: bool=false,primary: bool=false) -> void:
 	var fill := Desk.ACCENT if primary else (Color("#3a304f") if active else Desk.WELL)
 	var edge := Desk.ACCENT if primary else (Color("#6b568a") if active else Desk.LINE)

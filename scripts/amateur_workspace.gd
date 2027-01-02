@@ -256,7 +256,14 @@ func _found(title: LineEdit) -> void:
 
 func _confirm_remove(id: String) -> void:
 	if not _mutable(): return
-	K.confirm(ui,self,"Освободить место?","Игрок выйдет из пятёрки. Срок повторного приглашения сохранится.","Освободить",_remove.bind(id))
+	var reserve: bool=active and id in club.get("reserves",[])
+	var title:="Убрать из запаса?" if reserve else ("Освободить место в основе?" if active else "Убрать из заявки?")
+	var hint:="Игрок покинет команду." if active else "Игрок выйдет из будущего состава."
+	K.confirm(ui,self,title,_player_caption(id)+"\n"+hint+" Срок повторного приглашения сохранится.","Убрать",_remove.bind(id))
+
+func _player_caption(id: String) -> String:
+	var player:=A.owner(ui.career,id)
+	return "%s  ·  %s"%[player.get("name",id),Five.Role.title(Five.Role.preferred(player),true)]
 
 func _remove(id: String) -> void:
 	if not _mutable(): return
@@ -282,7 +289,11 @@ func _directory() -> void:
 	query.text=str(options.get("q",""))
 	query.clear_button_enabled=true
 	query.max_length=48
-	query.custom_minimum_size=Vector2(185,31)
+	query.custom_minimum_size=Vector2(270,46)
+	query.add_theme_font_override("font",K.Portal.Kit.REG)
+	query.add_theme_font_size_override("font_size",19)
+	query.add_theme_stylebox_override("normal",K.Portal.surface(K.DEEP,K.EDGE,8))
+	query.add_theme_stylebox_override("focus",K.Portal.surface(K.DEEP,K.SKY,8))
 	query.text_changed.connect(_filter.bind("q"))
 	tools.add_child(query)
 	if not teams:
@@ -293,7 +304,7 @@ func _directory() -> void:
 	K.picker(tools,states,int(options.get("show",0)),"Доступность",_filter.bind("show"))
 	var sorts:=["Сначала вакансии","Победы ↓","Карты ↓","Название А–Я"] if teams else ["Сначала доступные","ELO ↓","Матчи ↓","Ник А–Я"]
 	K.picker(tools,sorts,int(options.get("sort",0)),"Сортировка",_filter.bind("sort"))
-	K.button(ui,tools,"Сбросить",_reset)
+	K.button(ui,tools,"Сбросить",_reset).custom_minimum_size.y=46
 	list=D.column(contents)
 	list.add_theme_constant_override("separation",3)
 	var c: Dictionary=ui.career
@@ -470,27 +481,32 @@ func _terms(id: String,uid: String,nick: String,renew: bool) -> void:
 	var proposal:=R.proposal(ui.career,id)
 	K.clear(terms_box)
 	terms_box.visible=true
-	var panel:=K.block(terms_box,K.TEAL)
-	K.line(ui,panel,nick+"  ·  "+("Продление" if renew else "Срок в составе"),K.TEAL,16,true,true)
+	var panel:=K.block(terms_box,K.TEAL,12)
+	K.line(ui,panel,nick+"  ·  "+("Продление" if renew else "Срок в составе"),K.TEAL,18,true,true)
 	if int(proposal.days)==0:
 		K.line(ui,panel,proposal.why+" Вернёмся к разговору с "+Dates.date_text(R.Commitment.until_day(club,id)+7)+".",K.GOLD,14,false,true)
 		K.button(ui,panel,"Закрыть",terms_box.hide)
 		K.top(ui)
 		return
-	K.line(ui,panel,"«%s Больше чем на %d дн. сейчас не подпишусь.»"%[proposal.why,int(proposal.days)],K.INK,14,false,true)
+	K.line(ui,panel,"«%s»"%proposal.why,K.INK,16,false,true)
 	var start:=int(ui.career.day)
 	if renew: start=maxi(start,R.Commitment.until_day(club,id))
 	var hint:="Срок начнётся после создания команды." if not active else "Отсчёт с "+Dates.date_text(start)+"."
 	K.line(ui,panel,hint+" В этот период игрок не перейдёт в клуб.",K.DIM,14,false,true)
-	var bar:=K.flow(panel)
-	var reply:=K.line(ui,panel,"",K.GOLD,14,false,true)
+	var bar:=K.flow(panel,10)
+	K.line(ui,bar,"Готов на срок до %d дн."%int(proposal.days),K.TEAL,16,true)
+	var reply:=K.line(ui,panel,"",K.GOLD,16,true,true)
 	reply.hide()
 	for days in R.Commitment.TERMS:
 		var action:=_agree.bind(id,uid,nick,renew,days)
 		if days>int(proposal.days):
 			action=_counter.bind(reply,int(proposal.days))
-		K.button(ui,bar,"%d дн."%days,action,days==int(proposal.days)).set_meta("amateur_action",true)
-	K.button(ui,bar,"Отмена",terms_box.hide)
+		var term:=K.button(ui,bar,"%d дн."%days,action,days==int(proposal.days))
+		term.custom_minimum_size=Vector2(104,46)
+		term.add_theme_font_size_override("font_size",19)
+		term.tooltip_text=("Предложить %d дн." if days>int(proposal.days) else "Договориться на %d дн.")%days
+		term.set_meta("amateur_action",true)
+	K.button(ui,bar,"Отмена",terms_box.hide).custom_minimum_size=Vector2(112,46)
 	K.top(ui)
 
 func _counter(reply: Label,limit: int) -> void:
@@ -660,18 +676,34 @@ func _reserve_panel(can_edit: bool) -> void:
 	if can_edit and reserves.size()<2 and members.size()==4:
 		K.button(ui,bar,"+ Пригласить в запас",_choose.bind("INVITE"))
 	if club.has("promotion_note"): K.line(ui,contents,str(club.promotion_note),K.GOLD,13,false,true)
+	if reserves.is_empty(): return
+	var cards:=K.flow(contents,12)
 	for id in reserves:
-		var row:=K.flow(contents)
+		var card:=K.block(cards,K.TEAL,9,K.DEEP)
+		var row:=HBoxContainer.new()
+		row.add_theme_constant_override("separation",12)
+		card.add_child(row)
 		var person:=A.owner(ui.career,str(id))
-		K.line(ui,row,"%s  ·  %s"%[person.get("name",id),person.get("preferred_role","")],K.INK,14,true)
+		var role:=Five.Role.preferred(person)
+		K.cell(ui,row,str(person.get("name",id)),-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,18).custom_minimum_size.x=150
+		K.line(ui,row,Five.Role.title(role,true),Five.Role.ink(role),16,true)
 		if not can_edit: continue
 		var swap:=MenuButton.new()
-		swap.text="В основу вместо…"
-		swap.custom_minimum_size.y=34
-		for member in members: swap.get_popup().add_item(str(A.owner(ui.career,member).get("name",member)))
-		swap.get_popup().index_pressed.connect(_swap.bind(str(id),members.duplicate()))
+		swap.text="В основу вместо…  ▾"
+		swap.flat=false
+		swap.custom_minimum_size.y=46
+		swap.add_theme_font_override("font",K.Portal.Kit.BOLD)
+		swap.add_theme_font_size_override("font_size",18)
+		swap.add_theme_color_override("font_color",K.SKY)
+		swap.add_theme_stylebox_override("normal",K.Portal.surface(K.PAPER,K.EDGE,8))
+		for state in ["hover","pressed","hover_pressed","focus"]:
+			swap.add_theme_stylebox_override(state,K.Portal.surface(Color("#284661"),K.SKY,8))
+		var popup:=swap.get_popup()
+		K.style_popup(popup)
+		for member in members: popup.add_item(_player_caption(str(member)))
+		popup.index_pressed.connect(_swap.bind(str(id),members.duplicate()))
 		row.add_child(swap)
-		K.button(ui,row,"Убрать",_confirm_remove.bind(id))
+		K.button(ui,row,"Убрать из запаса",_confirm_remove.bind(id)).custom_minimum_size.y=46
 
 func _swap(index: int,id: String,options_list: Array) -> void:
 	if not _mutable() or index<0 or index>=options_list.size(): return

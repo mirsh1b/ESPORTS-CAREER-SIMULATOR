@@ -380,8 +380,24 @@ static func create_dialog(ui, parent: Control) -> void:
 	field.placeholder_text=S.loc(ui,"Например, вечерняя пати","For example, evening party")
 	S.input_style(field)
 	box.add_child(field)
-	dialog.get_ok_button().disabled=true
-	field.text_changed.connect(func(value): dialog.get_ok_button().disabled=str(value).strip_edges().length()<2)
+	field.clear_button_enabled=true
+	var groups:Dictionary=G.state(ui.career)["groups"]
+	var full:=G.owned_count(ui.career)>=G.MAX_GROUPS
+	var feedback:=HBoxContainer.new()
+	feedback.add_theme_constant_override("separation",12)
+	box.add_child(feedback)
+	var hint:=Desk.line(feedback,"",17,DecisionUI.SUB,false)
+	hint.name="LinkGroupNameHint"
+	hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var count:=Desk.line(feedback,"",17,TINT,false)
+	var check_name:=func(value:String):
+		var problem:="Достигнут лимит групп." if full else G.name_problem(groups,value)
+		hint.text="От 2 до 32 символов" if value.is_empty() and not full else ("Название свободно" if problem.is_empty() else problem)
+		hint.add_theme_color_override("font_color",TEAL if problem.is_empty() else (DecisionUI.SUB if value.is_empty() and not full else GOLD))
+		count.text="%d / 32"%value.length()
+		dialog.get_ok_button().disabled=not problem.is_empty()
+	field.text_changed.connect(check_name)
+	check_name.call(field.text)
 	dialog.confirmed.connect(func():
 		if busy(ui): return
 		var key := G.create(ui.career,field.text)
@@ -390,7 +406,7 @@ static func create_dialog(ui, parent: Control) -> void:
 			ui._save_faceit_social()
 		else: ui.social_notice=S.loc(ui,"Не удалось создать группу: проверь название и лимит.","Cannot create group: check name and limit."); ui._set_social_tab("GROUPS"))
 	dialog.canceled.connect(dialog.queue_free)
-	DecisionUI.form(dialog,box,"LINK   /   ГРУППЫ",DecisionUI.VIOLET)
+	DecisionUI.form(dialog,box,"LINK   /   ГРУППЫ",DecisionUI.VIOLET,610)
 	field.grab_focus()
 
 static func members(ui, side: Control, key: String, social: Dictionary) -> void:
@@ -577,6 +593,9 @@ static func appointment_dialog(ui,parent: Control,key: String) -> void:
 		if not Sessions.eligible(ui.career,id): continue
 		ids.append(id)
 		people.add_item(str(World.profile(ui.career,id).get("name",id)))
+	if ids.is_empty():
+		people.add_item("Нет доступных друзей")
+		people.disabled=true
 	people.clip_text=true
 	box.add_child(people)
 	S.label(box,"День и время игры",16,MUTED)
@@ -594,9 +613,33 @@ static func appointment_dialog(ui,parent: Control,key: String) -> void:
 		field.custom_minimum_size.y=44
 		field.add_theme_font_size_override("font_size",17)
 		schedule.add_child(field)
+	for picker:OptionButton in [people,day,time]:
+		picker.disabled=ids.is_empty()
+		picker.add_theme_font_override("font",Desk.BOLD)
+		var popup:=picker.get_popup()
+		popup.add_theme_font_override("font",Desk.REGULAR)
+		popup.add_theme_font_size_override("font_size",20)
+		popup.add_theme_constant_override("v_separation",14)
+		popup.add_theme_stylebox_override("panel",Desk.box(Desk.LIFT,Desk.LINE,9,10,8))
+		popup.add_theme_stylebox_override("hover",Desk.box(Desk.PICK,TINT,6,6,4))
+		popup.max_size=Vector2i(700,360)
+	var summary:=Label.new()
+	summary.name="LinkBookingSummary"
+	summary.add_theme_font_override("font",Desk.BOLD)
+	summary.add_theme_font_size_override("font_size",19)
+	summary.add_theme_color_override("font_color",TINT)
+	box.add_child(summary)
 	var status:=Label.new()
+	status.add_theme_font_override("font",Desk.REGULAR)
 	box.add_child(status)
 	dialog.set_meta("booking_day",int(ui.career.get("day",1)))
+	var update_summary:=func():
+		if ids.is_empty():
+			summary.text="Некого пригласить"
+			return
+		var date:=preload("res://scripts/career_calendar.gd").display_date(int(dialog.get_meta("booking_day"))+day.selected,ui.ui_language)
+		summary.text="%s   ·   %s"%[date,time.get_item_text(time.selected)]
+	time.item_selected.connect(func(_index:int): update_summary.call())
 	var refresh:=func(expired:bool):
 		var minute:=int(ui.career.get("calendar",{}).get("minute",0))
 		var preferred:=time.get_selected_id() if time.selected>=0 else 1080
@@ -607,10 +650,11 @@ static func appointment_dialog(ui,parent: Control,key: String) -> void:
 			if day.selected==0 and slot<=minute: continue
 			time.add_item("%02d:%02d"%[floori(slot/60.0),slot%60],slot)
 		time.select(time.get_item_index(preferred) if preferred>=time.get_item_id(0) else 0)
+		update_summary.call()
 		dialog.get_ok_button().disabled=ids.is_empty() or time.selected<0
 		status.text="Сейчас %02d:%02d. Участник может отклонить приглашение."%[floori(minute/60.0),minute%60]
 		if expired: status.text="Время изменилось. Проверь новый день и время."
-		if ids.is_empty(): status.text="Нет друзей, доступных для договорённости."
+		if ids.is_empty(): status.text="Пригласить можно доступного друга из этой группы."
 		status.add_theme_color_override("font_color",GOLD if expired or ids.is_empty() else MUTED)
 	day.item_selected.connect(func(_index:int): refresh.call(false))
 	refresh.call(false)
@@ -644,4 +688,5 @@ static func appointment_dialog(ui,parent: Control,key: String) -> void:
 			ui._save_faceit_social()
 		else: dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free)
-	DecisionUI.form(dialog,box,"LINK   /   СОВМЕСТНАЯ ИГРА",DecisionUI.VIOLET)
+	DecisionUI.form(dialog,box,"LINK   /   СОВМЕСТНАЯ ИГРА",DecisionUI.VIOLET,610)
+	if ids.is_empty(): dialog.get_cancel_button().grab_focus()

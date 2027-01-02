@@ -439,11 +439,21 @@ static func _social_detail(ui, panel: Control, s: Dictionary, contacts: Array) -
 	profile_action.disabled=busy
 	header.add_child(profile_action)
 	var more:=MenuButton.new()
+	more.name="SocialMoreActions"
 	more.text=ui._t("MORE")
+	more.flat=false
 	SocialDesign.action(more)
+	more.custom_minimum_size=Vector2(100,42)
+	profile_action.custom_minimum_size.y=42
 	more.disabled=busy
 	header.add_child(more)
 	var menu:=more.get_popup()
+	menu.add_theme_font_override("font",LinkDesk.BOLD)
+	menu.add_theme_font_size_override("font_size",19)
+	menu.add_theme_constant_override("v_separation",18)
+	menu.add_theme_constant_override("h_separation",12)
+	menu.add_theme_stylebox_override("panel",SocialDesign.skin(Color("#20232b"),SocialDesign.EDGE,14,12))
+	menu.add_theme_stylebox_override("hover",SocialDesign.skin(Color("#363039"),Color("#7a4934"),8,5))
 	if Rules.is_friend(ui.career,id):
 		menu.add_item(ui._t("UNPIN FRIEND" if bool(bond["favorite"]) else "PIN FRIEND"),0)
 	menu.add_item(ui._t("UNMUTE" if id in s["muted"] else "MUTE"),1)
@@ -451,6 +461,13 @@ static func _social_detail(ui, panel: Control, s: Dictionary, contacts: Array) -
 	if Rules.is_friend(ui.career,id) and not current_teammate:
 		menu.add_separator()
 		menu.add_item(ui._t("UNFRIEND"),3)
+	var icons:=["BOOKMARK","UNMUTE" if id in s["muted"] else "MUTE","LFG","REMOVE_FRIEND"]
+	for index in menu.item_count:
+		if menu.is_item_separator(index): continue
+		var action:=menu.get_item_id(index)
+		menu.set_item_icon(index,LinkVisuals.icon(icons[action]))
+		menu.set_item_icon_max_width(index,22)
+		menu.set_item_icon_modulate(index,Color("#ff847e") if action==3 else Color("#ff925c"))
 	menu.id_pressed.connect(_social_menu_action.bind(ui,panel,s,contacts,id,str(p["name"])))
 	var side_scroll:=ScrollContainer.new()
 	side_scroll.name="SocialDetailScroll"

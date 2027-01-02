@@ -68,6 +68,12 @@ func _run() -> void:
 	await process_frame
 	var name := game.find_child("LinkGroupName",true,false) as LineEdit
 	assert(name!=null)
+	var hint:=name.get_parent().find_child("LinkGroupNameHint",true,false) as Label
+	var submit:Button=name.get_parent().get_parent().get_ok_button()
+	name.text="Д"
+	name.text_changed.emit(name.text)
+	await process_frame
+	assert(submit.disabled and hint.size.y>1 and hint.text.contains("32"))
 	name.text="Вечерняя пати"
 	name.text_changed.emit(name.text)
 	var dialog := name.get_parent().get_parent() as ConfirmationDialog
@@ -76,6 +82,7 @@ func _run() -> void:
 	await process_frame
 	var key := str(game.get_meta("LinkGroupRoom"))
 	assert(key.begins_with("group:") and G.allowed(c,key))
+	assert(not G.name_problem(G.state(c)["groups"],"  вечерняя ПАТИ ").is_empty())
 	var invite := game.find_child("LinkGroupInvite",true,false) as Button
 	assert(invite!=null and not invite.disabled)
 	invite.pressed.emit()
@@ -101,9 +108,16 @@ func _run() -> void:
 	var day:=fields[1] as OptionButton
 	var time:=fields[2] as OptionButton
 	assert(time.get_item_id(0)==1020 and not booking.get_ok_button().disabled)
+	var summary:=booking.find_child("LinkBookingSummary",true,false) as Label
+	var today:=summary.text
+	assert(today.contains(time.get_item_text(time.selected)))
 	day.select(1)
 	day.item_selected.emit(1)
 	assert(time.item_count==32 and time.get_item_id(0)==480)
+	assert(summary.text!=today)
+	time.select(0)
+	time.item_selected.emit(0)
+	assert(summary.text.contains("08:00"))
 	day.select(0)
 	day.item_selected.emit(0)
 	time.select(0)

@@ -152,14 +152,19 @@ static func invite_candidates(c: Dictionary) -> Array:
 	if s.is_empty(): return []
 	return inbox.known(c,s).filter(func(id): return invite_reason(c,str(id)).is_empty())
 
+static func name_problem(groups:Dictionary,raw:String) -> String:
+	var name:=raw.strip_edges()
+	if name.length()<2 or name.length()>32: return "Название должно содержать от 2 до 32 символов."
+	for i in range(name.length()):
+		if name.unicode_at(i)<32 or name.unicode_at(i) in [127,0x2028,0x2029,0x202d,0x202e]: return "Убери специальные символы из названия."
+	for group in groups.values():
+		if not Living.npc_group(group) and str(group.get("name","")).nocasecmp_to(name)==0: return "Группа с таким названием уже есть."
+	return ""
+
 static func create(c: Dictionary, raw: String) -> String:
 	var name := raw.strip_edges()
 	var s := state(c)
-	if not registered(c) or name.length()<2 or name.length()>32 or owned_count(c)>=MAX_GROUPS: return ""
-	for i in range(name.length()):
-		if name.unicode_at(i)<32 or name.unicode_at(i) in [127,0x2028,0x2029,0x202d,0x202e]: return ""
-	for group in s["groups"].values():
-		if not Living.npc_group(group) and str(group.get("name","")).nocasecmp_to(name)==0: return ""
+	if not registered(c) or owned_count(c)>=MAX_GROUPS or not name_problem(s["groups"],name).is_empty(): return ""
 	var serial := maxi(1,int(s["next_id"]))
 	while s["groups"].has("group:%d"%serial): serial+=1
 	var key := "group:%d"%serial

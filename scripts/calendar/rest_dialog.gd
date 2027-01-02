@@ -9,6 +9,11 @@ const MUTED := InterfaceUI.MUTED
 const REST_SPEEDS := [0, 1, 2, 4]
 
 
+static func _caption(ui:Control,value:String,points:int,tint:Color,strong:bool) -> Label:
+	var label:Label=ui._label(value,points,tint,strong)
+	label.add_theme_font_override("font",InterfaceUI.TextReadability.overlay_font(strong))
+	return label
+
 # Dialog-local vector art, generated only on opening the rest planner.
 static func _rest_icon(kind: String) -> Texture2D:
 	var svg := ""
@@ -26,6 +31,8 @@ static func open(ui: Control) -> void:
 	if not ui._can_start_rest() or is_instance_valid(ui.get_node_or_null("RestOptions")) or not Calendar.reason(ui.career,"REST").is_empty():
 		return
 	# Both actions can cross midnight. Only sleep earns sleep credit.
+	var viewport_size: Vector2=ui.get_viewport_rect().size
+	var wide:=viewport_size.x*0.92>=1030
 	var dialog := Window.new()
 	dialog.name = "RestOptions"
 	dialog.borderless=true
@@ -57,6 +64,7 @@ static func open(ui: Control) -> void:
 	margin.add_child(outer)
 	var scroll := ScrollContainer.new()
 	scroll.name="RestOptionsScroll"
+	scroll.follow_focus=true
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
@@ -79,32 +87,38 @@ static func open(ui: Control) -> void:
 	headings.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	headings.add_theme_constant_override("separation",1)
 	header.add_child(headings)
-	headings.add_child(ui._label("ЛИЧНОЕ ВРЕМЯ",11,accent,true))
-	headings.add_child(ui._label("Восстановление",23,Color("#edf5f5"),true))
+	headings.add_child(_caption(ui,"ЛИЧНОЕ ВРЕМЯ",11,accent,true))
+	headings.add_child(_caption(ui,"Восстановление",23,Color("#edf5f5"),true))
 	var clock_box := VBoxContainer.new()
 	clock_box.add_theme_constant_override("separation",1)
 	header.add_child(clock_box)
-	var clock_caption: Label = ui._label("СЕЙЧАС",11,Color("#99b1be"),false)
+	var clock_caption: Label = _caption(ui,"СЕЙЧАС",11,Color("#99b1be"),false)
 	clock_caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	clock_box.add_child(clock_caption)
-	var clock: Label = ui._label(Calendar.clock_text(int(Calendar.state(ui.career)["minute"])),22,Color("#edf5f5"),true)
+	var clock: Label = _caption(ui,Calendar.clock_text(int(Calendar.state(ui.career)["minute"])),22,Color("#edf5f5"),true)
 	clock.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	clock_box.add_child(clock)
+	var columns:=BoxContainer.new()
+	columns.vertical=not wide
+	columns.add_theme_constant_override("separation",16)
+	layout.add_child(columns)
 	var tile := PanelContainer.new()
+	tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	tile.size_flags_stretch_ratio=1.12
 	var tile_skin: StyleBoxFlat = ui._make_style(Color("#102433"),Color("#2b4858"),10)
 	tile_skin.bg_color=Color("#102433")
 	tile_skin.border_color=Color("#2b4858")
-	tile_skin.set_content_margin_all(14)
+	tile_skin.set_content_margin_all(18)
 	tile.add_theme_stylebox_override("panel",tile_skin)
-	layout.add_child(tile)
+	columns.add_child(tile)
 	var controls := VBoxContainer.new()
-	controls.add_theme_constant_override("separation",6)
+	controls.add_theme_constant_override("separation",9)
 	tile.add_child(controls)
-	controls.add_child(ui._label("ДЛИТЕЛЬНОСТЬ ПЕРЕРЫВА",11,Color("#a3b9c5"),true))
+	controls.add_child(_caption(ui,"ДЛИТЕЛЬНОСТЬ ПЕРЕРЫВА",11,Color("#a3b9c5"),true))
 	var duration_row := HBoxContainer.new()
 	duration_row.add_theme_constant_override("separation",8)
 	controls.add_child(duration_row)
-	var duration: Label = ui._label("",34,accent,true)
+	var duration: Label = _caption(ui,"",34,accent,true)
 	duration.name="RestDurationLabel"
 	duration.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	duration_row.add_child(duration)
@@ -114,7 +128,8 @@ static func open(ui: Control) -> void:
 	exact.max_value=240
 	exact.step=1
 	exact.value=60
-	exact.custom_minimum_size=Vector2(116,38)
+	exact.custom_minimum_size=Vector2(148,44)
+	exact.alignment=HORIZONTAL_ALIGNMENT_CENTER
 	exact.tooltip_text="Введи точное количество минут (15–240)"
 	exact.suffix="мин"
 	exact.get_line_edit().add_theme_stylebox_override("normal",ui._make_style(Color("#0e1c2a"),Color("#3a6074"),5))
@@ -145,21 +160,23 @@ static func open(ui: Control) -> void:
 	controls.add_child(slider)
 	var bounds := HBoxContainer.new()
 	controls.add_child(bounds)
-	var lower: Label = ui._label("15 мин",11,MUTED,false)
+	var lower: Label = _caption(ui,"15 мин",11,MUTED,false)
 	lower.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	bounds.add_child(lower)
-	bounds.add_child(ui._label("4 ч",11,MUTED,false))
+	bounds.add_child(_caption(ui,"4 ч",11,MUTED,false))
 	var presets := HBoxContainer.new()
 	presets.add_theme_constant_override("separation",5)
 	controls.add_child(presets)
 	var preset_buttons: Dictionary={}
 	for amount in [15,30,60,120,240]:
-		var title := str(amount)+("м")
-		if amount>=60: title=str(int(amount/60.0))+("ч")
+		var title := str(amount)+" мин"
+		if amount>=60: title=str(int(amount/60.0))+" ч"
 		var preset: Button = ui._button(title,func(): slider.value=amount,false)
 		preset.toggle_mode=true
 		preset.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		preset.custom_minimum_size.y=34
+		preset.custom_minimum_size=Vector2(0,42)
+		preset.clip_text=false
+		preset.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		preset.add_theme_stylebox_override("normal",ui._make_style(Color("#102030"),Color("#315568"),6))
 		preset.add_theme_stylebox_override("hover",ui._make_style(Color("#193848"),accent,6))
 		preset.add_theme_stylebox_override("pressed",ui._make_style(Color("#23575c"),accent,6))
@@ -168,7 +185,7 @@ static func open(ui: Control) -> void:
 		preset_buttons[amount]=preset
 		presets.add_child(preset)
 		preset.pressed.connect(func(): preset.set_pressed_no_signal(int(slider.value)==amount))
-	var finish: Label = ui._label("",13,TEXT,true)
+	var finish: Label = _caption(ui,"",13,TEXT,true)
 	finish.name="RestEndTime"
 	finish.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	controls.add_child(finish)
@@ -176,18 +193,18 @@ static func open(ui: Control) -> void:
 	var recovery_skin: StyleBoxFlat = ui._make_style(Color("#10232d"),Color("#294b50"),10)
 	recovery_skin.bg_color=Color("#10232d")
 	recovery_skin.border_color=Color("#294b50")
-	recovery_skin.set_content_margin_all(12)
+	recovery_skin.set_content_margin_all(18)
 	recovery_tile.add_theme_stylebox_override("panel",recovery_skin)
-	layout.add_child(recovery_tile)
+	recovery_tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	columns.add_child(recovery_tile)
 	var recovery_layout := VBoxContainer.new()
-	recovery_layout.add_theme_constant_override("separation",5)
+	recovery_layout.add_theme_constant_override("separation",8)
 	recovery_tile.add_child(recovery_layout)
-	var sleep_note: Label=ui._label("",13,accent,true)
+	var sleep_note: Label=_caption(ui,"",14,TEXT,true)
 	sleep_note.name="NapForecast"
 	sleep_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	recovery_layout.add_child(sleep_note)
-	recovery_layout.add_child(ui._label("ОБЫЧНЫЙ ОТДЫХ",12,TEXT,true))
-	var recovery: Label = ui._label("",14,accent,true)
+	recovery_layout.add_child(_caption(ui,"ОБЫЧНЫЙ ОТДЫХ",13,accent,true))
+	var recovery: Label = _caption(ui,"",14,accent,true)
 	recovery.name="RestEnergyForecast"
 	recovery_layout.add_child(recovery)
 	var energy_bar := ProgressBar.new()
@@ -198,7 +215,7 @@ static func open(ui: Control) -> void:
 	energy_bar.add_theme_stylebox_override("background",ui._make_style(Color("#0b1725"),Color("#294b5a"),4))
 	energy_bar.add_theme_stylebox_override("fill",ui._make_style(Color("#4baa91"),Color("#64c8ad"),4))
 	recovery_layout.add_child(energy_bar)
-	var freshness: Label = ui._label("",13,TEXT,false)
+	var freshness: Label = _caption(ui,"",13,TEXT,false)
 	freshness.name="RestFreshnessForecast"
 	recovery_layout.add_child(freshness)
 	var fresh_bar := ProgressBar.new()
@@ -209,16 +226,23 @@ static func open(ui: Control) -> void:
 	fresh_bar.add_theme_stylebox_override("background",ui._make_style(Color("#0b1725"),Color("#294b5a"),4))
 	fresh_bar.add_theme_stylebox_override("fill",ui._make_style(Color("#578dbe"),Color("#79b5d8"),4))
 	recovery_layout.add_child(fresh_bar)
-	var strain_forecast: Label = ui._label("",13,TEXT,true)
+	var strain_forecast: Label = _caption(ui,"",13,TEXT,true)
 	strain_forecast.name="RestStrainForecast"
 	strain_forecast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	recovery_layout.add_child(strain_forecast)
 	var strain_bar := RecoveryMeter.make_bar()
 	strain_bar.name="RestStrainPreview"
 	recovery_layout.add_child(strain_bar)
-	var break_note: Label = ui._label("",12,MUTED,false)
+	var break_note: Label = _caption(ui,"",12,MUTED,false)
 	break_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	recovery_layout.add_child(break_note)
+	var divider:=ColorRect.new()
+	divider.color=Color("#315463")
+	divider.custom_minimum_size.y=1
+	recovery_layout.add_child(divider)
+	var sleep_title:=_caption(ui,"СОН",13,accent,true)
+	recovery_layout.add_child(sleep_title)
+	recovery_layout.add_child(sleep_note)
 	var update_duration := func(value: float):
 		var minutes := int(value)
 		var hours := floori(float(minutes)/60.0)
@@ -239,7 +263,8 @@ static func open(ui: Control) -> void:
 		energy_bar.value=projected
 		var condition := Form.ensure(ui.career)
 		var nap_result:=Calendar.sleep_projection(ui.career,finish_day,minutes,true,minutes)
-		sleep_note.text="Сон · недосып %.1f → %.1f ч\nЭнергия %d → %d"%[float(condition.sleep_debt),nap_result.hours,current,mini(100,current+roundi(minutes*100.0/480.0))]
+		sleep_title.text="СОН   /   %.1f из 8 ч за день"%[float(nap_result.total)/60.0]
+		sleep_note.text="Недосып  %.1f → %.1f ч\nЭнергия  %d → %d"%[float(condition.sleep_debt),nap_result.hours,current,mini(100,current+roundi(minutes*100.0/480.0))]
 		var after_strain := Form.rest_strain(condition,minutes)
 		var after_fatigue := Form.rest_fatigue(condition,minutes)
 		var predicted_freshness := 100.0-clampf(after_fatigue,0.0,100.0)
@@ -252,12 +277,12 @@ static func open(ui: Control) -> void:
 	slider.value_changed.connect(update_duration)
 	exact.value_changed.connect(update_duration)
 	update_duration.call(60.0)
-	layout.add_child(ui._label("Скорость пропуска времени", 14, TEXT, true))
+	controls.add_child(_caption(ui,"СКОРОСТЬ ВРЕМЕНИ",12,Color("#a3b9c5"),true))
 	var speed_choice := HBoxContainer.new()
 	speed_choice.name="RestSpeed"
 	speed_choice.add_theme_constant_override("separation",5)
 	speed_choice.set_meta("selected_speed",ui.rest_speed if ui.rest_speed in REST_SPEEDS else 0)
-	layout.add_child(speed_choice)
+	controls.add_child(speed_choice)
 	var speed_group := ButtonGroup.new()
 	for speed in [1,2,4,0]:
 		var speed_button: Button = ui._button(("Макс.") if speed==0 else "×%d"%speed,func(): speed_choice.set_meta("selected_speed",speed),false)
@@ -265,7 +290,7 @@ static func open(ui: Control) -> void:
 		speed_button.toggle_mode=true
 		speed_button.button_group=speed_group
 		speed_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		speed_button.custom_minimum_size.y=38
+		speed_button.custom_minimum_size.y=42
 		speed_button.add_theme_stylebox_override("normal",ui._make_style(Color("#112433"),Color("#2e4c5c"),7))
 		speed_button.add_theme_stylebox_override("hover",ui._make_style(Color("#1a3545"),accent,7))
 		speed_button.add_theme_stylebox_override("pressed",ui._make_style(Color("#214d52"),accent,7))
@@ -274,7 +299,7 @@ static func open(ui: Control) -> void:
 		speed_button.tooltip_text=("Без искусственной задержки") if speed==0 else "×%d"%speed
 		speed_choice.add_child(speed_button)
 		speed_button.set_pressed_no_signal(speed==int(speed_choice.get_meta("selected_speed")))
-	var info: Label = ui._label("Во время отдыха игра продолжается. Чтобы восполнить недосып, выбери «Поспать».",12,MUTED,false)
+	var info: Label = _caption(ui,"Во время отдыха игра продолжается. Восполнить недосып можно только во сне.",12,MUTED,false)
 	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(info)
 	var actions := HBoxContainer.new()
@@ -326,5 +351,7 @@ static func open(ui: Control) -> void:
 	dialog.close_requested.connect(cancel)
 	dialog.window_input.connect(func(event: InputEvent):
 		if event.is_action_pressed("ui_cancel"): cancel.call())
-	var viewport_size: Vector2=ui.get_viewport_rect().size
-	dialog.popup_centered(Vector2i(mini(628, int(viewport_size.x*0.92)),mini(780,int(viewport_size.y*0.90))))
+	for button:Button in surface.find_children("*","Button",true,false):
+		button.add_theme_font_override("font",InterfaceUI.TextReadability.overlay_font(true))
+		button.add_theme_font_size_override("font_size",19)
+	dialog.popup_centered(Vector2i(mini(1140 if wide else 650,int(viewport_size.x*0.92)),mini(570 if wide else 940,int(viewport_size.y*0.90))))

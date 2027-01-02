@@ -517,16 +517,21 @@ static func compose(ui, parent: Control, state: Dictionary, id: String, link: bo
 	var foot:=Desk.h(stack,8)
 	var note:=Desk.line(foot,"",14,_muted(link))
 	note.name="PrivateHint"
+	note.clip_text=false
+	note.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	note.mouse_filter=Control.MOUSE_FILTER_PASS
 	var restore:=action(foot,"Вернуть черновик",link,false,"BACK")
 	restore.name="PrivateRestoreDraft"
-	restore.add_theme_font_size_override("font_size",14)
-	restore.custom_minimum_size.y=26
+	restore.add_theme_font_size_override("font_size",17)
+	restore.add_theme_font_override("font",Desk.BOLD)
+	restore.custom_minimum_size.y=42
 	restore.visible=false
-	var length:=Desk.line(row if link else foot,"",19 if link else 14,_muted(link),false)
+	restore.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var length:=Desk.line(foot,"",17,_muted(link),false)
+	length.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	if link:
-		row.move_child(length,send.get_index())
-		length.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		field.add_theme_stylebox_override("normal",shell(true,Color.TRANSPARENT,Color.TRANSPARENT,0,0,0))
 		field.add_theme_font_size_override("font_size",21)
 		picker.icon=null
@@ -576,7 +581,7 @@ static func compose(ui, parent: Control, state: Dictionary, id: String, link: bo
 		var b:=action(quick,str(entry.title),link)
 		b.name=("LinkSuggestedMessage" if link else "SocialSuggestedMessage")+str(n)
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y=35
+		b.custom_minimum_size.y=40
 		b.add_theme_font_size_override("font_size",15)
 		b.clip_text=true
 		b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -626,7 +631,7 @@ static func highlights(ui, parent: Control, chat: Control, state: Dictionary, id
 	for needle in words.keys().slice(0,4):
 		var b:=action(parent,"%s  ·  %d"%[str(names.get(needle,needle.capitalize() if needle!="FACEIT" else needle)),words[needle]],link,false,"LFG")
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size.y=35
+		b.custom_minimum_size.y=40
 		b.tooltip_text="Найти сообщения: "+needle
 		b.pressed.connect(func():
 			if not is_instance_valid(field): return

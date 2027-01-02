@@ -1,5 +1,6 @@
 extends "res://scripts/career_modal.gd"
 ## Native, draft-only topic picker. All gameplay goes through the original composer.
+const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const OverlayType = preload("res://scripts/ui_text_readability.gd")
 const Design = preload("res://scripts/faceit_social_design.gd")
 const Icons = preload("res://scripts/link_visuals.gd")
@@ -142,7 +143,8 @@ func _ready() -> void:
 	var close:=Button.new()
 	close.text="×"
 	_style(close)
-	close.custom_minimum_size=Vector2(42,42)
+	close.tooltip_text="Закрыть"
+	close.custom_minimum_size=Vector2(46,46)
 	top.add_child(close)
 	_safe_button=close
 	close.pressed.connect(_cancel)
@@ -172,15 +174,16 @@ func _ready() -> void:
 	var mid:=_h(root,16)
 	mid.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var side:=_v(mid,5)
-	side.custom_minimum_size.x=250
+	side.custom_minimum_size.x=336
 	_label(side,"КАТЕГОРИИ",14,SUB,true)
 	var side_scroll:=ScrollContainer.new()
+	side_scroll.follow_focus=true
 	side_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	side_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	side.add_child(side_scroll)
 	sidebar=_v(side_scroll,5)
 	sidebar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var small:=_label(side,"Свои слова тоже можно писать в чате.",13,SUB)
+	var small:=_label(side,"Можно написать своими словами.",15,SUB)
 	small.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var split:=ColorRect.new()
 	split.color=Color("#363636")
@@ -196,7 +199,8 @@ func _ready() -> void:
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	search=LineEdit.new()
 	search.placeholder_text="Поиск тем и формулировок…"
-	search.custom_minimum_size.y=38
+	search.clear_button_enabled=true
+	search.custom_minimum_size.y=44
 	search.add_theme_font_size_override("font_size",17)
 	search.add_theme_font_override("font",OverlayType.overlay_font())
 	search.add_theme_stylebox_override("normal",_skin(Color("#181620") if link_mode else Color("#141414"),Color("#484053") if link_mode else Color("#393939"),10,6))
@@ -216,13 +220,14 @@ func _ready() -> void:
 		_refresh_draft()
 		_search_timer.start())
 	card_scroll=ScrollContainer.new()
+	card_scroll.follow_focus=true
 	card_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	card_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	right.add_child(card_scroll)
 	grid=GridContainer.new()
 	grid.columns=2
 	grid.add_theme_constant_override("h_separation",8)
-	grid.add_theme_constant_override("v_separation",5)
+	grid.add_theme_constant_override("v_separation",8)
 	grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	card_scroll.add_child(grid)
 	var footer:=PanelContainer.new()
@@ -236,18 +241,18 @@ func _ready() -> void:
 	draft.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	variant_row=_h(col,14)
 	variant_prev=Button.new()
-	variant_prev.text="‹"
+	variant_prev.text="‹ Назад"
 	variant_prev.tooltip_text="Предыдущая формулировка"
 	_style(variant_prev)
-	variant_prev.custom_minimum_size=Vector2(44,38)
+	variant_prev.custom_minimum_size=Vector2(112,40)
 	variant_row.add_child(variant_prev)
 	variant_prev.pressed.connect(_step_variant.bind(-1))
 	variant_count=_label(variant_row,"",17,FG)
 	variant_next=Button.new()
-	variant_next.text="›"
+	variant_next.text="Далее ›"
 	variant_next.tooltip_text="Следующая формулировка"
 	_style(variant_next)
-	variant_next.custom_minimum_size=Vector2(44,38)
+	variant_next.custom_minimum_size=Vector2(112,40)
 	variant_row.add_child(variant_next)
 	variant_next.pressed.connect(_step_variant.bind(1))
 	variant_row.hide()
@@ -294,8 +299,8 @@ func _layout() -> void:
 	if not is_instance_valid(_screen) or not is_instance_valid(_panel): return
 	var available:=_screen.size
 	if available.x<=0 or available.y<=0: available=get_viewport().get_visible_rect().size
-	_panel.size=Vector2(minf(1340,available.x-48),minf(780,available.y-40))
-	grid.columns=1 if _panel.size.x<950 else 2
+	_panel.size=Vector2(minf(1540,available.x-48),minf(990,available.y-40))
+	grid.columns=1 if _panel.size.x<1130 or _cards.is_empty() else 2
 	_center_panel()
 
 func _choose_category(index: int) -> void:
@@ -329,12 +334,15 @@ func _rebuild_cards() -> void:
 	if str(groups[category]["title"])=="По ситуации" and value.is_empty(): hint.text="Вопросы для этого разговора. Выбери один, чтобы посмотреть текст."
 	if str(groups[category]["title"])=="Связь и ответы" and value.is_empty(): hint.text="Контакты раскрываются только добровольно. Просьба сама по себе не добавляет доверия."
 	count_label.text="Тем: %d"%rows.size()
+	grid.columns=1 if _panel.size.x<1130 or rows.is_empty() else 2
+	grid.size_flags_vertical=Control.SIZE_EXPAND_FILL if rows.is_empty() else Control.SIZE_SHRINK_BEGIN
 	for entry in rows:
 		var row: Dictionary=entry
 		var b:=Button.new()
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		_style(b,false)
-		b.custom_minimum_size.y=70
+		b.custom_minimum_size.y=80
+		b.accessibility_name="%s. %s"%[row["title"],row["text"]]
 		b.tooltip_text=str(row["text"])
 		grid.add_child(b)
 		_cards.append(b)
@@ -355,16 +363,31 @@ func _rebuild_cards() -> void:
 		tx.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		tx.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		tx.alignment=BoxContainer.ALIGNMENT_CENTER
-		var label:=_label(tx,str(row["title"]),18,FG,true)
-		label.clip_text=true
-		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		var phrase:=_label(tx,str(row["text"]),16,SUB)
-		phrase.clip_text=true
-		phrase.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		var label:=_label(tx,str(row["title"]),20,FG,true)
+		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		var phrase:=_label(tx,str(row["text"]),18,Color("#c1bed0") if link_mode else Color("#c1c2c7"))
+		phrase.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		InterfaceUI.fit_anchored_button(b,line,Vector2(26,16))
 		var arrow:=_label(line,"›",22,SUB,true)
 		arrow.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		b.pressed.connect(_select.bind(row,b))
-	if rows.is_empty(): _label(grid,"Ничего не найдено",16,SUB)
+	if rows.is_empty():
+		hint.text="Попробуй другое слово или вернись к выбранной категории."
+		var center:=CenterContainer.new()
+		center.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		center.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		grid.add_child(center)
+		var empty:=_v(center,12)
+		_label(empty,"Ничего не найдено",22,FG,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		var reset:=Button.new()
+		reset.name="ResetDialogueSearch"
+		reset.text="Очистить поиск"
+		_style(reset,true)
+		reset.custom_minimum_size=Vector2(320,48)
+		empty.add_child(reset)
+		reset.pressed.connect(func():
+			search.grab_focus()
+			_choose_category(category))
 	card_scroll.set_deferred("scroll_vertical",0)
 
 func _select(row: Dictionary, button: Button) -> void:

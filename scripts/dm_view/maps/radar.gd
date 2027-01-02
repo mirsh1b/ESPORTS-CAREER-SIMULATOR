@@ -24,10 +24,24 @@ static func draw(canvas: CanvasItem,plan: Layout,field: Rect2,origin: Vector2,ra
 	var seen := record.bounds.intersection(Rect2(origin-half,half*2.0))
 	if not seen.has_area(): return
 	var at := field.get_center()+(seen.position-origin)*rate
-	var source := Rect2((seen.position-record.bounds.position)*PX,seen.size*PX)
+	var px := Layout.Atlas.SCALE if plan.atlas else PX
+	var source := Rect2((seen.position-record.bounds.position)*px,seen.size*px)
 	canvas.draw_texture_rect_region(record.image,Rect2(at,seen.size*rate),source)
 
 static func _make(plan: Layout) -> Chart:
+	if plan.atlas:
+		var baked := Chart.new()
+		var extent := Layout.Atlas.SIZE
+		baked.bounds = Rect2(-51.2,-51.2,102.4,102.4)
+		var image := Image.create_empty(extent,extent,false,Image.FORMAT_RGBA8)
+		for i in extent*extent:
+			var radius := maxi(plan.atlas.space[2*i],plan.atlas.space[2*i+1])
+			if radius == 0: continue
+			var color := WALL if radius < 30 else FLOOR
+			if plan.atlas.space[2*i+1] > 0: color = LOW
+			image.set_pixel(i%extent,i/extent,color)
+		baked.image = ImageTexture.create_from_image(image)
+		return baked
 	# Leave a pixel beyond the outer walls so the crop has a clean edge.
 	var bounds: Rect2 = plan.floors.front()
 	for floor: Rect2 in plan.floors: bounds = bounds.merge(floor)

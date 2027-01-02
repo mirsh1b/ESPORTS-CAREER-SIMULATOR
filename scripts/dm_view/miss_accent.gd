@@ -138,7 +138,7 @@ func _show(actor: Runner,peer: Runner,stage: Stage,display: Vector2,serial: int,
 	var bearing := Layout.ground(actor.global_basis.x).normalized()
 	var rival := Layout.ground(actor.global_position).direction_to(Layout.ground(peer.global_position))
 	if bearing.dot(rival)<0.94: return false
-	if not plan.clear(Layout.ground(actor.global_position),Layout.ground(source)): return false
+	if not plan.accent_clear(actor.global_position+Vector3.UP*1.48,source): return false
 	if not plan.accent_clear(eye,source) or not plan.accent_clear(eye,centre) or not plan.accent_clear(source,centre): return false
 	var across := line.cross(Vector3.UP).normalized()
 	var seed := posmod(serial+actor.code+actor.life+part*11,12)

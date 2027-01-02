@@ -32,6 +32,15 @@ const MUTUAL_AIM_SAMPLES := 3
 
 class Member:
 	var uid: String
+	var ground_y := 0.0
+	var airborne := false
+	var takeoff := Vector2.ZERO
+	var starts: Array[Vector2] = []
+	var visits: Array[int] = []
+	var stride_factor := 1.0
+	var progress_left := INF
+	var jam := 0.0
+	var leg_time := 0.0
 	var joined: int
 	var slot := -1
 	var salt: int
@@ -53,6 +62,8 @@ class Member:
 	var recover_for := 0.0
 	var spacing := 1.0
 	var shift := 0.0
+	var strafe_side := 0.0
+	var reverse_tick := 0
 	var goal_offset := 0.0
 	var offset := 0.0
 	var yaw := 0.0
@@ -138,13 +149,14 @@ static func view(session: Dictionary) -> Dictionary:
 static func display(session: Dictionary) -> Dictionary:
 	# Return pose and real open sightings from the same resolved moment.
 	# During a pending packet do not expose its speculative movement or
-	# attention. Each consumer owns its two small, value-only dictionaries.
+	# attention. Each consumer owns its small, value-only dictionaries.
 	var pose := {}
+	var levels := {}
 	var sight := {}
-	if not is_same(_active,session) or not _street: return {"pose":pose,"sight":sight}
+	if not is_same(_active,session) or not _street: return {"pose":pose,"sight":sight,"levels":levels}
 	if _street._pending:
 		var snapshot: Dictionary = _street._last_resolved
-		return {"pose":snapshot.pose.duplicate(),"sight":snapshot.sight.duplicate()}
+		return {"pose":snapshot.pose.duplicate(),"sight":snapshot.sight.duplicate(),"levels":snapshot.levels.duplicate()}
 	for p: Member in _street.walkers:
 		var flags := p.life<<Trail.GENERATION
 		if p.down>0.0:
@@ -157,8 +169,9 @@ static func display(session: Dictionary) -> Dictionary:
 				if visible_target:
 					if p.lock>0.0: flags |= Trail.FOCUS
 					sight[p.uid] = other.uid
+		if _street.network.plan.atlas: levels[p.uid] = p.ground_y
 		pose[p.uid] = Vector4(p.pos.x,p.yaw,p.pos.y,flags)
-	return {"pose":pose,"sight":sight}
+	return {"pose":pose,"sight":sight,"levels":levels}
 
 # The driver may distribute a fixed 12-tick receipt across several frames.
 # A frame, speed change or TAB switch is **not** an encounter boundary.
@@ -256,7 +269,7 @@ func _record(path: Trail,ticks: int) -> void:
 		_turn += 1
 		path.sequence = _turn
 		for actor: Member in walkers: actor.before = actor.pos
-		var traffic:=SimBatch.enabled and walkers.size()>=8 and walkers.size()<=20
+		var traffic:=not network.plan.atlas and SimBatch.enabled and walkers.size()>=8 and walkers.size()<=20
 		if traffic: network.begin_walk(walkers)
 		for p: Member in walkers:
 			p.foot = false
@@ -349,8 +362,14 @@ func _apply_perception(result: PackedFloat64Array,audio: Array) -> Dictionary:
 		_react(p,seen,loudest,direction)
 	return nearby
 
+# Native flat-map packets have no floor id. Use the same height-aware
+# ray for retention, acquisition and the authoritative contact check.
+func _visible(a: Member,b: Member) -> bool:
+	if network.plan.atlas: return network.plan.atlas.sight(a.pos,a.ground_y,b.pos,b.ground_y)
+	return network.plan.clear(a.pos,b.pos)
+
 func _attention(audio: Array) -> Dictionary:
-	if SimBatch.enabled and walkers.size()>=2:
+	if not network.plan.atlas and SimBatch.enabled and walkers.size()>=2:
 		var result:=_perception()
 		if result.size()>=2*walkers.size(): return _apply_perception(result,audio)
 	# A footfall is an actual stride sample. Direct, unmasked nearby steps
@@ -382,7 +401,7 @@ func _attention(audio: Array) -> Dictionary:
 			var pair_key := mini(i,retained.slot)*32+maxi(i,retained.slot)
 			var cached: int = nearby.get(pair_key,0)
 			if cached==0:
-				cached = (i+1) if network.plan.clear(p.pos,retained.pos) else -(i+1)
+				cached = (i+1) if _visible(p,retained) else -(i+1)
 				nearby[pair_key] = cached
 			held = cached>0
 		if held: seen = retained
@@ -416,7 +435,7 @@ func _attention(audio: Array) -> Dictionary:
 			var key := mini(i,j)*32+maxi(i,j)
 			var cached: int = nearby.get(key,0)
 			if cached==0:
-				cached = (i+1) if network.plan.clear(p.pos,other.pos) else -(i+1)
+				cached = (i+1) if _visible(p,other) else -(i+1)
 				nearby[key] = cached
 			var clear := cached>0
 			if clear and look:
@@ -465,6 +484,15 @@ func _react(p: Member,seen: Member,loudest: float,direction: Vector2) -> void:
 		p.spacing = lerpf(0.10+0.69*approach,0.82,release)
 		var side := 1.0 if (p.salt+p.life+p.meetings)%2==0 else -1.0
 		p.shift = side*(1.0-approach)*(1.0-release)*smoothstep(2.0,5.0,p.sight_ticks)
+		if network.plan.atlas:
+			if not same:
+				p.strafe_side = network.sidestep(p,p.pos.direction_to(seen.pos))
+				p.reverse_tick = 6+posmod(p.salt+p.life*7+p.meetings,6)
+			var width := 0.48 if p.profile==Network.PRESS else (1.05 if p.profile==Network.ROAM else 0.77)
+			var slide := smoothstep(1.0,4.0,p.sight_ticks)*(1.0-release)
+			if p.profile!=Network.PRESS:
+				slide *= 1.0-2.0*smoothstep(p.reverse_tick-1.0,p.reverse_tick+1.0,p.sight_ticks)
+			p.shift = p.strafe_side*width*slide*(1.0-0.65*approach)
 	else:
 		# Alert can still turn toward the last point or a sound. Neither
 		# is evidence of current visibility or grounds for a contact.
@@ -483,7 +511,7 @@ func _react(p: Member,seen: Member,loudest: float,direction: Vector2) -> void:
 
 
 func _available(p: Member) -> bool:
-	return not p.idle and p.down<=0.0 and p.mask<=0.0 and _turn>=p.ready_turn
+	return not p.idle and not p.airborne and p.down<=0.0 and p.mask<=0.0 and _turn>=p.ready_turn
 
 func _set_up(p: Member, early: bool) -> bool:
 	# The first observation has zero elapsed ticks. At 10 Hz allow 0.2–0.3 s
@@ -520,7 +548,7 @@ func _choose(path: Trail,tick: int,rays: Dictionary) -> void:
 		# is directional, so a reverse or missing sample runs the old test.
 		var key := mini(p.slot,q.slot)*32+maxi(p.slot,q.slot)
 		var clear_from_here: bool = int(rays.get(key,0))==p.slot+1
-		if not clear_from_here and not network.plan.clear(p.pos,q.pos): continue
+		if not clear_from_here and not _visible(p,q): continue
 		var response_ticks := 0
 		if not mutual:
 			# A reply must fit before this offer owns either participant or
@@ -575,6 +603,7 @@ func _frame(heard: Array) -> Trail.Frame:
 	var f := Trail.Frame.new()
 	for p: Member in walkers:
 		f.pose.append(Vector3(p.pos.x,p.yaw,p.pos.y))
+		if network.plan.atlas: f.levels.append(p.ground_y)
 		var state := p.life<<Trail.GENERATION
 		if p.down>0.0: state |= Trail.DOWN
 		if p.foot: state |= Trail.STEP

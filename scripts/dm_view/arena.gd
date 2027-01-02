@@ -247,7 +247,7 @@ func _visibility(creating: bool = false) -> void:
 	if on and not _watching:
 		flow = Flow.new()
 		var current := Route.display(_session)
-		flow.open(_snapshot,current.pose,current.sight)
+		flow.open(_snapshot,current.pose,current.sight,current.levels)
 		hud.flow = flow
 		hud.clear_unseen_cues()
 		trace.open(_session)
@@ -418,7 +418,7 @@ func sync(active: Dictionary, rows: Array) -> void:
 	if watched and qualify.is_valid():
 		for receipt in delivery.slices: qualify.call(receipt.roster)
 	var current := Route.display(_session)
-	flow.receive(delivery,_snapshot,current.pose,current.sight)
+	flow.receive(delivery,_snapshot,current.pose,current.sight,current.levels)
 	if not watched: _catch_up_unseen()
 	_dirty = true
 

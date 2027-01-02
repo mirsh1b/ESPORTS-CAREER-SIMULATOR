@@ -139,7 +139,7 @@ func _run_route(server: int, n: int, widened: bool) -> Array:
 			trace.open(active)
 			flow = Flow.new()
 			var snapshot := Route.display(active)
-			flow.open(Ledger.snapshot(rows),snapshot.pose,snapshot.sight)
+			flow.open(Ledger.snapshot(rows),snapshot.pose,snapshot.sight,snapshot.levels)
 		elif not observing:
 			trace.close()
 		var i := 0
@@ -179,7 +179,7 @@ func _run_route(server: int, n: int, widened: bool) -> Array:
 			Ledger.publish(active,packet.receipt,rows)
 			assert(trace.read().slices.is_empty())
 			var snapshot := Route.display(active)
-			flow.receive(delivery,Ledger.snapshot(rows),snapshot.pose,snapshot.sight)
+			flow.receive(delivery,Ledger.snapshot(rows),snapshot.pose,snapshot.sight,snapshot.levels)
 			var old_phase := flow.phase
 			assert(flow.advance(0.0,true).is_empty() and flow.phase==old_phase)
 			if widened:
@@ -189,6 +189,7 @@ func _run_route(server: int, n: int, widened: bool) -> Array:
 				for paint in range(32):
 					flow.advance(0.05,true)
 			assert(flow.phase>=1.0)
+			assert(flow.levels==snapshot.levels)
 			for row in rows:
 				var viewed: Dictionary = flow.people[row.id]
 				assert(viewed.k==row.k and viewed.d==row.d and viewed.hs==row.hs)

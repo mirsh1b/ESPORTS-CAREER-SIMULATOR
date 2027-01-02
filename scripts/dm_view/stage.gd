@@ -269,10 +269,12 @@ func _open_bearing(player: Runner, flow: Flow) -> float:
 	var direction := delta.normalized()
 	if Vector2.from_angle(current.y).dot(direction) < 0.25 or Layout.ground(player.transform.basis.x).dot(direction) < 0.18: return INF
 	var centre := other.position + Vector3.UP * 1.24
-	if camera.is_position_behind(centre) or not crowd.plan.clear(origin, point): return INF
+	if camera.is_position_behind(centre) or not crowd.plan.open_view(player.position,other.position): return INF
 	var eye := camera.position
 	var eye_ground := Layout.ground(eye)
-	if eye_ground != origin and not crowd.plan.clear(eye_ground, point): return INF
+	if crowd.plan.atlas:
+		if not crowd.plan.accent_clear(eye,centre): return INF
+	elif eye_ground != origin and not crowd.plan.clear(eye_ground, point): return INF
 	if not _orbit.open_frame(eye, player.position + Vector3.UP * 1.46, centre): return INF
 	return -direction.angle()
 
@@ -305,7 +307,11 @@ func _probe_arm(probe: ArmProbe, anchor: Vector3, arm: Vector2, low: bool) -> vo
 		and probe.layout == layout and probe.generation == _orbit.lens_generation):
 		return
 	var ground := Layout.ground(anchor)
-	probe.floor_cut = layout.fraction(ground, ground + arm, low)
+	if layout.atlas:
+		var start := anchor + Vector3.UP * (0.86 if low else 1.46)
+		probe.floor_cut = layout.atlas.trace(start,start+Layout.lift(arm))
+	else:
+		probe.floor_cut = layout.fraction(ground, ground + arm, low)
 	probe.lens_room = _orbit.limits(anchor, Layout.lift(arm))
 	probe.anchor = anchor
 	probe.arm = arm
@@ -384,6 +390,10 @@ func _compose(player: Runner, dt: float) -> void:
 	# With the arm fully retracted the old distant look point cropped
 	# our own body out of frame. Tilt down locally, never through the wall.
 	target -= axis * (2.43 - 2.07 * falling) * tuck * (1.0 - mix_in)
+	if crowd.plan.atlas:
+		var start := anchor+Vector3.UP*pivot
+		var cut := crowd.plan.atlas.trace(start,eye)
+		if cut<1.0: eye=start.lerp(eye,maxf(0.0,cut-0.09))
 	camera.position = eye
 	var base_fov := 54.0 + 4.0 * falling + 7.0 * narrow + (1.0 - _boom) * 13.0
 	camera.fov = base_fov + maxf(3.8 * arrival, _orbit.widen_deg * (1.0 - mix_in) * (1.0 - falling))

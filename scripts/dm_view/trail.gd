@@ -17,6 +17,7 @@ const REPLY_RATE := 8.6
 
 class Frame:
 	var pose := PackedVector3Array()
+	var levels := PackedFloat32Array()
 	var states := PackedInt32Array()
 	var attention := PackedStringArray()
 	var audio: Array = []

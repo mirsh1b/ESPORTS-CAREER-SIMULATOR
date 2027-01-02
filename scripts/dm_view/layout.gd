@@ -6,6 +6,8 @@ const Maps = preload("res://scripts/dm_view/maps/catalog.gd")
 const Dust = preload("res://scripts/dm_view/maps/dust2.gd")
 const Mirage = preload("res://scripts/dm_view/maps/mirage.gd")
 const Inferno = preload("res://scripts/dm_view/maps/inferno.gd")
+const Atlas = preload("res://scripts/dm_view/maps/atlas.gd")
+var atlas: Atlas
 var map_id: String
 var districts: Array
 var zones: Array
@@ -167,6 +169,13 @@ func ray_packet() -> PackedFloat64Array:
 
 func _init(id: String = Maps.DUST) -> void:
 	map_id = id
+	if id in [Maps.MIRAGE, Maps.DUST]:
+		atlas = Atlas.new(id)
+		districts = atlas.labels.slice(0,9)
+		order = range(9)
+		for i in 9:
+			hubs.append(atlas.positions[i])
+		return
 	match id:
 		Maps.MIRAGE:
 			_set_blueprint(Mirage)
@@ -262,6 +271,7 @@ func cargo_kind(index: int) -> StringName:
 	return design[0] if not design.is_empty() else &""
 
 func spawn_clear(p: Vector2, shoulder := 0.0) -> bool:
+	if atlas: return atlas.room(p,elevation(p)) >= 0.64+shoulder
 	# No head-on arrivals on the thresholds of real passages. Include the
 	# later sideways displacement when recording a central socket.
 	var reserve := 2.15+shoulder
@@ -347,6 +357,9 @@ static func lift(pos: Vector2) -> Vector3:
 # Absolute positions use the rendered terrain; lift() above remains a
 # projection for direction vectors and the original, level districts.
 func elevation(p: Vector2) -> float:
+	if atlas:
+		var y := atlas.elevation(p)
+		return y if y > -9.0 else 0.0
 	if map_id == Maps.MIRAGE: return Mirage.grade(p)
 	return Dust.grade(p) if map_id == Maps.DUST else 0.0
 
@@ -354,6 +367,7 @@ func surface(p: Vector2) -> Vector3:
 	return Vector3(p.x,elevation(p),p.y)
 
 func floor_normal(p: Vector2) -> Vector3:
+	if atlas: return Vector3.UP
 	if map_id == Maps.MIRAGE: return Mirage.normal(p)
 	if map_id != Maps.DUST: return Vector3.UP
 	var dx := Vector2(0.025,0)
@@ -361,11 +375,17 @@ func floor_normal(p: Vector2) -> Vector3:
 	return Vector3(Dust.grade(p-dx)-Dust.grade(p+dx),0.05,Dust.grade(p-dz)-Dust.grade(p+dz)).normalized()
 
 func district(p: Vector2) -> int:
+	if atlas:
+		var nearest := 0
+		for i in hubs.size():
+			if p.distance_squared_to(hubs[i]) < p.distance_squared_to(hubs[nearest]): nearest = i
+		return nearest
 	for i in zones.size():
 		if zones[i].has_point(p): return i
 	return -1
 
-func label(p: Vector2) -> String:
+func label(p: Vector2,height := 0.0) -> String:
+	if atlas: return atlas.label(p,height)
 	var zone := district(p)
 	if zone >= 0: return districts[zone]
 	if not street_names.is_empty():
@@ -376,6 +396,7 @@ func label(p: Vector2) -> String:
 	return "Переулок"
 
 func walkable(p: Vector2, margin := 0.46) -> bool:
+	if atlas: return atlas.room(p,elevation(p)) >= margin
 	var local: GeometryCell
 	if margin >= 0.0 and margin <= WALK_MARGIN and p.is_finite():
 		local = _cells.get(_cell_key(p))
@@ -440,6 +461,9 @@ func fraction(a: Vector2,b: Vector2,low := false) -> float:
 # The running minimum never increases. Only boolean callers may stop at
 # a strictly smaller value; an exact threshold hit still needs the rest.
 func _clip_fraction(a: Vector2,b: Vector2,low: bool,stop_below: float) -> float:
+	if atlas:
+		var eye := Vector3.UP*(0.66 if low else 1.48)
+		return atlas.trace(surface(a)+eye,surface(b)+eye)
 	var seen := 1.0
 	var line := b-a
 	if line.length_squared() <= 0.00001: return seen
@@ -507,7 +531,12 @@ func clear(a: Vector2,b: Vector2) -> bool:
 func obscured(a: Vector2,b: Vector2,low: bool) -> bool:
 	return _clip_fraction(a,b,low,VISIBLE_AT)<VISIBLE_AT
 
+func open_view(a: Vector3,b: Vector3) -> bool:
+	if atlas: return atlas.sight(ground(a),a.y,ground(b),b.y)
+	return clear(ground(a),ground(b))
+
 func accent_clear(a: Vector3,b: Vector3) -> bool:
+	if atlas: return atlas.trace(a,b)>=VISIBLE_AT
 	var start := ground(a)
 	var end := ground(b)
 	var low := minf(a.y-elevation(start),b.y-elevation(end)) < 1.02

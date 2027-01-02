@@ -346,7 +346,7 @@ func _faceit_profile() -> void:
 		return
 	if scene.room_open:
 		scene.room_open = false
-	scene._open_profile("you")
+	scene._open_profile("you","FACEIT")
 
 func _faceit_open_play() -> void:
 	if scene.match_busy or scene.activity_busy or scene.room_simulator!=null or not scene.pending_lobby.is_empty():

@@ -141,8 +141,15 @@ static func _role_mastery_bar(value: float,tint: Color) -> ProgressBar:
 
 static func role_card(ui, parent: Control, p: Dictionary, editable: bool, compact: bool = false) -> void:
 	Roles.init_profile(p)
-	var card: VBoxContainer = ui._card(parent,"ROLE MASTERY",ui._t("PREFERRED: %s · INDIVIDUAL PROFICIENCY") % p["preferred_role"],0)
-	var rows: VBoxContainer = RuntimeUI.bounded_list(card,300,"TrainingRoleList") if compact else card
+	var in_profile: bool=ui.faceit_workspace and compact and ui.active_page=="PROFILE"
+	var card: VBoxContainer
+	if in_profile:
+		var dossier=preload("res://scripts/faceit_profile_dossier.gd")
+		card=dossier.section(parent,"Мастерство ролей")
+		dossier.caption_row(card,"Основная роль",Roles.Choice.title(str(p.preferred_role),true))
+	else:
+		card=ui._card(parent,"ROLE MASTERY",ui._t("PREFERRED: %s · INDIVIDUAL PROFICIENCY") % p["preferred_role"],0)
+	var rows: VBoxContainer = RuntimeUI.bounded_list(card,410 if in_profile else 300,"TrainingRoleList") if compact else card
 	rows.add_theme_constant_override("separation",8)
 	var current_day := int(ui.career.get("day",1))
 	for role in Roles.ROLES:
@@ -187,7 +194,7 @@ static func role_card(ui, parent: Control, p: Dictionary, editable: bool, compac
 		var title_row := HBoxContainer.new()
 		title_row.add_theme_constant_override("separation",7)
 		identity.add_child(title_row)
-		title_row.add_child(ui._label(ui._t(role),13,tint,true))
+		title_row.add_child(ui._label(ui._t(role),18 if in_profile else 13,tint,true))
 		if is_preferred:
 			title_row.add_child(ui._label(ui._t("MAIN ROLE"),8,Color("#d6f39c"),true))
 		var description: Label=ui._label(ui._t(str(Roles.DESCRIPTIONS[role])),10,MUTED,false)

@@ -350,7 +350,8 @@ static func bond_panel(ui, card: Control, id: String) -> void:
 
 static func condition_card(ui, parent: Control, profile: Dictionary, editable: bool) -> void:
 	var state := Form.ensure(profile)
-	var card: VBoxContainer = ui._card(parent,"ТЕКУЩЕЕ СОСТОЯНИЕ","ВРЕМЕННОЕ СОСТОЯНИЕ / ПОСТОЯННЫЙ OVR НЕ МЕНЯЕТСЯ",0)
+	var in_profile: bool=ui.faceit_workspace and ui.active_page=="PROFILE"
+	var card: VBoxContainer = preload("res://scripts/faceit_profile_dossier.gd").section(parent,"Состояние игрока") if in_profile else ui._card(parent,"ТЕКУЩЕЕ СОСТОЯНИЕ","ВРЕМЕННОЕ СОСТОЯНИЕ / ПОСТОЯННЫЙ OVR НЕ МЕНЯЕТСЯ",0)
 	var base := float(profile.get("skill",34.0))
 	var effective := Form.effective_ovr(base,state)
 	var modifier := Form.modifier(state)
@@ -361,10 +362,12 @@ static func condition_card(ui, parent: Control, profile: Dictionary, editable: b
 		injury_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.add_child(injury_label)
 	var training_view: bool=str(ui.active_page)=="TRAINING" and not ui.faceit_workspace
-	if training_view:
+	if training_view or in_profile:
 		card.add_theme_constant_override("separation",9)
-		var status: Label=ui._label(ui._t(Form.label(state)),14,GREEN if modifier>=0.0 else RED,true)
+		var status_name:=str({"ON FIRE":"На пике","GOOD":"Хорошая форма","STEADY":"Стабильная форма","OUT OF FORM":"Не в форме","SLUMP":"Спад формы"}.get(Form.label(state),""))
+		var status: Label=ui._label(status_name,16,GREEN if modifier>=0.0 else RED,true)
 		card.add_child(status)
+		if in_profile: card.add_child(ui._label("Форма временно влияет на готовность. Базовый OVR сохраняется.",15,MUTED,false))
 		var readings := HFlowContainer.new()
 		readings.add_theme_constant_override("h_separation",8)
 		readings.add_theme_constant_override("v_separation",6)

@@ -29,6 +29,8 @@ static func card(ui,parent: Control,title: String,tint: Color) -> VBoxContainer:
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var skin: StyleBoxFlat=ui._make_style(Color("#152235").lerp(tint,0.065),Color("#30445c").lerp(tint,0.32),8)
 	skin.border_width_left=3
+	if parent.find_parent("FaceitDossier")!=null:
+		skin=preload("res://scripts/faceit_profile_dossier.gd").skin(Color("#1b1b1b"),Color("#393939"),18,14,10)
 	panel.add_theme_stylebox_override("panel",skin)
 	parent.add_child(panel)
 	var body := VBoxContainer.new()
@@ -90,10 +92,8 @@ static func build(ui,parent: Control,p: Dictionary) -> void:
 	if not Stats.accessible(p):
 		note(ui,root,"Для этого аккаунта нет публичной статистики других режимов.")
 		return
-	var title: Label = ui._label("СТАТИСТИКА ПО РЕЖИМАМ",22,WHITE,true)
-	root.add_child(title)
-	note(ui,root,"Независимые результаты • только сыгранные матчи и сохранённые тренировки.")
-	var pages := Layout.workspace_tabs(ui,root,"ProfileModes",["PRO / 5v5","CYBERSHOKE / DM","AIM / 1 на 1" if ui.ui_language=="ru" else "AIM / 1v1"])
+	var pages := Layout.workspace_tabs(ui,root,"ProfileModes",["PRO / 5v5","CYBERSHOKE / DM","AIM / 1 на 1"])
+	preload("res://scripts/faceit_profile_hud.gd").tabs(ui,pages[0].get_parent() as TabContainer)
 	_pro(ui,pages[0],str(p["id"]))
 	_dm(ui,pages[1],str(p["id"]))
 	_aim(ui,pages[2],p)
@@ -104,6 +104,8 @@ static func _period(ui,parent: Control,key: String,render_content: Callable) -> 
 	for title in ["За всё время","За 30 дней","За 365 дней"]: filter.add_item(title)
 	var meta_key := "profile_"+key.to_lower()+"_period"
 	filter.select(clampi(int(ui.get_meta(meta_key,0)),0,2))
+	filter.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	filter.custom_minimum_size=Vector2(220,40)
 	parent.add_child(filter)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation",6)

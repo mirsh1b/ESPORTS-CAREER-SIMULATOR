@@ -10,17 +10,17 @@ const Art=preload("res://scripts/visual_assets.gd")
 const LevelBadge=preload("res://scripts/faceit_level_badge.gd")
 const WHITE:=Color("#eaf1fa")
 const MUTED:=Color("#a8b8cb")
-const CYAN:=Color("#6bdce8")
+const ACCENT:=Color("#ff9158")
 const GREEN:=Color("#72e0ab")
 const RED:=Color("#f18e97")
-const LINE:=Color("#39434e")
-const PANEL:=Color("#15191f")
+const LINE:=Color("#393939")
+const PANEL:=Color("#1b1b1b")
 
 static func loc(_ui,ru: String,_en: String) -> String:
 	return ru
 
 static func tint(value: float) -> Color:
-	return GREEN if value>50.05 else (RED if value<49.95 else CYAN)
+	return GREEN if value>50.05 else (RED if value<49.95 else ACCENT)
 
 static func label(parent: Control,content: String,size: int,color: Color=WHITE,wrap: bool=false) -> Label:
 	var item:=Label.new()
@@ -47,7 +47,7 @@ static func row(parent: Control,gap: int=8) -> HBoxContainer:
 static func panel(parent: Control,accent: Color=LINE,pad: int=9) -> VBoxContainer:
 	var frame:=PanelContainer.new()
 	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var style:=UI.surface(PANEL,accent,7)
+	var style:=UI.surface(PANEL,accent,12)
 	style.content_margin_left=pad
 	style.content_margin_right=pad
 	style.content_margin_top=pad
@@ -62,9 +62,9 @@ static func button(parent: Control,text: String,id: String,callback: Callable,se
 	b.text=text
 	b.custom_minimum_size.y=UI.BUTTON_HEIGHT
 	b.add_theme_font_size_override("font_size",12)
-	b.add_theme_stylebox_override("normal",UI.surface(Color("#203b45") if selected else Color("#192735"),CYAN if selected else LINE,5))
-	b.add_theme_stylebox_override("hover",UI.surface(Color("#294755"),CYAN,5))
-	b.add_theme_color_override("font_color",CYAN if selected else WHITE)
+	b.add_theme_stylebox_override("normal",UI.surface(Color("#203b45") if selected else Color("#192735"),ACCENT if selected else LINE,5))
+	b.add_theme_stylebox_override("hover",UI.surface(Color("#294755"),ACCENT,5))
+	b.add_theme_color_override("font_color",ACCENT if selected else WHITE)
 	b.pressed.connect(callback)
 	parent.add_child(b)
 	return b
@@ -106,8 +106,8 @@ static func stat(parent: Control,title: String,value: String) -> void:
 static func effect(parent: Control,title: String,value: String,description: String,color: Color,id: String) -> void:
 	var line:=row(parent,8)
 	var text:=stack(line,1)
-	label(text,title,13)
-	label(text,description,11,MUTED,true)
+	label(text,title,16)
+	label(text,description,14,MUTED,true)
 	var number:=label(line,value,19,color)
 	number.name=id
 	number.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -132,18 +132,18 @@ static func build(ui,parent: Control,p: Dictionary) -> void:
 	var relative:=(factor-1.0)*100.0
 	# Ten unordered pairs make up a five-player team's mean.
 	var cohesion:=(score-Chemistry.NEUTRAL)/10.0*0.0025*100.0
-	var hero:=panel(parent,color,8)
-	var top:=row(hero,12)
+	var hero:=panel(parent,color,16)
+	var top:=row(hero,18)
 	var portraits:=row(top,4)
 	portraits.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	portraits.add_child(Art.view(Art.account_avatar(c,str(p["id"])),Vector2(44,44)))
+	portraits.add_child(Art.view(Art.account_avatar(c,str(p["id"])),Vector2(68,68)))
 	if not choice.is_empty():
-		portraits.add_child(Art.view(Art.account_avatar(c,"you" if choice.get("mine",false) else str(choice["id"])),Vector2(44,44)))
+		portraits.add_child(Art.view(Art.account_avatar(c,"you" if choice.get("mine",false) else str(choice["id"])),Vector2(68,68)))
 	var info:=stack(top,2)
 	label(info,"СЫГРАННОСТЬ  /  5×5",11,HUD.ORANGE)
-	var pair_text:=str(p.get("name","You"))
+	var pair_text:=str(p.get("name","Вы"))
 	if not choice.is_empty(): pair_text+="  ×  "+("Ты" if choice.get("mine",false) else str(choice["name"]))
-	label(info,pair_text,20,WHITE,true)
+	label(info,pair_text,24,WHITE,true)
 	var state:="Нет совместных карт" if record.is_empty() else ("Хорошая сыгранность" if relative>0.025 else ("Слабая сыгранность" if relative< -0.025 else "Нейтральная"))
 	label(info,state+" · "+"50 — нейтрально",12,color)
 	if not choice.is_empty():
@@ -156,7 +156,7 @@ static func build(ui,parent: Control,p: Dictionary) -> void:
 	scorebox.add_theme_constant_override("separation",2)
 	scorebox.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	top.add_child(scorebox)
-	var value:=label(scorebox,"%.1f / 100"%score,26,color)
+	var value:=label(scorebox,"%.1f / 100"%score,32,color)
 	value.name="ChemistryScore"
 	var gauge:=ProgressBar.new()
 	gauge.custom_minimum_size=Vector2(145,6)
@@ -169,7 +169,8 @@ static func build(ui,parent: Control,p: Dictionary) -> void:
 	scorebox.add_child(gauge)
 
 	# The compact screen retains its existing navigation; desktop adds a real top-pair strip.
-	if ui.get_viewport_rect().size.y>=850 and ui.get_viewport_rect().size.x>=1400:
+	var workspace:=UI.workspace_size(ui)
+	if workspace.x>=1200 and workspace.y>=700:
 		var leaders: Array=candidates.filter(func(x): return not x["record"].is_empty())
 		leaders.sort_custom(func(a,b): return float(a["score"])>float(b["score"]))
 		if not leaders.is_empty():
@@ -191,18 +192,21 @@ static func build(ui,parent: Control,p: Dictionary) -> void:
 				label(score_line,"%.1f / 100"%float(item["score"]),18,tint(float(item["score"]))).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 				label(score_line,"%d карт · %.0f%% побед"%[int(rec[0]),100.0*float(rec[1])/maxi(1,int(rec[0]))],11,MUTED).vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 				Finish.percent_meter(duo,float(item["score"]),tint(float(item["score"])))
-	var columns:=row(parent,9)
-	var left:=panel(columns)
+	var columns:=BoxContainer.new()
+	columns.add_theme_constant_override("separation",14)
+	parent.add_child(columns)
+	columns.resized.connect(func(): columns.vertical=columns.size.x<1080 or preload("res://scripts/faceit_profile_dossier.gd").readable_width(columns)<990)
+	var left:=panel(columns,LINE,16)
 	(left.get_parent() as Control).size_flags_stretch_ratio=1.35
-	label(left,"ВЛИЯНИЕ НА МАТЧ",14,CYAN)
+	label(left,"ВЛИЯНИЕ НА МАТЧ",14,ACCENT)
 	effect(left,"Размены","%+.1f%%"%relative,"Вес пары при размене; шанс зависит от всех живых союзников.",color,"ChemistryTradeEffect")
 	effect(left,"Помощь гранатами","%+.1f%%"%relative,"Относительная поправка к шансу помощи этого партнёра.",color,"ChemistryUtilityEffect")
 	effect(left,"Координация команды","%+.2f п.п."%cohesion if ui.ui_language=="ru" else "%+.2f pp"%cohesion,"Вклад одной пары в начальную координацию 5×5 до ограничений.",color,"ChemistryTeamEffect")
 	effect(left,"Выбор партнёра для ассиста","%+.1f%%"%relative,"Вес партнёра при выборе обычного ассистента, не итоговая вероятность.",color,"ChemistryAssistEffect")
 	label(left,"Не повышает напрямую AIM, урон или ELO.",11,MUTED,true)
 
-	var right:=panel(columns)
-	label(right,"СОВМЕСТНЫЕ РЕЗУЛЬТАТЫ",14,CYAN)
+	var right:=panel(columns,LINE,16)
+	label(right,"СОВМЕСТНЫЕ РЕЗУЛЬТАТЫ",14,ACCENT)
 	var metrics:=row(right,5)
 	var maps:=int(record[0]) if not record.is_empty() else 0
 	stat(metrics,"Карты",str(maps))
@@ -212,7 +216,7 @@ static func build(ui,parent: Control,p: Dictionary) -> void:
 	if maps>0:
 		summary="Процент побед: %.0f%% · последняя карта: %d дн. назад"%[100.0*float(record[1])/maps,maxi(0,int(c.get("day",1))-int(record[5]))]
 	label(right,summary,11,MUTED,true)
-	label(right,"ИГРОВЫЕ ПАРТНЁРЫ",12,CYAN)
+	label(right,"ИГРОВЫЕ ПАРТНЁРЫ",12,ACCENT)
 	if candidates.is_empty():
 		label(right,"Сыграй совместные матчи, чтобы появились игровые связи.",13,MUTED,true)
 	else:
@@ -248,7 +252,7 @@ static func build(ui,parent: Control,p: Dictionary) -> void:
 			content.add_child(avatar)
 			content.add_child(LevelBadge.make(elo,ui.ui_language=="ru"))
 			var details:=stack(content,2)
-			var nick:=label(details,nickname,14,CYAN if i==selected else WHITE)
+			var nick:=label(details,nickname,14,ACCENT if i==selected else WHITE)
 			nick.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 			var person: Dictionary = c if item.get("mine",false) else World.profile(c,str(item["id"]))
 			var sub := label(details,AgeUI.append_caption("%d ELO"%elo,person,int(c.get("day",1)),ui.ui_language),12,MUTED)

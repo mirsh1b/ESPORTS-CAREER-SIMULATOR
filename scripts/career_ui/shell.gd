@@ -319,12 +319,6 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool,waitin
 	if is_instance_valid(old_brand): old_brand.hide()
 	ui.shell_sidebar.visible = (FaceitAccounts.signed_in(ui.career) and not ui.faceit_login_required) if ui.faceit_workspace else not local_pages.is_empty()
 	ui.shell_topbar.visible = page_id not in ["MY_CAREER","ACHIEVEMENTS","OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET","HOUSING","PC_STORE","DELIVERY","CASE_RUSH","SKIN_MARKET"]
-	# Avoid two full sidebars on the dossier. All site navigation/search
-	# remains available via the mast, and restores normally on other pages.
-	if ui.faceit_workspace and page_id=="PROFILE" and not ui.faceit_login_required:
-		var tools_open:=bool(ui.get_meta("faceit_dossier_site_tools",false))
-		ui.shell_sidebar.visible=tools_open and FaceitAccounts.signed_in(ui.career)
-		ui.shell_topbar.visible=tools_open
 	# A loading indicator must not request the pending site's own theme.
 	if waiting: _set_background(ui,Color("#101722"))
 	match "" if waiting else page_id:

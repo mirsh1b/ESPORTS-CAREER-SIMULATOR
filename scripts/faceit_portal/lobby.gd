@@ -11,89 +11,90 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 		club_name=""
 	var rail:=passport if passport!=null else ui.page_container as Control
 	var frame:=PanelContainer.new()
-	frame.add_theme_stylebox_override("panel",Dossier.skin(Dossier.PANEL,Dossier.EDGE,0,0,7))
-	frame.clip_contents=true
+	frame.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	rail.add_child(frame)
-	var cover:=TextureRect.new()
-	cover.name="DossierIdentityCover"
-	cover.texture=ArtLoader.map_texture(ui,"MIRAGE")
-	cover.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	cover.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	cover.modulate=Color(.49,.47,.44)
-	cover.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	frame.add_child(cover)
-	var shade:=TextureRect.new()
-	var gradient:=Gradient.new()
-	gradient.colors=PackedColorArray([Color("#14131370"),Color("#161616da"),Color("#171819fb")])
-	gradient.offsets=PackedFloat32Array([0.0,0.64,1.0])
-	var texture:=GradientTexture2D.new()
-	texture.gradient=gradient
-	texture.fill_from=Vector2(0,0)
-	texture.fill_to=Vector2(.23,1)
-	shade.texture=texture
-	shade.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	frame.add_child(shade)
-	var inset:=MarginContainer.new()
-	for edge in ["left","right","top","bottom"]: inset.add_theme_constant_override("margin_"+edge,16)
-	frame.add_child(inset)
-	var card:=Dossier.v(inset,9)
-	card.name="FaceitProfileBanner"
-	var caption:=Dossier.line(card,"ПРОФИЛЬ ИГРОКА",12,Dossier.MUTED,true)
-	caption.tooltip_text="Паспорт аккаунта FACEIT"
-	var identity:=Dossier.h(card,9)
-	var portrait:=Art.view(Art.account_avatar(ui.career,str(profile["id"])),Vector2(92,92))
+	var inset:=preload("res://scripts/ui_cover_panel.gd").mount(frame,ArtLoader.map_texture(ui,"MIRAGE"),Color("#19191b"),24,18)
+	var banner:=BoxContainer.new()
+	banner.name="FaceitProfileBanner"
+	banner.add_theme_constant_override("separation",24)
+	inset.add_child(banner)
+	var portrait:=Art.view(Art.account_avatar(ui.career,str(profile["id"])),Vector2(152,152))
 	if Special.is_identity(str(profile["id"])): portrait.name="EvilArthasAvatar"
-	ProfileFinish.portrait(identity,portrait,Color("#867565"))
-	var age_wrap:=Dossier.v(identity,6)
-	age_wrap.size_flags_vertical=Control.SIZE_SHRINK_END
+	ProfileFinish.portrait(banner,portrait,Color("#ff742e"))
+	portrait.get_parent().size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	var card:=Dossier.v(banner,8)
+	card.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var age_wrap:=Dossier.h(card,12)
+	age_wrap.name="ProfileIdentityDetails"
+	var caption:=Dossier.line(age_wrap,"МОЙ ПРОФИЛЬ" if profile["id"]=="you" else "ПРОФИЛЬ ИГРОКА",15,Dossier.ORANGE,true)
+	Dossier.natural(caption)
+	caption.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	if person_visible:
 		AgeUI.chip(age_wrap,profile,int(ui.career.get("day",1)),ui.ui_language,Color("#c5c6bf"),13)
-		var nick:=ProfileName.add(ui,card,profile,str(profile["name"]),36,WHITE,240.0,"ProfileNickname",false)
+		var nick:=ProfileName.add(ui,card,profile,str(profile["name"]),42,WHITE,460.0,"ProfileNickname",false)
 		# Status/talent badges have their own row budget. Give a short
 		# name its measured width before the HFlow decides to wrap.
 		var nick_flow:=nick.get_parent() as HFlowContainer
+		nick.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 		var fit_nick:=func():
 			if not is_instance_valid(nick) or nick_flow.size.x<=1: return
 			var measured:=ceilf(nick.get_theme_font("font").get_string_size(nick.text,HORIZONTAL_ALIGNMENT_LEFT,-1,nick.get_theme_font_size("font_size")).x)
 			var mark: float=ClubBadge.PROFILE_SIZE+ClubBadge.GAP if ClubBadge.known(club_tag) else 0
 			nick.custom_minimum_size.x=minf(nick_flow.size.x,measured+mark+12.0)
 		nick_flow.resized.connect(fit_nick)
+		nick.theme_changed.connect(fit_nick,CONNECT_DEFERRED)
 		fit_nick.call_deferred()
 	else:
 		var private_name:=Dossier.line(card,str(profile["name"]),32,Dossier.TEXT,true)
 		private_name.name="ProfileNickname"
 		private_name.tooltip_text=private_name.text
-	var rating_location:="EU #%d"%rank if rank>0 else "Место не определено"
-	Dossier.line(card,rating_location+"  ·  "+("Ваш профиль" if profile["id"]=="you" else "Профиль игрока"),14,Dossier.MUTED)
+		private_name.mouse_filter=Control.MOUSE_FILTER_PASS
+	var social:=Dossier.v(card,4)
+	social.name="ProfileHudSocialSlot"
 	if person_visible and Special.is_identity(str(profile["id"])):
 		var signature:=Dossier.line(card,"♛ "+Special.profile_status(profile,int(ui.career.get("day",1)),ui.ui_language),12,Color("#e6bc7c"),true)
 		signature.name="EvilArthasStatus"
-	Dossier.rule(rail)
-	var elo_box:=Dossier.v(rail,4)
+	var rating:=PanelContainer.new()
+	rating.add_theme_stylebox_override("panel",Dossier.skin(Color("#101012ed"),Color("#ffffff24"),20,14,12))
+	rating.custom_minimum_size.x=356
+	rating.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	banner.add_child(rating)
+	var elo_box:=Dossier.v(rating,7)
 	var rank_head:=Dossier.h(elo_box)
-	Dossier.line(rank_head,"РЕЙТИНГ FACEIT",12,Dossier.MUTED,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	rank_head.add_child(LevelBadge.make(int(profile["elo"]),true,24))
-	var rating_row:=Dossier.h(elo_box,5)
-	var elo_value:=Dossier.line(rating_row,str(int(profile["elo"])),42,Dossier.TEXT,true)
+	var caption_rank:=Dossier.line(rank_head,"РЕЙТИНГ FACEIT",15,Dossier.MUTED,true)
+	caption_rank.name="FaceitDossierWordmark"
+	Dossier.natural(caption_rank)
+	caption_rank.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	Dossier.natural(Dossier.line(rank_head,"EU #%d"%rank if rank>0 else "Без места",16,Dossier.ORANGE,true))
+	var rating_row:=Dossier.h(elo_box,10)
+	var elo:=int(profile["elo"])
+	var badge:=LevelBadge.make(elo,true,48)
+	badge.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	rating_row.add_child(badge)
+	var elo_value:=Dossier.line(rating_row,str(elo),44,Dossier.TEXT,true)
 	elo_value.name="ProfileHudElo"
 	Dossier.natural(elo_value)
-	var elo_unit:=Dossier.line(rating_row,"ELO",12,Dossier.MUTED,true)
+	var elo_unit:=Dossier.line(rating_row,"ELO",16,Dossier.MUTED,true)
 	Dossier.natural(elo_unit)
-	elo_unit.size_flags_vertical=Control.SIZE_SHRINK_END
+	elo_unit.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var gain:=Rules.season_gain(ui.career,profile)
-	var season:=Dossier.line(rating_row,"Сезон %+d"%gain,13,ProfileHUD.GREEN if gain>0 else ProfileHUD.RED if gain<0 else Dossier.MUTED,true)
+	var season:=Dossier.line(rating_row,"Сезон %+d"%gain,15,ProfileHUD.GREEN if gain>0 else ProfileHUD.RED if gain<0 else Dossier.MUTED,true)
 	season.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	season.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	season.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	ProfileFinish.rank_meter(elo_box,int(profile["elo"]),ui.ui_language=="ru")
-	Dossier.rule(rail)
-	var social:=Dossier.v(rail,4)
-	social.name="ProfileHudSocialSlot"
+	ProfileFinish.rank_meter(elo_box,elo,true)
+	elo_box.get_node("ProfileHudRankProgress").add_theme_font_size_override("font_size",15)
+	elo_box.get_node("ProfileHudRankMeter").custom_minimum_size.y=7
+	var reflow:=func():
+		var compact:=Dossier.readable_width(banner)<900
+		banner.vertical=banner.size.x<(1450 if compact else 1090)
+		rating.custom_minimum_size.x=530 if compact else 356
+	banner.resized.connect(reflow)
 	var buttons:=HFlowContainer.new()
 	buttons.name="ProfileHudPrimaryActions"
 	buttons.add_theme_constant_override("h_separation",6)
 	buttons.add_theme_constant_override("v_separation",6)
-	rail.add_child(buttons)
+	card.add_child(buttons)
 	if str(profile["id"])=="you" and Accounts.signed_in(ui.career):
 		var edit := orange_button(ui,"Аватар",Callable(ui,"_set_faceit_tab").bind("AVATARS"),false)
 		edit.disabled = ui.match_busy or ui.activity_busy or ui.room_open
@@ -148,7 +149,6 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 	link.add_theme_stylebox_override("disabled",ui._make_style(Color("#142131"),Color("#374455"),6))
 	link.add_theme_color_override("font_color",accent)
 	link.add_theme_color_override("font_disabled_color",Color("#aab7ca"))
-	Dossier.rule(rail)
 
 static func _room_extras(ui,box: Control,p: Dictionary) -> void:
 	var id := str(p.get("id",""))

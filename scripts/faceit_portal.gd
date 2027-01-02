@@ -41,7 +41,7 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 		ProfileHUD.label(ui,heading,"",11,ProfileHUD.MUTED).custom_minimum_size.x=7
 	var history: Array = profile.get("history",[])
 	if history.is_empty():
-		line(ui,card,"Сыграй матч, чтобы увидеть результаты.",12,MUTED)
+		line(ui,card,"Сыграй матч, чтобы увидеть результаты." if str(profile["id"])=="you" else "У игрока пока нет записанных матчей.",15,MUTED)
 	for i in range(history.size()-1,maxi(-1,history.size()-6),-1):
 		if not history[i] is Dictionary: continue
 		var item: Dictionary=history[i]

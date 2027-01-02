@@ -111,47 +111,43 @@ static func metric(ui,parent: Control,title: String,value: String,tint: Color=WH
 	number.name="ProfileHudMetricValue"
 	Finish.percent_meter(tile,percentage,tint if tint!=WHITE else CYAN)
 
-static func summary(ui,parent: Control,stats: Dictionary) -> void:
+static func summary(_ui,parent: Control,stats: Dictionary) -> void:
 	var dossier=preload("res://scripts/faceit_profile_dossier.gd")
-	var bar:=panel(ui,parent)
+	var bar:=dossier.v(parent,0) as VBoxContainer
 	bar.name="ProfileHudSummary"
-	var frame:=bar.get_parent().get_parent() as PanelContainer
-	var sl:=dossier.skin(Color("#21201f"),Color("#3a3532"),0,0,5)
-	sl.border_color=ORANGE
-	sl.set_border_width_all(0)
-	sl.border_width_left=3
-	frame.add_theme_stylebox_override("panel",sl)
 	var flow:=GridContainer.new()
 	flow.columns=6
 	flow.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	flow.add_theme_constant_override("h_separation",0)
-	flow.add_theme_constant_override("v_separation",5)
+	flow.add_theme_constant_override("h_separation",10)
+	flow.add_theme_constant_override("v_separation",10)
 	bar.add_child(flow)
 	var played:=int(stats["count"])>0
 	var rating:=float(stats["rating"])
-	var rows:=[["RATING","%.2f"%rating if rating>=0 else "—","Средний рейтинг"],["K/D","%.2f"%float(stats["kd"]) if bool(stats.get("kd_available",false)) else "—","Убийства / смерти"],["ADR","%.1f"%float(stats["adr"]) if float(stats["adr"])>=0 else "—","Урон за раунд"],["HS","%.0f%%"%float(stats["hs"]) if played and int(stats.get("kills",0))>0 else "—","Попадания в голову"],["WIN RATE","%.1f%%"%float(stats["winrate"]) if played else "—","Доля побед"],["ФРАГИ / МАТЧ","%.1f"%float(stats["avg_kills"]) if played else "—","В среднем"]]
+	var rows:=[
+		["RTG","%.2f"%rating if rating>=0 else "—","Рейтинг за матч"],
+		["K/D","%.2f"%float(stats["kd"]) if bool(stats.get("kd_available",false)) else "—","Убийства / смерти"],
+		["ADR","%.1f"%float(stats["adr"]) if float(stats["adr"])>=0 else "—","Урон за раунд"],
+		["HS","%.0f%%"%float(stats["hs"]) if played and int(stats.get("kills",0))>0 else "—","В голову"],
+		["WR","%.1f%%"%float(stats["winrate"]) if played else "—","Доля побед"],
+		["","%.1f"%float(stats["avg_kills"]) if played else "—","Фраги за матч"]]
 	for i in rows.size():
 		var tile:=PanelContainer.new()
 		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var cell_style:=dossier.skin(Color("#29231f") if i==0 else Color.TRANSPARENT,Color("#393735"),12,9,0)
-		cell_style.set_border_width_all(0)
-		cell_style.border_width_left=1 if i>0 else 0
-		tile.add_theme_stylebox_override("panel",cell_style)
+		tile.tooltip_text="%s · матчей в выборке — %d"%[rows[i][2],stats.count]
+		tile.add_theme_stylebox_override("panel",dossier.skin(Color("#30231c") if i==0 else dossier.PANEL,Color("#754327") if i==0 else dossier.EDGE,16,10,10))
 		flow.add_child(tile)
-		var cell:=dossier.v(tile,2) as VBoxContainer
-		dossier.line(cell,rows[i][0],12,MUTED,true)
+		var cell:=dossier.v(tile,4) as VBoxContainer
 		var metric:=str(rows[i][0])
-		if metric=="RATING": metric="RTG"
-		if metric=="WIN RATE": metric="WR"
+		var caption:=str(rows[i][2])
+		if metric in ["K/D","ADR","HS"]: caption=metric+"  ·  "+caption
+		dossier.line(cell,caption,15,MUTED,true)
 		var ink:=FormStrip.ink(metric,rows[i][1],WHITE) if metric in ["RTG","K/D","WR"] else WHITE
-		var value:=dossier.line(cell,rows[i][1],43,ink,true) as Label
+		var value:=dossier.line(cell,rows[i][1],42,ink,true) as Label
 		value.name="ProfileHudMetricValue"
-		value.tooltip_text=str(rows[i][2])+" · "+str(stats["count"])+" матчей в выборке"
-		dossier.line(cell,rows[i][2],13,MUTED)
 	var resize:=func():
 		var span:=flow.size.x
 		var physical:=float(dossier.readable_width(flow))
-		var n:=3 if physical<940 else 6
+		var n:=3 if physical<990 or span<1340 else 6
 		if span<335: n=2
 		if flow.columns!=n: flow.columns=n
 	flow.resized.connect(resize)
@@ -165,6 +161,7 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 	var history:=Insights.sample_history(p)
 	if not history.is_empty(): label(ui,heading,"RTG / МАТЧ",12,MUTED)
 	body.name="ProfileHudTrend"
+	shell(ui,body,Color("#393939"),Color("#1b1b1b"),14)
 	var values: Array=[]
 	for item in history:
 		var value:=Insights.rating_of(item)
@@ -439,14 +436,15 @@ static func account_status(ui,parent: Control,p: Dictionary) -> void:
 static func tabs(ui,t: TabContainer) -> void:
 	for spec in [["tab_selected",Color("#1a1b1b"),ORANGE],["tab_hovered",Color("#2b2b2b"),Color("#685443")],["tab_unselected",Color("#111212"),Color("#393939")]]:
 		var style: StyleBoxFlat=ui._make_style(spec[1],spec[2],5)
-		style.content_margin_left=12
-		style.content_margin_right=12
+		style.content_margin_left=18
+		style.content_margin_right=18
 		style.set_border_width_all(0)
 		style.border_width_bottom=3 if spec[0]=="tab_selected" else 0
 		style.set_corner_radius_all(2)
-		style.content_margin_top=6
-		style.content_margin_bottom=6
+		style.content_margin_top=11
+		style.content_margin_bottom=11
 		t.add_theme_stylebox_override(spec[0],style)
+	t.add_theme_font_size_override("font_size",18)
 	t.add_theme_color_override("font_selected_color",WHITE)
 	t.add_theme_color_override("font_unselected_color",MUTED)
 	t.add_theme_constant_override("h_separation",4)

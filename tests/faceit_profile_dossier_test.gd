@@ -4,7 +4,18 @@ const Consent=preload("res://scripts/link_faceit_connections.gd")
 var game: Control
 func _initialize() -> void: call_deferred("_run")
 func frames() -> void:
+	var deadline:=Time.get_ticks_msec()+20000
+	while game.page_container.get_node_or_null("SiteLoading")!=null and Time.get_ticks_msec()<deadline:
+		await process_frame
 	for i in 6: await process_frame
+
+func check_navigation() -> bool:
+	if not ok(game.faceit_workspace and game.active_page=="PROFILE","profile stays on FACEIT"):return false
+	for key in ["FaceitSearch","FaceitNavPROFILE","FaceitNavPLAY","FaceitTopAccount"]:
+		var control:=game.find_child(key,true,false) as Control
+		if not ok(is_instance_valid(control) and control.is_visible_in_tree() and control.size.x>0,"visible "+key):return false
+	return ok(game.find_child("FaceitDossierSiteMenu",true,false)==null,"no secondary site menu")
+
 func ok(value: bool,step: String) -> bool:
 	if not value:
 		push_error("DOSSIER: "+step)
@@ -96,7 +107,7 @@ func _run() -> void:
 	var width:=int(OS.get_environment("DOSSIER_WIDTH"))
 	if width<=0: width=1920
 	# Keep production logical canvas and scaling policy.
-	root.size=Vector2i(width,1080 if width>=1800 else 720 if width>=1000 else 900)
+	root.size=Vector2i(width,1440 if width==2560 else 1080 if width>=1800 else 720 if width>=1000 else 900)
 	game=(load("res://scenes/main.tscn") as PackedScene).instantiate()
 	game.set("preferences_path",sandbox+".cfg")
 	root.add_child(game)
@@ -106,7 +117,7 @@ func _run() -> void:
 	game.call("_set_ui_preferences","ru",1.0,false,false)
 	game.set("clock_running",false)
 	root.mode=Window.MODE_WINDOWED
-	root.size=Vector2i(width,1080 if width>=1800 else 720 if width>=1000 else 900)
+	root.size=Vector2i(width,1440 if width==2560 else 1080 if width>=1800 else 720 if width>=1000 else 900)
 	await frames()
 	if os_pointer:
 		if not await request({"op":"focus","window":DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE,0)}):return
@@ -119,16 +130,34 @@ func _run() -> void:
 		if not await tap(sign):return
 	await frames()
 	if not ok(not bool(game.get("faceit_login_required")),"faceit login"): return
+	if not await tap(game.find_child("FaceitNavPROFILE",true,false)):return
+	await frames()
+	if not check_navigation():return
+	var play:=game.find_child("FaceitFirstPlay",true,false) as Button
+	if not ok(play!=null and game.find_child("ProfileHudRatingChart",true,false)==null,"empty profile without fictitious results"):return
+	await shot("first-"+str(width))
+	if not await tap(play):return
+	await frames()
+	if not ok(game.active_page=="FACEIT" and game.faceit_tab=="PLAY","return to matchmaking"):return
+	if not await tap(game.find_child("FaceitNavPROFILE",true,false)):return
+	await frames()
+	if not check_navigation():return
+	if not await tap(game.find_child("FaceitNavPLAY",true,false)):return
+	await frames()
+	if not ok(game.active_page=="FACEIT" and game.faceit_tab=="PLAY","sidebar opens matchmaking from profile"):return
+	print("PROFILE_EMPTY_OK ",width)
 	# The synthetic history lives only inside this fresh isolated save.
 	var history: Array=c.get("faceit_history",[])
 	for i in 20:
 		history.append({"map":["MIRAGE","ANUBIS","INFERNO"][i%3],"kills":12+i%9,"deaths":8+i%6,"rounds":20,"assists":4,"headshots":3,"won":i%3!=0,"rating":0.65+i%7*.17,"score":"13:7" if i%3!=0 else "7:13","day":1})
 	c["faceit_history"]=history
+	c["matches"]=history.size()
 	var source:=history.duplicate(true)
 	var day:=int(c.day)
 	var nav:=game.find_child("FaceitNavPROFILE",true,false) as Button
 	if not await tap(nav):return
 	await frames()
+	if not check_navigation():return
 	var page: Control=game.get("page_container")
 	var title:=page.find_child("FaceitDossierPageTitle",true,false) as Label
 	var work:=page.find_child("FaceitDossierWorkspace",true,false) as Control
@@ -208,6 +237,15 @@ func _run() -> void:
 			if not ok(not actions.is_empty(),"training role actions available"):return
 			for action in actions:
 				if not assert_caption(action):return
+		if not check_navigation():return
+		var defects:=preload("res://scripts/interface_ui.gd").layout_defects(page)
+		if not ok(defects.is_empty(),"profile layout %d: %s"%[i,defects]):return
+		if not ok(page.size.x<=game.page_scroll.size.x+1,"profile within workspace"):return
+		if i==4:
+			for group in ["FRIENDS","FOLLOWERS"]:
+				var action:=page.find_child("DossierRelation"+group,true,false) as Button
+				if not ok(action!=null and action.is_visible_in_tree(),"connection directory "+group):return
+		print("PROFILE_TAB_OK ",i," ",width)
 		await shot("tab-"+str(i)+"-"+str(width))
 	var buttons:=game.find_child("ProfileTabs",true,false)
 	for key in ["MODES","CHEMISTRY","FACEIT"]:
@@ -217,16 +255,23 @@ func _run() -> void:
 		if not await tap(next_button):return
 		await frames()
 		if not ok(game.get("profile_tab")==key and page.find_child("FaceitDossierPassport",true,false)!=null,key+" retained passport"):return
+		if not check_navigation():return
 		await shot("route-"+key+"-"+str(width))
 		buttons=game.find_child("ProfileTabs",true,false)
 	var npc: Dictionary=c["faceit_players"][0]
 	var id:=str(npc["id"])
+	var original_name:=str(npc.name)
+	npc.name="ОченьДлинныйНикИгрокаДляПроверкиИнтерфейса"
 	var uid:=Consent.primary_uid(npc)
 	Consent.change_npc(c,id,uid,"DISCONNECT")
 	game.call("_open_profile",id,"FACEIT")
 	await frames()
 	if not ok(page.find_child("PlayerAgeChip",true,false)==null and page.find_child("ProfileTalentBadge",true,false)==null and game.find_child("ProfileChemistry",true,false)==null,"no hidden personal identity"):return
+	if not check_navigation():return
+	var nick:=page.find_child("ProfileNickname",true,false) as Label
+	if not ok(nick!=null and nick.tooltip_text==npc.name and page.size.x<=game.page_scroll.size.x+1,"full long nickname available"):return
 	await shot("private-"+str(width))
+	npc.name=original_name
 	if width==900:
 		var peer: Dictionary={}
 		for row in c.faceit_players:
@@ -262,7 +307,7 @@ func _run() -> void:
 		print("DOSSIER_LINK_RETURN_OK ",saved_scroll)
 	if not ok(int(c.day)==day and history==source,"no day or archive mutation"):return
 	if not os_pointer and width==1920 and not await check_match_routes(c,source):return
-	print("PASS: native FACEIT A dossier, six tabs, current player's archive, modes, chemistry and hidden identity. ",width)
+	print("PASS: integrated FACEIT profile, six tabs, current player's archive, modes, chemistry and hidden identity. ",width)
 	quit()
 
 func click_at(node: Control,local: Vector2) -> void:

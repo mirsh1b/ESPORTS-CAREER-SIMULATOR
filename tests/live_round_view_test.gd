@@ -6,7 +6,70 @@ const Batch = preload("res://scripts/npc_match_batch.gd")
 func _initialize() -> void:
 	call_deferred("_run")
 
+func _check_poll_order() -> void:
+	var source: Array=[]
+	var entries: Dictionary={}
+	for i in 80:
+		var id:="npc_%04d"%i
+		source.append({"id":id,"elo":1000+i%20})
+		entries[id]={"since":0,"until":30}
+	var band:=Live.LiveBand.prepare(source,entries,6,Live.Accounts.owner_id)
+	var rows:=source
+	for step in 4:
+		var team: Array=[]
+		var owners: Dictionary={}
+		for i in 10:
+			var row: Dictionary=rows[(i*3+step)%rows.size()]
+			team.append(row)
+			owners[row.id]=true
+		var reference:=Live._unclaimed(rows,owners)
+		var next: Variant=band.survivors(team,rows)
+		assert(next==reference and source.size()==80 and rows.size()==80-step*10)
+		assert(band.consume(team,next,entries))
+		rows=next
+		assert(band.survivors(team,rows)==null)
+	assert(band.survivors([rows[0].duplicate()],rows)==null)
+	assert(band.survivors([rows[0],rows[0]],rows)==null)
+	var alternate:={"id":"npc_alt_0123_1","elo":1050}
+	assert(Live._unclaimed([alternate],{"npc_0123":true}).is_empty())
+	assert(Live._reserved_anchor({"key":"npc_0123","fixed":[alternate]},{"npc_0123":true}))
+	assert(Live._reserved_anchor({"fixed":[rows[0],alternate]},{"npc_0123":true}))
+	print("PASS ordered FACEIT claims, aliases and replacement rows")
+
+# Optional paired CPU probe. No calendar, game RNG or match simulation.
+# Both paths start with identical indexed candidates. Include index updates.
+func _benchmark_claims() -> void:
+	var source: Array=[]
+	var entries: Dictionary={}
+	for i in 200:
+		var id:="npc_%04d"%i
+		source.append({"id":id,"elo":1000+i%200})
+		entries[id]={"since":0,"until":30}
+	var totals: Array[int]=[0,0]
+	for step in 12:
+		var expected: Array=[]
+		for variant in [step%2,1-step%2]:
+			var rows:=source
+			var band:=Live.LiveBand.prepare(source,entries,6,Live.Accounts.owner_id)
+			for i in 12:
+				var chosen: Array=rows.slice(2,12)
+				var owners: Dictionary={}
+				for p in chosen: owners[p.id]=true
+				var started:=Time.get_ticks_usec()
+				if variant==0:
+					rows=rows.filter(func(p): return not owners.has(Live.Accounts.owner_id(str(p.id))))
+				else:
+					rows=band.survivors(chosen,rows)
+				var ok:=band.consume(chosen,rows,entries)
+				totals[variant]+=Time.get_ticks_usec()-started
+				assert(ok)
+			if not expected.is_empty(): assert(rows==expected)
+			expected=rows
+		if step%4==3: print("CLAIM_TIMES batches=",step+1," before_us=",totals[0]," after_us=",totals[1])
+
 func _run() -> void:
+	if "--claims" in OS.get_cmdline_user_args(): _benchmark_claims()
+	_check_poll_order()
 	var people: Array = []
 	for i in range(10):
 		people.append({"id":"npc_%04d"%i,"name":"Probe%d"%i,"elo":1300+i*10,"skill":45.0+i})

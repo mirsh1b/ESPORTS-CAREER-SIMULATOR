@@ -20,6 +20,31 @@ class AnchorIndex:
 	var ratings := PackedInt32Array()
 	var prefix := PackedInt32Array()
 	var neighbours:=PackedFloat64Array()
+	# Original slots already removed from the current ordered queue. This
+	# index is never retained past a yield or an invitation refusal.
+	var retired: Array[int]=[]
+	var physical:=true
+
+	# A solo queue with unique physical accounts can delete ten slots
+	# directly. Keep source intact for distance ordering. Resolve every
+	# position before touching survivors and decline any ambiguous claim.
+	func survivors(selected: Array, rows: Array) -> Variant:
+		if not physical or not is_same(remaining,rows) or rows.size()+retired.size()!=source.size(): return null
+		var slots: Array[int]=[]
+		for p in selected:
+			var slot:=int(by_id.get(p.id,-1))
+			if slot<0 or slot in slots or not is_same(source[slot],p): return null
+			var pos:=slot-retired.bsearch(slot)
+			if pos<0 or pos>=rows.size() or not is_same(rows[pos],p): return null
+			slots.append(slot)
+		slots.sort()
+		var result:=rows.duplicate()
+		for i in range(slots.size()-1,-1,-1):
+			var slot:=slots[i]
+			var preceding:=retired.bsearch(slot)
+			result.remove_at(slot-preceding)
+			retired.insert(preceding,slot)
+		return result
 
 	func covers(rows: Array, current: Dictionary, now: int, anchor: Dictionary) -> bool:
 		if now!=stamp or not is_same(rows,remaining) or not is_same(current,entries): return false
@@ -134,6 +159,7 @@ static func prepare(rows: Array, entries: Dictionary, now: int, owner_of: Callab
 			for i in rows.size():
 				index.bands[i]=int(order[i])
 				index.by_id[rows[i].id]=i
+				if rows[i].id.begins_with("npc_alt_"): index.physical=false
 			return index
 	index.bands.fill(-1)
 	for i in range(rows.size()):
@@ -143,6 +169,7 @@ static func prepare(rows: Array, entries: Dictionary, now: int, owner_of: Callab
 		var elo: Variant=p.get("elo")
 		if not id is String or id.is_empty() or index.by_id.has(id): return null
 		if not (elo is int or elo is float) or not is_finite(float(elo)) or absf(float(elo))>10000000 or float(elo)!=floorf(float(elo)): return null
+		if id.begins_with("npc_alt_"): index.physical=false
 		index.ids[i]=id
 		index.by_id[id]=i
 		var owner: String=owner_of.call(id) if id.begins_with("npc_alt_") else id

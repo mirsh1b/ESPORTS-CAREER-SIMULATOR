@@ -2,6 +2,22 @@ extends "res://scripts/live_faceit/rounds.gd"
 
 const FeedOrder=preload("res://scripts/live_feed_order.gd")
 var _feed_order:=FeedOrder.new()
+var indexed_poll:=OS.get_environment("NR_LEGACY_FACEIT")!="1"
+
+# The common single-owner case uses the anchor key that was just resolved
+# by ranked_anchors. Groups still check every member, including aliases.
+static func _reserved_anchor(search: Dictionary,busy: Dictionary) -> bool:
+	if search.fixed.size()==1: return busy.has(search.key)
+	for member in search.fixed:
+		if busy.has(Accounts.owner_id(str(member.id))): return true
+	return false
+
+static func _unclaimed(pool: Array,owners: Dictionary) -> Array:
+	if pool.is_empty(): return pool
+	var survivors: Array=[]
+	for person in pool:
+		if not owners.has(Accounts.owner_id(str(person.id))): survivors.append(person)
+	return survivors
 
 # Already-admitted LIVE rooms have frozen rosters, private engines and RNG.
 # Start only their next due round while the calendar resolves DM. Do not
@@ -286,7 +302,10 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	var shared: Dictionary=dispatch.room_snapshot(career) if dispatch is Object and dispatch.has_method("room_snapshot") else {}
 	var live_owners: Dictionary=shared.owners if not shared.is_empty() else {}
 	# The queue only reads owners. Match assembly marks newly claimed slots.
-	var busy: Dictionary=shared.busy.duplicate() if not shared.is_empty() else World.live_busy_ids(career,live_owners)
+	# Most polls do not admit a room. Borrow the validated view up to the
+	# first successful claim, then extend only our private copy.
+	var borrowed:=indexed_poll and not shared.is_empty()
+	var busy: Dictionary=shared.busy if borrowed else (shared.busy.duplicate() if not shared.is_empty() else World.live_busy_ids(career,live_owners))
 	if trace: metrics["mm_busy_us"]=int(metrics.get("mm_busy_us",0))+Time.get_ticks_usec()-busy_started
 	# Reuse same-poll availability only until a yield. Pending offers,
 	# replacement owners and retries always need a live check.
@@ -456,7 +475,9 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		var search: Dictionary = anchors[cursor]
 		cursor+=1
 		if attempted.has(search["key"]): continue
-		if search["fixed"].any(func(p): return busy.has(Accounts.owner_id(str(p["id"])))): continue
+		if indexed_poll:
+			if _reserved_anchor(search,busy): continue
+		elif search["fixed"].any(func(p): return busy.has(Accounts.owner_id(str(p["id"])))): continue
 		attempted[search["key"]]=true
 		attempts+=1
 		# Large queues amortize the index over several accepted offers.
@@ -550,14 +571,29 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			explicit_groups=[]
 		else:
 			Queue.consume(career,invitation,absolute)
+		if borrowed:
+			busy=busy.duplicate()
+			borrowed=false
 		for person in selected:
 			var owner := Accounts.owner_id(str(person["id"]))
 			busy[owner]=true
 			ready.erase(owner)
 			if not controller_match: Activity.recover_break(by_id[owner],day,at)
-		candidates = candidates.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
-		duo_loans = duo_loans.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
-		rare = rare.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
+		if indexed_poll:
+			var survivors: Variant=band.survivors(selected,candidates) if band!=null and not controller_match else null
+			if survivors is Array:
+				candidates=survivors
+				if trace: metrics["mm_index_deletions"]=int(metrics.get("mm_index_deletions",0))+1
+			else:
+				candidates=_unclaimed(candidates,owners)
+				# A rare substitution or alias may not have a canonical slot.
+				if band!=null: band.physical=false
+			duo_loans=_unclaimed(duo_loans,owners)
+			rare=_unclaimed(rare,owners)
+		else:
+			candidates = candidates.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
+			duo_loans = duo_loans.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
+			rare = rare.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
 		entry_view=Queue.scheduling_entries(career,registered)
 		if band!=null:
 			if controller_match or not band.consume(selected,candidates,entry_view):
@@ -602,8 +638,9 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		})
 		active.back()["started_at"] = absolute
 		if trace: metrics["mm_offer_us"]=int(metrics.get("mm_offer_us",0))+Time.get_ticks_usec()-offer_start
-		var followed := PackedStringArray()
 		var followed_accounts: Array = s["following"]
+		if indexed_poll and followed_accounts.is_empty(): continue
+		var followed := PackedStringArray()
 		for member in ours+theirs:
 			var uid := match_follow_uid(frozen_lobby,str(member["id"]))
 			if not uid.is_empty() and uid in followed_accounts:

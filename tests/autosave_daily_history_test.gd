@@ -62,6 +62,24 @@ func _run() -> void:
 	dm.profile_days.p=replacement
 	var isolated:=save._autosave_snapshot(c)
 	assert(isolated.cybershoke.profile_days.p.days["1"].data.is_read_only())
+	# A large mixed career must have the same serialization with either
+	# scheduling path and must not alias mutable input after the join.
+	var people: Array[Dictionary]=[]
+	for i in 513:
+		people.append({"id":"npc_%04d"%i,"stats":{"events":[i,{"x":i}]}})
+	var mixed:={"faceit_players":people,"live_faceit":{"active":[{"score":[1,2]}]},
+		"npc_generations":{"retired":{"old":people.front()}},"other":{"values":[1,2]}}
+	for i in 16: mixed.live_faceit.active.append({"score":[i,i+1]})
+	var roster:=Save.HistorySnapshot.Roster.new()
+	var owned:=save._autosave_snapshot(mixed,roster)
+	var prior:=JSON.stringify(mixed,"",false,true)
+	assert(JSON.stringify(owned,"",false,true)==prior and owned.faceit_players.is_same_typed(people))
+	mixed.live_faceit.active[0].score[1]=7
+	people[0].stats.events[1].x=-1
+	mixed.other["values"][0]=42
+	var second:=save._autosave_snapshot(mixed,roster)
+	assert(roster.reused==512 and second==mixed and JSON.stringify(owned,"",false,true)==prior)
+	assert(not is_same(mixed.live_faceit,second.live_faceit) and not is_same(people[0],second.faceit_players[0]))
 	save.free()
 	print("PASS daily history snapshot, nested writes, expiry, out-of-order results, replacement and fallback")
 	quit()

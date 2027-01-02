@@ -293,6 +293,10 @@ static func capture(cache: Roster,players: Array,parallel: bool=true) -> Array:
 	var lanes:=1
 	if parallel and count>=4*Roster.CHUNK and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1:
 		lanes=4
+		if count>=16*Roster.CHUNK and OS.get_environment("NR_LEGACY_AUTOSAVE")!="1":
+			# Leave capacity for the clock and the OS. Small rosters retain
+			# the four-way split and high cache hit rates stay serial.
+			lanes=clampi(OS.get_processor_count()-3,4,8)
 	var width:=maxi(1,ceili(float(count)/lanes))
 	var jobs: Array[Slice]=[]
 	for first in range(0,count,width):

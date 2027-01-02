@@ -586,6 +586,34 @@ static func _copy_observers(observers: Dictionary) -> Dictionary:
 			cursor+=1
 	return result
 
+# Rooms have their own combat snapshots. Copy private array slices, then
+# join before reading any other career branch (including the roster).
+class RoomSlice:
+	var rooms: Array
+	var copied: Array
+	var task:=-1
+	func capture() -> void:
+		copied=rooms.duplicate(true)
+
+static func _capture_rooms(active: Array) -> Array:
+	var jobs: Array[RoomSlice]=[]
+	var width:=ceili(float(active.size())/4.0)
+	for first in range(0,active.size(),width):
+		var job:=RoomSlice.new()
+		job.rooms=active.slice(first,first+width)
+		jobs.append(job)
+	for i in jobs.size():
+		var job:=jobs[i]
+		if i+1<jobs.size():
+			job.task=WorkerThreadPool.add_task(job.capture,true,"Autosave rooms")
+		if job.task<0: job.capture()
+	var result:=active.slice(0,0)
+	for job in jobs:
+		if job.task>=0: WorkerThreadPool.wait_for_task_completion(job.task)
+		if job.copied.size()!=job.rooms.size(): job.capture()
+		result.append_array(job.copied)
+	return result
+
 func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) -> Dictionary:
 	var source:=career.duplicate()
 	for key in HistorySnapshot.WorldLinks.GRAPH_FIELDS:
@@ -624,7 +652,17 @@ func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) 
 		source[mode]=state.duplicate()
 		source[mode]["profile_days"]={}
 	_sealed_days=certified
+	var live: Variant=source.get("live_faceit")
+	var active: Variant=live.get("active") if live is Dictionary else null
+	var rooms: Array=[]
+	if roster!=null and active is Array and active.size()>=8 and OS.get_processor_count()>=6 \
+			and not OS.has_feature("web") and WorkerThreadPool.get_caller_task_id()==-1 \
+			and OS.get_environment("NR_LEGACY_AUTOSAVE")!="1":
+		rooms=_capture_rooms(active)
+		source["live_faceit"]=live.duplicate()
+		source["live_faceit"]["active"]=[]
 	var snapshot:=_career_snapshot(source,roster)
+	if not rooms.is_empty(): snapshot["live_faceit"]["active"]=rooms
 	for key in HistorySnapshot.WorldLinks.GRAPH_FIELDS:
 		if career.get(key) is Dictionary: snapshot[key]=HistorySnapshot.WorldLinks.copy_graph(career[key])
 	if matches is Dictionary and not matches.is_empty():

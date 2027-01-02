@@ -142,7 +142,7 @@ static func _table(rows: Array,allow_native: bool=true) -> Array:
 		for i in rows.size():
 			var row: Variant=rows[i]
 			if not row is Dictionary or row.size()!=keys.size() or not row.has_all(keys): return []
-			for j in keys.size(): columns[j][i]=row[keys[j]]
+			for j in keys.size(): columns[j][i]=row.get(keys[j])
 		return [keys,null,columns]
 	var vectors: Array=[]
 	for row in rows:
@@ -152,7 +152,7 @@ static func _table(rows: Array,allow_native: bool=true) -> Array:
 		else:
 			if not row.has_all(keys): return []
 			var ordered: Array=[]
-			for key in keys: ordered.append(row[key])
+			for key in keys: ordered.append(row.get(key))
 			vectors.append(ordered)
 	return [keys,vectors]
 
@@ -331,6 +331,13 @@ static func _player(person: Dictionary,prior: GrowthIndex=null,next: GrowthIndex
 		if not parent is Dictionary: continue
 		var rows: Variant=parent.get(path[1])
 		if not rows is Array: continue
+		# NPCs can share the very same sealed participation event. Parallel
+		# writers must never subscript or JSON-encode that dictionary from
+		# different lanes. This also covers short histories below _table's
+		# threshold and the exit writer that borrows live profiles.
+		if path[1]=="community_reputation_history" and not rows.is_empty():
+			rows=rows.duplicate(true)
+			base[path[1]]=rows
 		var archive: Array=[]
 		if path[0] in NpcPages.DIARIES and (NpcPages.packed(parent) or str(person.get("id","")).begins_with("npc_")):
 			# The exit writer may be borrowing a live profile. Roll a shallow

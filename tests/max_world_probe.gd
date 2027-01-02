@@ -233,6 +233,16 @@ func _ready() -> void:
 			push_error("Checkpoint readback failed")
 			get_tree().quit(6)
 			return
+		var total:=0
+		for i in career.faceit_players.size():
+			var events: Array=career.faceit_players[i].get("community_reputation_history",[])
+			var decoded: Array=restored.faceit_players[i].get("community_reputation_history",[])
+			if JSON.stringify(JSON.parse_string(JSON.stringify(events)))!=JSON.stringify(decoded):
+				push_error("Checkpoint reputation mismatch at slot %d"%i)
+				get_tree().quit(7)
+				return
+			total+=events.size()
+		print("SAVE_REPUTATION checked=",total)
 		print("SAVE_DISK_DIGEST ",digest)
 	print("WORLD_PASS")
 	get_tree().quit()

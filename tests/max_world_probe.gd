@@ -105,6 +105,9 @@ func _ready() -> void:
 	FaceitRules.sync_season(career)
 	ContractData.state(career)
 	Moderation.state(career)
+	if not await startup_controller.prepare_daily_modules():
+		get_tree().quit(5)
+		return
 	theme=InterfaceUI.make_theme()
 	_build_shell()
 	_show_page("OVERVIEW")

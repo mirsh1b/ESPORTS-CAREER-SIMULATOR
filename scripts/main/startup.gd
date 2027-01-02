@@ -9,6 +9,21 @@ var _pending_images: Array[String] = []
 # Retain the fixed shop previews for this career. Reopening the
 # overview then hits ResourceLoader's cache instead of decoding them again.
 var _overview_images: Array[Texture2D] = []
+# Keep the daily scripts alive for the lifetime of this career. Dynamic
+# load() in advance_world still works without a scene (generation, tools).
+var _daily_scripts: Array[Script]=[]
+
+func prepare_daily_modules() -> bool:
+	if not _daily_scripts.is_empty() or OS.get_environment("NR_LEGACY_DAY_LOAD")=="1": return true
+	# Join through the same low-priority restore path as the market. Only
+	# the worker writes the private array. Never start a daily operation here.
+	var started:=Time.get_ticks_usec()
+	var retained: Array[Script]=[]
+	var ok:=await _restore_step(WorldRestore.load_daily.bind(retained),{})
+	if ok: _daily_scripts=retained
+	if OS.get_environment("NR_PROFILE_MAX")=="1":
+		print("DAY_LOAD prewarm_us=",Time.get_ticks_usec()-started," modules=",retained.size())
+	return ok
 
 func _request_images() -> void:
 	if OS.has_feature("web"): return
@@ -21,6 +36,13 @@ func _request_images() -> void:
 # Only the worker owns the decoded dictionary until validation succeeds.
 # In particular, never expose a half-restored roster to a frame callback.
 class WorldRestore:
+	static func load_daily(_unused: Dictionary,retained: Array[Script]) -> bool:
+		for path in ["res://scripts/darknet_trade.gd","res://scripts/darknet_service.gd"]:
+			var module:=load(path) as Script
+			if module!=null: retained.append(module)
+		# A missing optional preload leaves the original lazy path in place.
+		return true
+
 	static func prepare(career: Dictionary) -> bool:
 		State.FaceitWorld.ensure_world(career)
 		preload("res://scripts/faceit_world/staff.gd").ensure(career)
@@ -164,6 +186,7 @@ func _initialize_startup() -> void:
 	State.Memories.legacy(scene.career,{"match_archive":State.FaceitAccounts.primary(scene.career,"match_archive",[]),"stats_totals":State.FaceitAccounts.primary(scene.career,"stats_totals",{})})
 	State.Awards.close_before(scene.career, int(scene.career["day"]))
 	scene.career["peak_elo"] = maxi(int(scene.career.get("peak_elo", 650)), int(scene.career.get("elo", 650)))
+	if not await prepare_daily_modules(): return
 	scene.startup_stage = "Preparing interface"
 	scene.startup_progress = 9
 	await _yield_if_busy()

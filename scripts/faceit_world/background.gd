@@ -28,7 +28,9 @@ static func advance_world(career: Dictionary, excluded: Array = [], target_day: 
 		if tree!=null: await tree.process_frame
 		Accounts.daily(career, day)
 		if tree!=null: await tree.process_frame
+		var load_started:=Time.get_ticks_usec() if profile.has("trace_max") else 0
 		var trading = load("res://scripts/darknet_trade.gd")
+		if load_started>0: profile["day_load_us"]=int(profile.get("day_load_us",0))+Time.get_ticks_usec()-load_started
 		trading.daily(career,day,reserved)
 		if tree!=null: await tree.process_frame
 		Moderation.review(career, day)
@@ -40,7 +42,9 @@ static func advance_world(career: Dictionary, excluded: Array = [], target_day: 
 			var team_life=load("res://scripts/team_life.gd")
 			if tree!=null: await team_life.plan(career,day,clock_driven,tree)
 			else: team_life.plan(career,day,clock_driven)
+		if load_started>0: load_started=Time.get_ticks_usec()
 		var services = load("res://scripts/darknet_service.gd")
+		if load_started>0: profile["day_load_us"]=int(profile.get("day_load_us",0))+Time.get_ticks_usec()-load_started
 		if tree!=null: await services.daily(career,day,reserved,tree)
 		else: services.daily(career,day,reserved)
 		if tree!=null: await tree.process_frame
